@@ -25,6 +25,16 @@ COPY artifacts/adala/      ./artifacts/adala/
 # Install ALL workspace dependencies
 RUN pnpm install --no-frozen-lockfile
 
+# Frontend Clerk publishable key is Vite build-time only.
+# Without these ARGs, Coolify/build-arg values are ignored and the SPA calls
+# publishableKeyFromHost(hostname) which invents clerk.<host> (blank SignIn).
+ARG VITE_CLERK_PUBLISHABLE_KEY
+ARG VITE_CLERK_PROXY_URL
+ENV VITE_CLERK_PUBLISHABLE_KEY=$VITE_CLERK_PUBLISHABLE_KEY
+ENV VITE_CLERK_PROXY_URL=$VITE_CLERK_PROXY_URL
+RUN test -n "$VITE_CLERK_PUBLISHABLE_KEY" \
+  || (echo "ERROR: VITE_CLERK_PUBLISHABLE_KEY build-arg is required (pk_test_ for staging)" >&2; exit 1)
+
 # Build frontend (Vite → static HTML/JS/CSS)
 RUN pnpm --filter @workspace/adala build
 
