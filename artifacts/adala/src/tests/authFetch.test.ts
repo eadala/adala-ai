@@ -148,4 +148,34 @@ console.log("\n═══ authFetch: bootstrap readiness ═══");
   console.log("  ✅ bootstrap hooks wait for auth readiness before request");
 }
 
+console.log("\n═══ authFetch: sandbox session fail-closed ═══");
+
+{
+  __resetAuthFetchForTests();
+  installMockFetch();
+  setClerkTokenGetter(async () => "tok_must_not_attach");
+
+  const store = new Map<string, string>();
+  (globalThis as any).window = {
+    sessionStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    },
+  };
+  store.set("adala-dev-sandbox-active", "1");
+
+  const res = await authFetch("/api/cases");
+  assert.equal(res.status, 403);
+  const body = (await res.json()) as { error?: string };
+  assert.equal(body.error, "SANDBOX_API_BLOCKED");
+  assert.equal(captured.length, 0, "sandbox must not reach network via authFetch");
+  delete (globalThis as any).window;
+  console.log("  ✅ sandbox session blocks authFetch (no Bearer, no network)");
+}
+
 console.log("\n✅ authFetch: all checks passed\n");

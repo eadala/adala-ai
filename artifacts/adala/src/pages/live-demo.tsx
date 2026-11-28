@@ -872,6 +872,16 @@ export default function LiveDemoPage() {
   const [activePage, setActivePage] = useState<Page>("dashboard");
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  // Client-only sandbox session: block accidental protected /api calls.
+  useEffect(() => {
+    void import("@/lib/devSandboxPolicy").then(({ markSandboxSessionActive }) => {
+      markSandboxSessionActive();
+    });
+    void import("@/lib/sandboxApiGuard").then(({ installSandboxApiGuard }) => {
+      installSandboxApiGuard();
+    });
+  }, []);
+
   useEffect(() => { setMobileOpen(false); }, [activePage]);
 
   const FP = (p: Page) => <FeaturePage page={p} />;
@@ -944,7 +954,7 @@ export default function LiveDemoPage() {
   };
 
   return (
-    <div dir="rtl" className="flex h-screen overflow-hidden bg-background" style={{ fontFamily: "'Cairo', sans-serif" }}>
+    <div dir="rtl" className="flex h-screen overflow-hidden bg-background" style={{ fontFamily: "'Cairo', sans-serif" }} data-testid="live-demo-root">
       {/* Desktop Sidebar */}
       <div className="hidden md:flex">
         <Sidebar office={office} userIdx={userIdx} activePage={activePage} onNav={setActivePage} />
@@ -978,10 +988,13 @@ export default function LiveDemoPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Demo badge */}
-            <span className="hidden sm:flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full bg-amber-50 border border-amber-300 text-amber-700">
+            {/* Demo / sandbox badge — never a real auth session */}
+            <span
+              data-testid="live-demo-sandbox-badge"
+              className="hidden sm:flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full bg-amber-50 border border-amber-300 text-amber-700"
+            >
               <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-              وضع تجريبي — {office.plan}
+              Sandbox — بيانات وهمية · بلا Clerk · بلا API محمي
             </span>
             <button className="relative p-2 rounded-lg hover:bg-muted transition-colors">
               <Bell className="h-4 w-4 text-muted-foreground" />
@@ -999,10 +1012,18 @@ export default function LiveDemoPage() {
           </div>
         </header>
 
-        {/* Trial banner */}
-        <div className="bg-emerald-50 border-b border-emerald-100 px-4 py-2 text-xs text-emerald-700 flex items-center justify-between shrink-0">
-          <span className="flex items-center gap-2"><span className="text-sm">🎁</span> فترة تجريبية مجانية — جميع الميزات مفعّلة — <strong>تبقى 14 يوماً</strong></span>
-          <a href={`${BASE}/sign-up`} className="px-2.5 py-1 rounded-full font-bold border border-emerald-300 hover:bg-emerald-100 transition-colors">عرض الخطط</a>
+        {/* Sandbox isolation banner */}
+        <div
+          data-testid="live-demo-isolation-banner"
+          className="bg-slate-900 border-b border-slate-700 px-4 py-2 text-xs text-slate-200 flex items-center justify-between shrink-0 gap-3"
+        >
+          <span className="flex items-center gap-2">
+            <Shield className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+            بيئة معزولة للتطوير والمعاينة — لا جلسات حقيقية ولا وصول لبيانات المستأجرين أو واجهات API المحمية
+          </span>
+          <a href={`${BASE}/sandbox`} className="px-2.5 py-1 rounded-full font-bold border border-slate-500 hover:bg-slate-800 transition-colors shrink-0">
+            مدخل Sandbox
+          </a>
         </div>
 
         {/* Content */}

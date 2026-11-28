@@ -51,15 +51,25 @@ export default function DemoLoginPage() {
   const [selectedOffice, setSelectedOffice] = useState<string | null>(null);
   const [selectedUser, setSelectedUser] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+  const isSandboxEntry =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("sandbox") === "1";
 
   const office = OFFICES.find(o => o.id === selectedOffice);
 
   function handleLogin() {
     if (!selectedOffice || selectedUser === null) return;
     setLoading(true);
+    // Mark client-only sandbox session before navigating (no privileges).
+    void import("@/lib/devSandboxPolicy").then(({ markSandboxSessionActive }) => {
+      markSandboxSessionActive();
+    });
+    void import("@/lib/sandboxApiGuard").then(({ installSandboxApiGuard }) => {
+      installSandboxApiGuard();
+    });
     setTimeout(() => {
       nav(`${BASE}/live-demo?office=${selectedOffice}&user=${selectedUser}`);
-    }, 1200);
+    }, 600);
   }
 
   return (
@@ -90,9 +100,13 @@ export default function DemoLoginPage() {
             </div>
             <span className="text-xl font-black text-white">عدالة AI</span>
           </div>
-          <h1 className="text-2xl font-black text-white mb-2">دخول تجريبي سريع</h1>
+          <h1 className="text-2xl font-black text-white mb-2" data-testid="demo-login-title">
+            {isSandboxEntry ? "بيئة تطوير عدالة" : "دخول تجريبي سريع"}
+          </h1>
           <p className="text-muted-foreground text-sm">
-            اختر مكتباً وادخل فوراً — لا حاجة لتسجيل أو بطاقة ائتمانية
+            {isSandboxEntry
+              ? "اختر مكتباً ودوراً اصطناعياً — بلا Clerk وبلا واجهات محمية"
+              : "اختر مكتباً وادخل فوراً — لا حاجة لتسجيل أو بطاقة ائتمانية"}
           </p>
         </div>
 

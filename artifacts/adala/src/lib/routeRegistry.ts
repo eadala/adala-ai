@@ -100,6 +100,14 @@ export const ROUTE_REGISTRY: RouteDefinition[] = [
     breadcrumb: "العرض المباشر",
   },
   {
+    path: "/sandbox",
+    nameAr: "بيئة التطوير التجريبية",
+    nameInternal: "dev-sandbox",
+    guard: "public",
+    module: "landing",
+    breadcrumb: "Sandbox",
+  },
+  {
     path: "/terms",
     nameAr: "الشروط والأحكام",
     nameInternal: "terms",
