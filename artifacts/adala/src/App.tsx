@@ -5,7 +5,6 @@ import { Switch, Route, Router as WouterRouter, useLocation, Redirect } from "wo
 import Landing from "@/pages/landing"; // eager — public homepage must never be lazy-blocked
 import { QueryClient, QueryClientProvider, useQueryClient, useQuery } from "@tanstack/react-query";
 import { ClerkProvider, SignIn, SignUp, useClerk, useAuth } from "@clerk/react";
-import { publishableKeyFromHost } from "@clerk/react/internal";
 import { shadcn } from "@clerk/themes";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -17,6 +16,10 @@ import { useRouteAnalytics } from "@/hooks/use-route-analytics";
 import { OfficeThemeProvider } from "@/components/office-theme-provider";
 import { ClerkAuthFetchBridge } from "@/components/clerk-auth-fetch-bridge";
 import { authFetch } from "@/lib/authFetch";
+import {
+  clerkKeyFailureMessage,
+  resolveClerkPublishableKey,
+} from "@/lib/clerkPublishableKey";
 
 // ── Lazy-loaded pages ──────────────────────────────────────────────────────────
 // Core (likely first visit)
@@ -217,12 +220,12 @@ const queryClient = new QueryClient({
 
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
 
-// REQUIRED — resolves the key from window.location.hostname so the same build
-// serves dev (pk_test) and prod (pk_live) without any NODE_ENV gates.
-const clerkPubKey = publishableKeyFromHost(
-  window.location.hostname,
+// Fail-closed key resolution — never invent clerk.<hostname> when env key is missing.
+const clerkKeyResolution = resolveClerkPublishableKey(
+  typeof window !== "undefined" ? window.location.hostname : "",
   import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
 );
+const clerkPubKey = clerkKeyResolution.ok ? clerkKeyResolution.key : "";
 
 // REQUIRED — in dev, never pass proxyUrl: shared env can leak a production
 // absolute URL into Vite's dev server, which breaks CSP and Clerk init.
@@ -409,6 +412,50 @@ function AuthBrandPanel({ mode }: { mode: "signin" | "signup" }) {
   );
 }
 
+function AuthConfigError({ reason }: { reason: string }) {
+  return (
+    <div
+      data-testid="clerk-auth-config-error"
+      className="w-full max-w-md rounded-2xl border border-[#FED7AA] bg-[#FFF7ED] px-5 py-6 text-center shadow-sm"
+      role="alert"
+    >
+      <p className="text-base font-bold text-slate-900">تعذّر تحميل نموذج تسجيل الدخول</p>
+      <p className="mt-2 text-sm leading-6 text-slate-600">{reason}</p>
+      <p className="mt-3 text-xs text-slate-500">رمز التشخيص: إعداد Clerk للواجهة — دون عرض أي أسرار.</p>
+    </div>
+  );
+}
+
+function ClerkSignInMount() {
+  if (!clerkKeyResolution.ok) {
+    return <AuthConfigError reason={clerkKeyFailureMessage(clerkKeyResolution.reason)} />;
+  }
+  return (
+    <SignIn
+      routing="path"
+      path={`${basePath}/sign-in`}
+      signUpUrl={`${basePath}/sign-up`}
+      fallbackRedirectUrl={`${basePath}/dashboard`}
+      fallback={<PageLoader />}
+    />
+  );
+}
+
+function ClerkSignUpMount() {
+  if (!clerkKeyResolution.ok) {
+    return <AuthConfigError reason={clerkKeyFailureMessage(clerkKeyResolution.reason)} />;
+  }
+  return (
+    <SignUp
+      routing="path"
+      path={`${basePath}/sign-up`}
+      signInUrl={`${basePath}/sign-in`}
+      fallbackRedirectUrl={`${basePath}/dashboard`}
+      fallback={<PageLoader />}
+    />
+  );
+}
+
 // ── Auth pages ─────────────────────────────────────────────────────────────────
 function SignInPage() {
   return (
@@ -434,13 +481,7 @@ function SignInPage() {
           </span>
         </div>
 
-        {/* Clerk sign-in */}
-        <SignIn
-          routing="path"
-          path={`${basePath}/sign-in`}
-          signUpUrl={`${basePath}/sign-up`}
-          fallbackRedirectUrl={`${basePath}/dashboard`}
-        />
+        <ClerkSignInMount />
 
         {/* Try simulation link */}
         <p className="mt-6 text-sm" style={{ color: "#64748B" }}>
@@ -480,13 +521,7 @@ function SignUpPage() {
           </span>
         </div>
 
-        {/* Clerk sign-up */}
-        <SignUp
-          routing="path"
-          path={`${basePath}/sign-up`}
-          signInUrl={`${basePath}/sign-in`}
-          fallbackRedirectUrl={`${basePath}/dashboard`}
-        />
+        <ClerkSignUpMount />
       </div>
     </div>
   );
@@ -782,6 +817,30 @@ function PublicPage({ children }: { children: React.ReactNode }) {
 function AppRoutes() {
   const [, setLocation] = useLocation();
   useRouteAnalytics();
+
+  // Without a valid publishable key, still render auth pages with actionable error —
+  // never mount ClerkProvider (avoids blank SignIn / unexplained hang).
+  if (!clerkKeyResolution.ok || !clerkPubKey) {
+    return (
+      <AppErrorBoundary>
+        <Switch>
+          <Route path="/sign-in/*?" component={SignInPage} />
+          <Route path="/sign-up/*?" component={SignUpPage} />
+          <Route>
+            <div className="min-h-[100dvh] flex items-center justify-center px-4" dir="rtl">
+              <AuthConfigError
+                reason={clerkKeyFailureMessage(
+                  clerkKeyResolution.ok
+                    ? "missing_vite_clerk_publishable_key"
+                    : clerkKeyResolution.reason,
+                )}
+              />
+            </div>
+          </Route>
+        </Switch>
+      </AppErrorBoundary>
+    );
+  }
 
   return (
     <ClerkProvider

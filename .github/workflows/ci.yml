@@ -99,6 +99,7 @@ jobs:
           pnpm --filter @workspace/api-server run test:stage152e
       - name: Frontend tests
         run: |
+          pnpm --filter @workspace/adala run test:clerk-key
           pnpm --filter @workspace/adala run test:auth-fetch
           pnpm --filter @workspace/adala run test:create-routes
           pnpm --filter @workspace/adala run test:documents-create-folder
@@ -168,7 +169,13 @@ jobs:
           grep -q 'pnpm@9.15.9' Dockerfile
           grep -q 'deploy --prod /app/api-runtime' Dockerfile
       - name: Build Coolify production image
-        run: docker build -t adala-ci:production -f Dockerfile .
+        # Publishable key is Vite build-time; Dockerfile fail-closes without ARG.
+        # CI uses a non-secret synthetic pk_test_ (not a real Clerk instance).
+        run: |
+          CI_CLERK_PK="pk_test_$(printf 'clerk.ci.adalahai.invalid$' | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
+          docker build \
+            --build-arg "VITE_CLERK_PUBLISHABLE_KEY=${CI_CLERK_PK}" \
+            -t adala-ci:production -f Dockerfile .
       - name: Verify runtime image has AWS SDK external + bundle
         run: |
           docker run --rm --entrypoint sh adala-ci:production -c \

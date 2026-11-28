@@ -10,6 +10,7 @@
     "lint:fix": "eslint src --fix --max-warnings=9999",
     "serve": "node serve.cjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:clerk-key": "pnpm --dir ../api-server exec tsx ../adala/src/tests/clerkPublishableKey.test.ts",
     "test:auth-fetch": "pnpm --dir ../api-server exec tsx ../adala/src/tests/authFetch.test.ts",
     "test:create-routes": "pnpm --dir ../api-server exec tsx ../adala/src/tests/createRoutes.test.ts",
     "test:documents-create-folder": "pnpm --dir ../api-server exec tsx ../adala/src/tests/documentsCreateFolder.test.ts",
