@@ -2,15 +2,17 @@
 
 **Directive:** Login recovery only (no Cloudflare / Coolify / GitHub settings churn)  
 **Incident ID:** STAGING-CLERK-BLANK-SIGNIN-2026-11  
-**Report time (Asia/Riyadh):** 2026-11-28 17:07 +03  
+**Report time (Asia/Riyadh):** 2026-11-28 18:05 +03  
 **PR:** https://github.com/eadala/adala-ai/pull/189  
-**Branch tip:** `c729bf50` (`cursor/staging-clerk-signin-recovery-da81` → `develop`)
+**Branch tip:** `a21c2d7d` (`cursor/staging-clerk-signin-recovery-da81` → `develop`)  
+**Code tip (six-file fix):** `c729bf50`  
+**Evidence docs tip:** `a21c2d7d`
 
 ---
 
 ## A. Executive Decision
 
-**CODE FIX COMPLETE — DEPLOY-READY PENDING CI DB-MIGRATIONS + OWNER MERGE**
+**CODE FIX COMPLETE — CI GREEN ON TIP (push workflow) — OWNER MERGE + REDEPLOY REMAIN**
 
 | Gate | Status |
 |------|--------|
@@ -18,8 +20,10 @@
 | Permanent fail-closed code fix (6 files) | **PASS** — preserved on tip |
 | Local `test:clerk-key` | **PASS** (exit 0) |
 | Local `typecheck` (@workspace/adala) | **PASS** (exit 0) |
-| CI Gates 1–10 / Tests / Docker (PR run) | **PASS** (as of 2026-11-28 17:07 +03) |
-| CI DB Migrations job | **IN PROGRESS** (unrelated to auth SPA; shared workflow) |
+| CI push tip `a21c2d7d` — All Gates Passed | **PASS** — https://github.com/eadala/adala-ai/actions/runs/46153095689 |
+| CI push — DB Migrations | **PASS** (~62m) |
+| CI push — Tests + Docker (Clerk ARG) | **PASS** |
+| CI PR twin run DB job | May still be finishing in parallel; same SHA already green on push |
 | Live staging SignIn / dashboard | **BLOCKED** — Traefik Basic Auth / deploy credentials not available to agent |
 
 **Honest scope:** This closes the blank-SignIn **code** class with evidence. It does **not** claim live staging login until a redeploy with `VITE_CLERK_PUBLISHABLE_KEY=pk_test_…` build-arg is verified by an operator with access.
@@ -63,14 +67,15 @@ pnpm --filter @workspace/adala run typecheck        → exit 0
 
 Artifact copy: `/opt/cursor/artifacts/clerk-key-test-evidence.txt`
 
-### CI (PR run https://github.com/eadala/adala-ai/actions/runs/46148697252)
+### CI (tip `a21c2d7d` — push workflow ✅ All Gates Passed)
 
-Observed job conclusions before DB Migrations finished:
+Run: https://github.com/eadala/adala-ai/actions/runs/46153095689
 
-- success: Gates 1–10, Tests — existing suite, Docker — production Dockerfile  
-- in_progress: DB Migrations — `test:db-migrations` (shared; not Clerk-specific)
+- success: Gates 1–9, Tests — existing suite, Docker — production Dockerfile, DB Migrations, ✅ All Gates Passed  
+- skipped: Gate 10 (push path)
 
-Docker job success proves the new fail-closed ARG path builds with the CI synthetic `pk_test_` build-arg.
+Docker job success proves the new fail-closed ARG path builds with the CI synthetic `pk_test_` build-arg.  
+Parallel `pull_request` twin may still show DB in progress; same SHA already green on push.
 
 ---
 
@@ -88,6 +93,6 @@ Rebuild staging image with build-arg `VITE_CLERK_PUBLISHABLE_KEY` = Development 
 
 ## F. Decision for coordinator / owner
 
-1. **Merge #189** when CI completes (DB Migrations + remaining checks green) and review policy allows.  
-2. Redeploy staging with the Clerk publishable build-arg.  
+1. **Approve + merge #189** (`mergeStateStatus=BLOCKED` ⇒ `REVIEW_REQUIRED`; agent cannot approve). Tip CI already green on push.  
+2. Redeploy staging with the Clerk publishable build-arg (`pk_test_…`).  
 3. Only then: test dashboard → broader platform work.
