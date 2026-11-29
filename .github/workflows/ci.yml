@@ -100,6 +100,7 @@ jobs:
       - name: Frontend tests
         run: |
           pnpm --filter @workspace/adala run test:clerk-key
+          pnpm --filter @workspace/adala run test:dev-sandbox
           pnpm --filter @workspace/adala run test:auth-fetch
           pnpm --filter @workspace/adala run test:create-routes
           pnpm --filter @workspace/adala run test:documents-create-folder

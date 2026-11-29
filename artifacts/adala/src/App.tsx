@@ -20,6 +20,7 @@ import {
   clerkKeyFailureMessage,
   resolveClerkPublishableKey,
 } from "@/lib/clerkPublishableKey";
+import { getDevSandboxDecision } from "@/lib/devSandboxPolicy";
 
 // ── Lazy-loaded pages ──────────────────────────────────────────────────────────
 // Core (likely first visit)
@@ -166,6 +167,7 @@ const PricingPage          = lazy(() => import("@/pages/marketplace/pricing"));
 const DemoPage             = lazy(() => import("@/pages/demo"));
 const DemoLoginPage        = lazy(() => import("@/pages/demo-login"));
 const LiveDemoPage         = lazy(() => import("@/pages/live-demo"));
+const DevSandboxPage       = lazy(() => import("@/pages/dev-sandbox"));
 const OfficePage           = lazy(() => import("@/pages/marketplace/office-public"));
 const OfficeServiceDetail  = lazy(() => import("@/pages/marketplace/office-service-detail"));
 const OfficeStore          = lazy(() => import("@/pages/marketplace/office-store"));
@@ -413,6 +415,7 @@ function AuthBrandPanel({ mode }: { mode: "signin" | "signup" }) {
 }
 
 function AuthConfigError({ reason }: { reason: string }) {
+  const sandbox = getDevSandboxDecision();
   return (
     <div
       data-testid="clerk-auth-config-error"
@@ -422,6 +425,22 @@ function AuthConfigError({ reason }: { reason: string }) {
       <p className="text-base font-bold text-slate-900">تعذّر تحميل نموذج تسجيل الدخول</p>
       <p className="mt-2 text-sm leading-6 text-slate-600">{reason}</p>
       <p className="mt-3 text-xs text-slate-500">رمز التشخيص: إعداد Clerk للواجهة — دون عرض أي أسرار.</p>
+      {sandbox.allowed ? (
+        <a
+          href={`${basePath}/sandbox`}
+          data-testid="auth-error-sandbox-link"
+          className="mt-4 inline-flex items-center justify-center rounded-lg bg-[#2563EB] px-4 py-2 text-sm font-bold text-white hover:opacity-90"
+        >
+          متابعة التطوير عبر بيئة المحاكاة (بدون Clerk)
+        </a>
+      ) : (
+        <a
+          href={`${basePath}/demo-login`}
+          className="mt-4 inline-block text-sm font-semibold text-[#2563EB] underline underline-offset-2"
+        >
+          جرّب بيئة المحاكاة التسويقية
+        </a>
+      )}
     </div>
   );
 }
@@ -818,14 +837,22 @@ function AppRoutes() {
   const [, setLocation] = useLocation();
   useRouteAnalytics();
 
-  // Without a valid publishable key, still render auth pages with actionable error —
-  // never mount ClerkProvider (avoids blank SignIn / unexplained hang).
+  // Without a valid publishable key: auth pages + Clerk-independent demos/sandbox.
+  // Never mount ClerkProvider (avoids blank SignIn). Demo/sandbox stay reachable.
   if (!clerkKeyResolution.ok || !clerkPubKey) {
     return (
       <AppErrorBoundary>
         <Switch>
           <Route path="/sign-in/*?" component={SignInPage} />
           <Route path="/sign-up/*?" component={SignUpPage} />
+          <Route path="/demo"><PublicPage><DemoPage /></PublicPage></Route>
+          <Route path="/demo-login"><Suspense fallback={<PageLoader />}><DemoLoginPage /></Suspense></Route>
+          <Route path="/live-demo"><Suspense fallback={<PageLoader />}><LiveDemoPage /></Suspense></Route>
+          <Route path="/sandbox"><Suspense fallback={<PageLoader />}><DevSandboxPage /></Suspense></Route>
+          <Route path="/pricing"><PublicPage><PricingPage /></PublicPage></Route>
+          <Route path="/terms"><PublicPage><TermsPage /></PublicPage></Route>
+          <Route path="/privacy"><PublicPage><PrivacyPage /></PublicPage></Route>
+          <Route path="/security"><PublicPage><SecurityPage /></PublicPage></Route>
           <Route>
             <div className="min-h-[100dvh] flex items-center justify-center px-4" dir="rtl">
               <AuthConfigError
@@ -869,6 +896,7 @@ function AppRoutes() {
             <Route path="/demo"><PublicPage><DemoPage /></PublicPage></Route>
             <Route path="/demo-login"><Suspense fallback={<PageLoader />}><DemoLoginPage /></Suspense></Route>
             <Route path="/live-demo"><Suspense fallback={<PageLoader />}><LiveDemoPage /></Suspense></Route>
+            <Route path="/sandbox"><Suspense fallback={<PageLoader />}><DevSandboxPage /></Suspense></Route>
             <Route path="/terms"><PublicPage><TermsPage /></PublicPage></Route>
             <Route path="/privacy"><PublicPage><PrivacyPage /></PublicPage></Route>
             <Route path="/security"><PublicPage><SecurityPage /></PublicPage></Route>
@@ -1096,7 +1124,12 @@ function App() {
               <Switch>
                 {/* "/" → Landing renders immediately — no Clerk dependency */}
                 <Route path="/" component={HomeLanding} />
-                {/* All other routes go through ClerkProvider */}
+                {/* Clerk-independent demos/sandbox — reachable even when AppRoutes fail-closed */}
+                <Route path="/demo"><PublicPage><DemoPage /></PublicPage></Route>
+                <Route path="/demo-login"><Suspense fallback={<PageLoader />}><DemoLoginPage /></Suspense></Route>
+                <Route path="/live-demo"><Suspense fallback={<PageLoader />}><LiveDemoPage /></Suspense></Route>
+                <Route path="/sandbox"><Suspense fallback={<PageLoader />}><DevSandboxPage /></Suspense></Route>
+                {/* Remaining routes go through AppRoutes (ClerkProvider when key valid) */}
                 <Route>
                   <AppRoutes />
                 </Route>

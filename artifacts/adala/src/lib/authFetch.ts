@@ -5,7 +5,12 @@
  * Cookie auth is NOT used as the primary mechanism.
  *
  * Initialize once via <ClerkAuthFetchBridge /> inside ClerkProvider.
+ *
+ * Sandbox sessions (client-only fixtures) never receive Bearer privileges
+ * through this helper — calls fail closed with SANDBOX_API_BLOCKED.
  */
+
+import { isSandboxSessionActive } from "./devSandboxPolicy";
 
 export type ClerkTokenGetter = () => Promise<string | null | undefined>;
 
@@ -48,6 +53,18 @@ export async function authFetch(
   input: RequestInfo | URL,
   init?: RequestInit,
 ): Promise<Response> {
+  // Dev sandbox is client-only — never attach Clerk tokens or hit protected APIs.
+  if (typeof window !== "undefined" && isSandboxSessionActive()) {
+    return new Response(
+      JSON.stringify({
+        error: "SANDBOX_API_BLOCKED",
+        message:
+          "Sandbox sessions cannot use authFetch against protected APIs.",
+      }),
+      { status: 403, headers: { "Content-Type": "application/json" } },
+    );
+  }
+
   const headers = new Headers(init?.headers);
 
   if (!hasAuthorizationHeader(headers) && _getToken) {
