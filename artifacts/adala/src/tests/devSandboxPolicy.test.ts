@@ -58,15 +58,15 @@ console.log("\n═══ staging / local allow ═══");
     enableFlag: "true",
   });
   assert.equal(staging.allowed, true);
-  if (staging.allowed) assert.equal(staging.source, "env_flag");
 
-  const stagingOff = resolveDevSandboxAccess({
+  const stagingHostOnly = resolveDevSandboxAccess({
     hostname: "staging.adalahai.com",
     viteDev: false,
     enableFlag: undefined,
   });
-  assert.equal(stagingOff.allowed, false);
-  console.log("  ✅ local DEV and flagged staging allowed; staging without flag denied");
+  assert.equal(stagingHostOnly.allowed, true);
+  if (stagingHostOnly.allowed) assert.equal(stagingHostOnly.source, "staging_host");
+  console.log("  ✅ local DEV and staging.adalahai.com allowed without Clerk flag");
 }
 
 console.log("\n═══ public API allowlist (sandbox guard) ═══");

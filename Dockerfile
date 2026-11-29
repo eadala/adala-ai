@@ -30,8 +30,13 @@ RUN pnpm install --no-frozen-lockfile
 # publishableKeyFromHost(hostname) which invents clerk.<host> (blank SignIn).
 ARG VITE_CLERK_PUBLISHABLE_KEY
 ARG VITE_CLERK_PROXY_URL
+# Optional: bake explicit sandbox enablement for non-apex hosts.
+# staging.adalahai.com is also allowed by hostname policy without this flag.
+# Production apex hosts refuse sandbox even if this is set.
+ARG VITE_ENABLE_DEV_SANDBOX
 ENV VITE_CLERK_PUBLISHABLE_KEY=$VITE_CLERK_PUBLISHABLE_KEY
 ENV VITE_CLERK_PROXY_URL=$VITE_CLERK_PROXY_URL
+ENV VITE_ENABLE_DEV_SANDBOX=$VITE_ENABLE_DEV_SANDBOX
 RUN test -n "$VITE_CLERK_PUBLISHABLE_KEY" \
   || (echo "ERROR: VITE_CLERK_PUBLISHABLE_KEY build-arg is required (pk_test_ for staging)" >&2; exit 1)
 

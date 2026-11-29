@@ -1,14 +1,15 @@
 /**
  * Dev sandbox policy — environment-scoped, production fail-closed.
  *
- * The marketing client-only demos (`/demo`, `/demo-login`, `/live-demo`) are
- * always routable without Clerk (they never call protected APIs).
+ * Marketing client-only demos (`/demo`, `/demo-login`, `/live-demo`) are always
+ * routable without Clerk (they never call protected APIs).
  *
- * The explicit `/sandbox` entry is for owner/dev continuity and activates only when:
+ * Explicit `/sandbox` activates when:
  *   - Vite DEV server, OR
- *   - VITE_ENABLE_DEV_SANDBOX=true AND the host is not a production apex host
+ *   - hostname is isolated staging / loopback, OR
+ *   - VITE_ENABLE_DEV_SANDBOX=true on a non-production host
  *
- * If the flag is baked into a production-host build by mistake, activation is refused.
+ * Production apex hosts always refuse (even if the flag is baked in by mistake).
  */
 
 export const PRODUCTION_APEX_HOSTS = new Set([
@@ -16,12 +17,19 @@ export const PRODUCTION_APEX_HOSTS = new Set([
   "www.adalahai.com",
 ]);
 
+/** Isolated staging / loopback — sandbox may activate without Clerk. */
+export const STAGING_SANDBOX_HOSTS = new Set([
+  "staging.adalahai.com",
+  "localhost",
+  "127.0.0.1",
+]);
+
 export type DevSandboxDenialReason =
   | "flag_disabled"
   | "production_host_fail_closed";
 
 export type DevSandboxDecision =
-  | { allowed: true; source: "vite_dev" | "env_flag" }
+  | { allowed: true; source: "vite_dev" | "env_flag" | "staging_host" }
   | { allowed: false; reason: DevSandboxDenialReason };
 
 export function normalizeHostname(hostname: string): string {
@@ -52,15 +60,18 @@ export function resolveDevSandboxAccess(options: {
       .toLowerCase() === "true";
 
   // Accidental production enablement → refuse (fail closed).
-  if (isProductionApexHost(host) && flagOn) {
-    return { allowed: false, reason: "production_host_fail_closed" };
-  }
   if (isProductionApexHost(host)) {
-    return { allowed: false, reason: "flag_disabled" };
+    return {
+      allowed: false,
+      reason: flagOn ? "production_host_fail_closed" : "flag_disabled",
+    };
   }
 
   if (options.viteDev) {
     return { allowed: true, source: "vite_dev" };
+  }
+  if (STAGING_SANDBOX_HOSTS.has(host)) {
+    return { allowed: true, source: "staging_host" };
   }
   if (flagOn) {
     return { allowed: true, source: "env_flag" };
@@ -85,7 +96,7 @@ export function sandboxDenialMessage(reason: DevSandboxDenialReason): string {
       return "بيئة التطوير التجريبية معطّلة على نطاق الإنتاج. أزل VITE_ENABLE_DEV_SANDBOX من بناء الإنتاج.";
     case "flag_disabled":
     default:
-      return "بيئة التطوير التجريبية غير مفعّلة. شغّل Vite محلياً أو عيّن VITE_ENABLE_DEV_SANDBOX=true على staging فقط.";
+      return "بيئة التطوير التجريبية غير مفعّلة على هذا المضيف. استخدم staging.adalahai.com أو Vite محلياً أو VITE_ENABLE_DEV_SANDBOX=true.";
   }
 }
 
