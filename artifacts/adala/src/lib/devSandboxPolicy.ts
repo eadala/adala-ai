@@ -1,15 +1,11 @@
 /**
  * Dev sandbox policy — environment-scoped, production fail-closed.
  *
- * Marketing client-only demos (`/demo`, `/demo-login`, `/live-demo`) are always
- * routable without Clerk (they never call protected APIs).
+ * Marketing demos (`/demo`, `/demo-login`, `/live-demo`) are Clerk-independent.
+ * `/sandbox` is the seamless entry into the synthetic workspace.
  *
- * Explicit `/sandbox` activates when:
- *   - Vite DEV server, OR
- *   - hostname is isolated staging / loopback, OR
- *   - VITE_ENABLE_DEV_SANDBOX=true on a non-production host
- *
- * Production apex hosts always refuse (even if the flag is baked in by mistake).
+ * Persistence uses localStorage (non-sensitive simulation prefs only).
+ * Sandbox state is NEVER real authentication or authorization.
  */
 
 export const PRODUCTION_APEX_HOSTS = new Set([
@@ -17,7 +13,6 @@ export const PRODUCTION_APEX_HOSTS = new Set([
   "www.adalahai.com",
 ]);
 
-/** Isolated staging / loopback — sandbox may activate without Clerk. */
 export const STAGING_SANDBOX_HOSTS = new Set([
   "staging.adalahai.com",
   "localhost",
@@ -32,6 +27,21 @@ export type DevSandboxDecision =
   | { allowed: true; source: "vite_dev" | "env_flag" | "staging_host" }
   | { allowed: false; reason: DevSandboxDenialReason };
 
+export type SandboxOfficeId = "north" | "south";
+
+/** Non-sensitive client-only simulation prefs (never tokens/secrets). */
+export type SandboxPersistedState = {
+  active: true;
+  office: SandboxOfficeId;
+  userIdx: number;
+  /** In-app page id inside live-demo (client-side nav). */
+  page?: string;
+};
+
+export const SANDBOX_STATE_KEY = "adala-dev-sandbox-v1";
+/** @deprecated legacy session flag — cleared on exit / migrate. */
+export const SANDBOX_SESSION_KEY = "adala-dev-sandbox-active";
+
 export function normalizeHostname(hostname: string): string {
   return String(hostname || "")
     .toLowerCase()
@@ -43,10 +53,6 @@ export function isProductionApexHost(hostname: string): boolean {
   return PRODUCTION_APEX_HOSTS.has(normalizeHostname(hostname));
 }
 
-/**
- * Decide whether the explicit `/sandbox` development entry may activate.
- * Does not grant API privileges — sandbox remains client-only fixtures.
- */
 export function resolveDevSandboxAccess(options: {
   hostname: string;
   viteDev: boolean;
@@ -59,7 +65,6 @@ export function resolveDevSandboxAccess(options: {
       .trim()
       .toLowerCase() === "true";
 
-  // Accidental production enablement → refuse (fail closed).
   if (isProductionApexHost(host)) {
     return {
       allowed: false,
@@ -79,7 +84,6 @@ export function resolveDevSandboxAccess(options: {
   return { allowed: false, reason: "flag_disabled" };
 }
 
-/** Runtime helper for the SPA. */
 export function getDevSandboxDecision(): DevSandboxDecision {
   const hostname =
     typeof window !== "undefined" ? window.location.hostname : "";
@@ -100,10 +104,16 @@ export function sandboxDenialMessage(reason: DevSandboxDenialReason): string {
   }
 }
 
-/** sessionStorage key — marks active client-only sandbox session (no privileges). */
-export const SANDBOX_SESSION_KEY = "adala-dev-sandbox-active";
+function ls(): Storage | null {
+  try {
+    if (typeof window === "undefined") return null;
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
-function sandboxStorage(): Storage | null {
+function ss(): Storage | null {
   try {
     if (typeof window === "undefined") return null;
     return window.sessionStorage;
@@ -112,26 +122,89 @@ function sandboxStorage(): Storage | null {
   }
 }
 
-export function markSandboxSessionActive(): void {
+function isOfficeId(v: unknown): v is SandboxOfficeId {
+  return v === "north" || v === "south";
+}
+
+export function readSandboxState(): SandboxPersistedState | null {
   try {
-    sandboxStorage()?.setItem(SANDBOX_SESSION_KEY, "1");
+    const raw = ls()?.getItem(SANDBOX_STATE_KEY);
+    if (!raw) {
+      // Migrate legacy session flag → active with defaults.
+      if (ss()?.getItem(SANDBOX_SESSION_KEY) === "1") {
+        const migrated: SandboxPersistedState = {
+          active: true,
+          office: "north",
+          userIdx: 0,
+        };
+        writeSandboxState(migrated);
+        ss()?.removeItem(SANDBOX_SESSION_KEY);
+        return migrated;
+      }
+      return null;
+    }
+    const parsed = JSON.parse(raw) as Partial<SandboxPersistedState>;
+    if (parsed?.active !== true || !isOfficeId(parsed.office)) return null;
+    const userIdx =
+      typeof parsed.userIdx === "number" && parsed.userIdx >= 0
+        ? Math.floor(parsed.userIdx)
+        : 0;
+    return {
+      active: true,
+      office: parsed.office,
+      userIdx,
+      page: typeof parsed.page === "string" ? parsed.page : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeSandboxState(state: SandboxPersistedState): void {
+  try {
+    ls()?.setItem(SANDBOX_STATE_KEY, JSON.stringify(state));
+    ss()?.removeItem(SANDBOX_SESSION_KEY);
   } catch {
     /* ignore */
   }
 }
 
+/** Activate / update sandbox prefs (non-sensitive). */
+export function markSandboxSessionActive(partial?: {
+  office?: SandboxOfficeId;
+  userIdx?: number;
+  page?: string;
+}): SandboxPersistedState {
+  const prev = readSandboxState();
+  const next: SandboxPersistedState = {
+    active: true,
+    office: partial?.office ?? prev?.office ?? "north",
+    userIdx: partial?.userIdx ?? prev?.userIdx ?? 0,
+    page: partial?.page ?? prev?.page ?? "dashboard",
+  };
+  writeSandboxState(next);
+  return next;
+}
+
 export function clearSandboxSession(): void {
   try {
-    sandboxStorage()?.removeItem(SANDBOX_SESSION_KEY);
+    ls()?.removeItem(SANDBOX_STATE_KEY);
+    ss()?.removeItem(SANDBOX_SESSION_KEY);
   } catch {
     /* ignore */
   }
 }
 
 export function isSandboxSessionActive(): boolean {
-  try {
-    return sandboxStorage()?.getItem(SANDBOX_SESSION_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return readSandboxState()?.active === true;
+}
+
+/** Path to the synthetic workspace dashboard (no welcome screen). */
+export function sandboxWorkspacePath(
+  basePath: string,
+  state?: SandboxPersistedState | null,
+): string {
+  const s = state ?? readSandboxState() ?? markSandboxSessionActive();
+  const base = basePath.replace(/\/$/, "");
+  return `${base}/live-demo?office=${encodeURIComponent(s.office)}&user=${s.userIdx}`;
 }

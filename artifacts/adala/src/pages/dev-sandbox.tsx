@@ -1,13 +1,16 @@
 /**
- * Explicit development sandbox entry — env-scoped, Clerk-independent.
- * Activates existing demo-login → live-demo fixtures (no real APIs).
+ * Seamless sandbox entry — env-scoped, Clerk-independent.
+ * When allowed: activate persisted prefs and go straight to the synthetic dashboard.
+ * No repeated welcome / confirmation screen in the normal flow.
  */
+import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { FlaskConical, ShieldAlert, ArrowLeft, Play } from "lucide-react";
+import { ShieldAlert, ArrowLeft, Loader2 } from "lucide-react";
 import {
   getDevSandboxDecision,
   markSandboxSessionActive,
   sandboxDenialMessage,
+  sandboxWorkspacePath,
 } from "@/lib/devSandboxPolicy";
 import { installSandboxApiGuard } from "@/lib/sandboxApiGuard";
 
@@ -16,8 +19,17 @@ const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
 export default function DevSandboxPage() {
   const [, nav] = useLocation();
   const decision = getDevSandboxDecision();
+  const [denied] = useState(() => !decision.allowed);
 
-  if (!decision.allowed) {
+  useEffect(() => {
+    if (!decision.allowed) return;
+    const state = markSandboxSessionActive();
+    installSandboxApiGuard();
+    // Replace so Back does not return to a useless /sandbox interstitial.
+    nav(sandboxWorkspacePath(BASE, state), { replace: true });
+  }, [decision.allowed, nav]);
+
+  if (denied && !decision.allowed) {
     return (
       <div
         dir="rtl"
@@ -45,46 +57,15 @@ export default function DevSandboxPage() {
     );
   }
 
-  function enterSandbox() {
-    markSandboxSessionActive();
-    installSandboxApiGuard();
-    nav(`${BASE}/demo-login?sandbox=1`);
-  }
-
   return (
     <div
       dir="rtl"
-      className="min-h-[100dvh] flex items-center justify-center px-4"
-      style={{ background: "linear-gradient(135deg,#0F1B35 0%,#1A2744 55%,#0D1829 100%)" }}
-      data-testid="dev-sandbox-entry"
+      className="min-h-[100dvh] flex flex-col items-center justify-center gap-3"
+      style={{ background: "#0F1B35" }}
+      data-testid="dev-sandbox-redirecting"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-white/5 backdrop-blur-md px-6 py-8 text-center shadow-2xl">
-        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-600 shadow-lg">
-          <FlaskConical className="h-7 w-7 text-white" />
-        </div>
-        <h1 className="text-2xl font-black text-white">بيئة تطوير عدالة (Sandbox)</h1>
-        <p className="mt-3 text-sm leading-7 text-slate-300">
-          معاينة وتنقّل وتحسين الواجهات دون الاعتماد على Clerk.
-          البيانات اصطناعية بالكامل — بلا جلسات حقيقية وبلا وصول لواجهات API المحمية.
-        </p>
-        <ul className="mt-5 space-y-2 text-right text-xs text-slate-400">
-          <li>• مكاتب وشخصيات وأدوار تجريبية</li>
-          <li>• قضايا وعملاء ومستندات وفواتير ومهام وهمية</li>
-          <li>• لا مدفوعات ولا إشعارات خارجية ولا بيانات مستأجرين حقيقية</li>
-        </ul>
-        <button
-          type="button"
-          onClick={enterSandbox}
-          data-testid="dev-sandbox-enter"
-          className="mt-7 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-black text-white hover:bg-blue-500 transition-colors"
-        >
-          <Play className="h-4 w-4" />
-          الدخول إلى بيئة المحاكاة
-        </button>
-        <p className="mt-4 text-[11px] text-slate-500">
-          المصدر: {decision.source === "vite_dev" ? "Vite DEV" : "VITE_ENABLE_DEV_SANDBOX"}
-        </p>
-      </div>
+      <Loader2 className="h-8 w-8 animate-spin text-blue-400" />
+      <p className="text-sm text-slate-300">جارٍ فتح لوحة التطوير…</p>
     </div>
   );
 }

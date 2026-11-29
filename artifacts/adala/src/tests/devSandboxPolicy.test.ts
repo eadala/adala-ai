@@ -10,10 +10,36 @@ import {
   resolveDevSandboxAccess,
   isProductionApexHost,
   sandboxDenialMessage,
+  markSandboxSessionActive,
+  readSandboxState,
+  clearSandboxSession,
+  isSandboxSessionActive,
+  sandboxWorkspacePath,
+  SANDBOX_STATE_KEY,
+  SANDBOX_SESSION_KEY,
 } from "../lib/devSandboxPolicy";
 import { isPublicSandboxApiPath } from "../lib/sandboxApiGuard";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+
+function installMemoryStorage() {
+  const ls = new Map<string, string>();
+  const ss = new Map<string, string>();
+  const make = (m: Map<string, string>) => ({
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      m.set(k, v);
+    },
+    removeItem: (k: string) => {
+      m.delete(k);
+    },
+  });
+  (globalThis as any).window = {
+    localStorage: make(ls),
+    sessionStorage: make(ss),
+  };
+  return { ls, ss };
+}
 
 console.log("\n═══ production apex fail-closed ═══");
 {
@@ -98,13 +124,69 @@ console.log("\n═══ App wiring: demos reachable without Clerk ═══");
   console.log("  ✅ App lifts demo/sandbox outside Clerk fail-closed dead-end");
 }
 
-console.log("\n═══ live-demo installs API guard ═══");
+console.log("\n═══ live-demo installs API guard + exit ═══");
 {
   const live = readFileSync(join(HERE, "../pages/live-demo.tsx"), "utf8");
   assert.match(live, /installSandboxApiGuard/);
   assert.match(live, /markSandboxSessionActive/);
+  assert.match(live, /clearSandboxSession/);
+  assert.match(live, /live-demo-sandbox-exit/);
+  assert.match(live, /live-demo-sandbox-badge/);
   assert.doesNotMatch(live, /authFetch/);
-  console.log("  ✅ live-demo is client-only + installs sandbox API guard");
+  assert.doesNotMatch(live, /مدخل Sandbox/);
+  console.log("  ✅ live-demo is client-only + compact indicator + exit clears state");
+}
+
+console.log("\n═══ /sandbox seamless entry (no welcome loop) ═══");
+{
+  const sandboxPage = readFileSync(join(HERE, "../pages/dev-sandbox.tsx"), "utf8");
+  assert.match(sandboxPage, /sandboxWorkspacePath/);
+  assert.match(sandboxPage, /replace:\s*true/);
+  assert.match(sandboxPage, /dev-sandbox-redirecting/);
+  assert.doesNotMatch(sandboxPage, /demo-login\?sandbox=1/);
+  assert.doesNotMatch(sandboxPage, /اشترك الآن|ابدأ الآن|دخول البيئة/);
+  console.log("  ✅ /sandbox redirects straight to live-demo workspace");
+}
+
+console.log("\n═══ localStorage persistence (non-auth) ═══");
+{
+  const { ls, ss } = installMemoryStorage();
+  clearSandboxSession();
+  assert.equal(isSandboxSessionActive(), false);
+
+  const state = markSandboxSessionActive({
+    office: "south",
+    userIdx: 1,
+    page: "cases",
+  });
+  assert.equal(state.office, "south");
+  assert.equal(state.userIdx, 1);
+  assert.equal(state.page, "cases");
+  assert.equal(isSandboxSessionActive(), true);
+  assert.ok(ls.has(SANDBOX_STATE_KEY));
+  assert.equal(ss.has(SANDBOX_SESSION_KEY), false);
+
+  const again = readSandboxState();
+  assert.deepEqual(again, state);
+
+  const path = sandboxWorkspacePath("", again);
+  assert.equal(path, "/live-demo?office=south&user=1");
+
+  clearSandboxSession();
+  assert.equal(isSandboxSessionActive(), false);
+  assert.equal(ls.has(SANDBOX_STATE_KEY), false);
+
+  // Legacy sessionStorage migrates once.
+  ss.set(SANDBOX_SESSION_KEY, "1");
+  const migrated = readSandboxState();
+  assert.equal(migrated?.active, true);
+  assert.equal(migrated?.office, "north");
+  assert.equal(ss.has(SANDBOX_SESSION_KEY), false);
+  assert.ok(ls.has(SANDBOX_STATE_KEY));
+
+  clearSandboxSession();
+  delete (globalThis as any).window;
+  console.log("  ✅ sandbox prefs persist in localStorage and clear on exit");
 }
 
 console.log("\n✅ devSandboxPolicy tests passed\n");

@@ -156,18 +156,23 @@ console.log("\n═══ authFetch: sandbox session fail-closed ═══");
   setClerkTokenGetter(async () => "tok_must_not_attach");
 
   const store = new Map<string, string>();
-  (globalThis as any).window = {
-    sessionStorage: {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        store.set(k, v);
-      },
-      removeItem: (k: string) => {
-        store.delete(k);
-      },
+  const storage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, v);
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
     },
   };
-  store.set("adala-dev-sandbox-active", "1");
+  (globalThis as any).window = {
+    localStorage: storage,
+    sessionStorage: storage,
+  };
+  store.set(
+    "adala-dev-sandbox-v1",
+    JSON.stringify({ active: true, office: "north", userIdx: 0, page: "dashboard" }),
+  );
 
   const res = await authFetch("/api/cases");
   assert.equal(res.status, 403);
