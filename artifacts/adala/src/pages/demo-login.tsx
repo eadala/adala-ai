@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, Link } from "wouter";
 import {
   Scale, Building2, Users, Briefcase, ArrowLeft,
@@ -6,6 +6,14 @@ import {
   Eye, Crown, FileText, TrendingUp, Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  isSandboxSessionActive,
+  markSandboxSessionActive,
+  readSandboxState,
+  sandboxWorkspacePath,
+  type SandboxOfficeId,
+} from "@/lib/devSandboxPolicy";
+import { installSandboxApiGuard } from "@/lib/sandboxApiGuard";
 
 const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
 
@@ -55,18 +63,32 @@ export default function DemoLoginPage() {
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("sandbox") === "1";
 
+  // Seamless: if sandbox prefs already exist, skip the picker and open the workspace.
+  useEffect(() => {
+    if (!isSandboxEntry || !isSandboxSessionActive()) return;
+    const prev = readSandboxState();
+    const state = markSandboxSessionActive(
+      prev
+        ? { office: prev.office, userIdx: prev.userIdx, page: prev.page }
+        : undefined,
+    );
+    installSandboxApiGuard();
+    nav(sandboxWorkspacePath(BASE, state), { replace: true });
+  }, [isSandboxEntry, nav]);
+
   const office = OFFICES.find(o => o.id === selectedOffice);
 
   function handleLogin() {
     if (!selectedOffice || selectedUser === null) return;
     setLoading(true);
     // Mark client-only sandbox session before navigating (no privileges).
-    void import("@/lib/devSandboxPolicy").then(({ markSandboxSessionActive }) => {
-      markSandboxSessionActive();
+    const officeId = selectedOffice as SandboxOfficeId;
+    markSandboxSessionActive({
+      office: officeId,
+      userIdx: selectedUser,
+      page: "dashboard",
     });
-    void import("@/lib/sandboxApiGuard").then(({ installSandboxApiGuard }) => {
-      installSandboxApiGuard();
-    });
+    installSandboxApiGuard();
     setTimeout(() => {
       nav(`${BASE}/live-demo?office=${selectedOffice}&user=${selectedUser}`);
     }, 600);

@@ -14,6 +14,12 @@ import {
   Palette, Database, HardDrive, Wand2, Swords, LifeBuoy,
   ShoppingBag, Crown, AlertTriangle, Cpu, BrainCircuit, LibraryBig,
 } from "lucide-react";
+import {
+  clearSandboxSession,
+  markSandboxSessionActive,
+  readSandboxState,
+} from "@/lib/devSandboxPolicy";
+import { installSandboxApiGuard } from "@/lib/sandboxApiGuard";
 
 const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
 
@@ -865,24 +871,47 @@ function FeaturePage({ page }: { page: Page }) {
 export default function LiveDemoPage() {
   const search = useSearch();
   const params = new URLSearchParams(search);
-  const officeKey: OfficeKey = (params.get("office") as OfficeKey) ?? "north";
-  const userIdx = Number(params.get("user") ?? 0);
+  const persisted = typeof window !== "undefined" ? readSandboxState() : null;
+
+  const officeParam = params.get("office");
+  const userParam = params.get("user");
+  const officeKey: OfficeKey =
+    officeParam === "north" || officeParam === "south"
+      ? officeParam
+      : persisted?.office === "south"
+        ? "south"
+        : "north";
+  const parsedUser = Number(userParam);
+  const userIdx = Number.isFinite(parsedUser)
+    ? parsedUser
+    : (persisted?.userIdx ?? 0);
   const office = OFFICES[officeKey] ?? OFFICES.north;
 
-  const [activePage, setActivePage] = useState<Page>("dashboard");
+  const [activePage, setActivePage] = useState<Page>(() => {
+    const p = persisted?.page;
+    return p && typeof p === "string" ? (p as Page) : "dashboard";
+  });
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  // Client-only sandbox session: block accidental protected /api calls.
+  // Client-only sandbox session: persist prefs + block protected /api calls.
   useEffect(() => {
-    void import("@/lib/devSandboxPolicy").then(({ markSandboxSessionActive }) => {
-      markSandboxSessionActive();
+    markSandboxSessionActive({
+      office: officeKey,
+      userIdx: Number.isFinite(userIdx) ? userIdx : 0,
+      page: activePage,
     });
-    void import("@/lib/sandboxApiGuard").then(({ installSandboxApiGuard }) => {
-      installSandboxApiGuard();
-    });
-  }, []);
+    installSandboxApiGuard();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- activate once on mount
 
-  useEffect(() => { setMobileOpen(false); }, [activePage]);
+  useEffect(() => {
+    setMobileOpen(false);
+    markSandboxSessionActive({ office: officeKey, userIdx, page: activePage });
+  }, [activePage, officeKey, userIdx]);
+
+  function exitSandbox() {
+    clearSandboxSession();
+    window.location.assign(BASE ? `${BASE}/` : "/");
+  }
 
   const FP = (p: Page) => <FeaturePage page={p} />;
   const CONTENT: Record<Page, ReactElement> = {
@@ -988,43 +1017,31 @@ export default function LiveDemoPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Demo / sandbox badge — never a real auth session */}
+            {/* Compact sandbox indicator — never a real auth session */}
             <span
               data-testid="live-demo-sandbox-badge"
-              className="hidden sm:flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full bg-amber-50 border border-amber-300 text-amber-700"
+              title="بيانات اصطناعية — بلا Clerk وبلا API محمي"
+              className="flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-800"
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-              Sandbox — بيانات وهمية · بلا Clerk · بلا API محمي
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+              Sandbox
             </span>
             <button className="relative p-2 rounded-lg hover:bg-muted transition-colors">
               <Bell className="h-4 w-4 text-muted-foreground" />
               <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-red-500" />
             </button>
-            <a href={`${BASE}/sign-up`}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-bold bg-primary text-primary-foreground hover:opacity-90 transition-all">
-              <ArrowLeft className="h-3.5 w-3.5" /> اشترك الآن
-            </a>
-            <a href={`${BASE}/`} title="الخروج"
-              className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-red-500 border border-red-200 bg-red-50 hover:bg-red-100 transition-all">
+            <button
+              type="button"
+              data-testid="live-demo-sandbox-exit"
+              onClick={exitSandbox}
+              title="إنهاء بيئة المحاكاة"
+              className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-red-600 border border-red-200 bg-red-50 hover:bg-red-100 transition-all"
+            >
               <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">خروج</span>
-            </a>
+              <span className="hidden sm:inline">إنهاء Sandbox</span>
+            </button>
           </div>
         </header>
-
-        {/* Sandbox isolation banner */}
-        <div
-          data-testid="live-demo-isolation-banner"
-          className="bg-slate-900 border-b border-slate-700 px-4 py-2 text-xs text-slate-200 flex items-center justify-between shrink-0 gap-3"
-        >
-          <span className="flex items-center gap-2">
-            <Shield className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-            بيئة معزولة للتطوير والمعاينة — لا جلسات حقيقية ولا وصول لبيانات المستأجرين أو واجهات API المحمية
-          </span>
-          <a href={`${BASE}/sandbox`} className="px-2.5 py-1 rounded-full font-bold border border-slate-500 hover:bg-slate-800 transition-colors shrink-0">
-            مدخل Sandbox
-          </a>
-        </div>
 
         {/* Content */}
         <div className="flex-1 overflow-y-auto bg-muted/20 p-4 sm:p-6 lg:p-8">
