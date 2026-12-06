@@ -22,6 +22,7 @@ import { useOfficePlan } from "@/hooks/use-office-plan";
 import { Crown } from "lucide-react";
 import { useBreakpoint } from "@/hooks/use-breakpoint";
 import { authFetch } from "@/lib/authFetch";
+import { PageChrome } from "@/components/page-chrome";
 
 const BASE = (import.meta.env.BASE_URL ?? "/").replace(/\/$/, "");
 
@@ -931,6 +932,27 @@ export default function Dashboard() {
     <div className="space-y-6 max-w-7xl">
 
       <TrialExpiredGuard />
+
+      <PageChrome
+        title={tx("لوحة التحكم", "Dashboard")}
+        description={tx("نظرة تشغيلية على عمل المكتب اليوم", "Operational overview of the firm today")}
+        actions={
+          <>
+            <Link href="/cases/new">
+              <Button size="sm" className="h-8 text-xs gap-1.5 rounded-lg">
+                <Plus className="h-3.5 w-3.5" />
+                {tx("قضية جديدة", "New case")}
+              </Button>
+            </Link>
+            <Link href="/cases">
+              <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5 rounded-lg">
+                <Scale className="h-3.5 w-3.5" />
+                {tx("القضايا", "Cases")}
+              </Button>
+            </Link>
+          </>
+        }
+      />
 
       {/* ══════════════════════════════════════════════
           HERO BRIEFING — same bold Arabic energy as landing

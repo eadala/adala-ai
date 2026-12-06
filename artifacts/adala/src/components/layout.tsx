@@ -24,6 +24,7 @@ import { useBranding } from "@/hooks/use-branding";
 import { useOfficePlan } from "@/hooks/use-office-plan";
 import { useAuthReady } from "@/hooks/use-auth-ready";
 import { authFetch } from "@/lib/authFetch";
+import { detectEntityContext, isEntityLinkActive } from "@/lib/entity-context";
 import { NotificationsPanel } from "@/components/notifications-panel";
 import { AccountMenu } from "@/components/account-menu";
 import { LanguageSwitcher } from "@/components/language-switcher";
@@ -1064,109 +1065,8 @@ function QuickActionsPanel({ onItemClick }: { onItemClick?: () => void }) {
 /* ══════════════════════════════════════════════════════════════════════════
    3. ENTITY CONTEXT NAV (cases, clients, contracts, docs, invoices, employees)
 ══════════════════════════════════════════════════════════════════════════ */
-type EntityType = "case" | "client" | "contract" | "document" | "invoice" | "employee";
-
-interface EntityCtx {
-  type: EntityType;
-  id: string;
-  label: string;
-  color: string;
-  headerIcon: React.ComponentType<any>;
-  links: { href: string; label: string; icon: React.ComponentType<any> }[];
-}
-
-function detectEntity(location: string): EntityCtx | null {
-  const patterns: Array<{ regex: RegExp; type: EntityType; skip: string[] }> = [
-    { regex: /^\/cases\/([^/]+)/, type: "case", skip: ["new","import"] },
-    { regex: /^\/clients\/([^/]+)/, type: "client", skip: ["new"] },
-    { regex: /^\/contracts\/([^/]+)/, type: "contract", skip: ["new"] },
-    { regex: /^\/documents\/([^/]+)/, type: "document", skip: ["new"] },
-    { regex: /^\/invoices\/([^/]+)/, type: "invoice", skip: ["new"] },
-    { regex: /^\/employees\/([^/]+)/, type: "employee", skip: ["new"] },
-  ];
-
-  for (const p of patterns) {
-    const m = location.match(p.regex);
-    if (!m) continue;
-    const id = m[1];
-    if (p.skip.includes(id)) continue;
-
-    const base = `/${p.type === "case" ? "cases" : p.type + "s"}/${id}`;
-    const configs: Record<EntityType, Omit<EntityCtx, "id">> = {
-      case: {
-        type: "case", label: "القضية النشطة", color: "#6366F1", headerIcon: Scale,
-        links: [
-          { href: base,                 label: "نظرة عامة",       icon: LayoutDashboard },
-          { href: `${base}/hearings`,   label: "الجلسات",          icon: Gavel },
-          { href: `${base}/documents`,  label: "المستندات",         icon: BookOpen },
-          { href: `${base}/messages`,   label: "المراسلات",         icon: MessageCircle },
-          { href: `${base}/finance`,    label: "المالية",           icon: DollarSign },
-          { href: `${base}/ai`,         label: "الذكاء الاصطناعي", icon: Sparkles },
-          { href: `${base}/logs`,       label: "سجل الأحداث",      icon: Activity },
-        ],
-      },
-      client: {
-        type: "client", label: "العميل النشط", color: "#0EA5E9", headerIcon: UserCircle,
-        links: [
-          { href: base,               label: "نظرة عامة",  icon: LayoutDashboard },
-          { href: `${base}/cases`,    label: "القضايا",    icon: Scale },
-          { href: `${base}/contracts`,label: "العقود",     icon: FileSignature },
-          { href: `${base}/invoices`, label: "الفواتير",   icon: Receipt },
-          { href: `${base}/documents`,label: "المستندات",  icon: BookOpen },
-          { href: `${base}/messages`, label: "المراسلات",  icon: MessageCircle },
-          { href: `${base}/logs`,     label: "سجل النشاط", icon: Activity },
-        ],
-      },
-      contract: {
-        type: "contract", label: "العقد النشط", color: "#8B5CF6", headerIcon: FileSignature,
-        links: [
-          { href: base,               label: "نظرة عامة",  icon: LayoutDashboard },
-          { href: `${base}/parties`,  label: "الأطراف",    icon: Users },
-          { href: `${base}/clauses`,  label: "البنود",     icon: FileText },
-          { href: `${base}/documents`,label: "المستندات",  icon: BookOpen },
-          { href: `${base}/payments`, label: "المدفوعات",  icon: DollarSign },
-          { href: `${base}/logs`,     label: "سجل التعديلات", icon: Activity },
-        ],
-      },
-      document: {
-        type: "document", label: "المستند النشط", color: "#6B7280", headerIcon: FileText,
-        links: [
-          { href: base,               label: "عرض المستند",  icon: BookOpen },
-          { href: `${base}/versions`, label: "الإصدارات",   icon: GitBranch },
-          { href: `${base}/sign`,     label: "التوقيع",      icon: PenTool },
-          { href: `${base}/share`,    label: "المشاركة",     icon: ArrowUpRight },
-          { href: `${base}/logs`,     label: "سجل النشاط",   icon: Activity },
-        ],
-      },
-      invoice: {
-        type: "invoice", label: "الفاتورة النشطة", color: "#EC4899", headerIcon: Receipt,
-        links: [
-          { href: base,               label: "تفاصيل الفاتورة", icon: Receipt },
-          { href: `${base}/payments`, label: "المدفوعات",       icon: DollarSign },
-          { href: `${base}/send`,     label: "إرسال",            icon: Send },
-          { href: `${base}/logs`,     label: "سجل الأحداث",      icon: Activity },
-        ],
-      },
-      employee: {
-        type: "employee", label: "الموظف النشط", color: "#F59E0B", headerIcon: UserCog,
-        links: [
-          { href: base,               label: "نظرة عامة",   icon: LayoutDashboard },
-          { href: `${base}/attendance`,label: "الحضور",     icon: Clock },
-          { href: `${base}/leaves`,   label: "الإجازات",   icon: CalendarDays },
-          { href: `${base}/payroll`,  label: "الرواتب",    icon: DollarSign },
-          { href: `${base}/evals`,    label: "التقييمات",  icon: Award },
-          { href: `${base}/logs`,     label: "سجل النشاط", icon: Activity },
-        ],
-      },
-    };
-
-    return { id, ...configs[p.type] };
-  }
-  return null;
-}
-
 function EntityContextNav({ location, onItemClick }: { location: string; onItemClick?: () => void }) {
-  const ctx = detectEntity(location);
+  const ctx = detectEntityContext(location);
   if (!ctx) return null;
   const HeaderIcon = ctx.headerIcon;
 
@@ -1187,7 +1087,7 @@ function EntityContextNav({ location, onItemClick }: { location: string; onItemC
       </div>
       <div className="p-1 space-y-0.5">
         {ctx.links.map(link => {
-          const isActive = location === link.href || location.startsWith(link.href + "/");
+          const isActive = isEntityLinkActive(location, link.href);
           return (
             <Link
               key={link.href}

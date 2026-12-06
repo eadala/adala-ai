@@ -11,6 +11,7 @@ import {
   CommandSeparator,
 } from "@/components/ui/command";
 import { authFetch } from "@/lib/authFetch";
+import { COMMAND_CREATE_ACTIONS } from "@/lib/create-actions";
 import {
   Scale, Users, Receipt, FileText, CalendarDays, Bot, Sparkles,
   Plus, BarChart3, Settings, Search, ArrowRight, Zap,
@@ -29,10 +30,14 @@ interface SearchResult {
 }
 
 const QUICK_ACTIONS = [
-  { label: "قضية جديدة",    icon: Scale,    href: "/cases/new",     color: "#6366F1", hint: "أضف ملف قضائي جديد" },
-  { label: "موكل جديد",     icon: Users,    href: "/clients/new",   color: "#10B981", hint: "سجّل بيانات موكل" },
-  { label: "فاتورة جديدة",  icon: Receipt,  href: "/invoices/new",  color: "#F59E0B", hint: "إصدار فاتورة" },
-  { label: "تذكير جديد",    icon: Clock,    href: "/reminders",     color: "#EC4899", hint: "ضع تذكيراً للمتابعة" },
+  ...COMMAND_CREATE_ACTIONS.map((a) => ({
+    label: a.label,
+    icon: a.icon,
+    href: a.href,
+    color: a.color,
+    hint: a.hint ?? "",
+  })),
+  { label: "تذكير جديد", icon: Clock, href: "/reminders", color: "#EC4899", hint: "ضع تذكيراً للمتابعة" },
 ];
 
 const AI_COMMANDS = [

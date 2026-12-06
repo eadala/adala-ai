@@ -33,6 +33,7 @@ import { useLang }         from "@/hooks/use-lang";
 import { cn }              from "@/lib/utils";
 import { authFetch } from "@/lib/authFetch";
 import { LEGAL_LIST_PAGE_SIZE, ListPagination } from "@/components/list-pagination";
+import { PageChrome } from "@/components/page-chrome";
 
 const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
 
@@ -229,21 +230,20 @@ export default function Cases() {
 
   return (
     <div className="space-y-6" dir={dir}>
-      {/* ── Header ── */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">القضايا</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">إدارة قضايا المكتب القانوني</p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
-            <Upload className="h-4 w-4 me-2" />استيراد CSV
-          </Button>
-          <Button size="sm" onClick={() => setNewOpen(true)}>
-            <Plus className="h-4 w-4 me-2" />قضية جديدة
-          </Button>
-        </div>
-      </div>
+      <PageChrome
+        title="القضايا"
+        description="إدارة قضايا المكتب القانوني"
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
+              <Upload className="h-4 w-4 me-2" />استيراد CSV
+            </Button>
+            <Button size="sm" onClick={() => setNewOpen(true)}>
+              <Plus className="h-4 w-4 me-2" />قضية جديدة
+            </Button>
+          </>
+        }
+      />
 
       {/* ── KPI Cards ── */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
