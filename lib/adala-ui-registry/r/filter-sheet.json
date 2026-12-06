@@ -1,0 +1,28 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "filter-sheet",
+  "type": "registry:component",
+  "title": "FilterSheet",
+  "description": "Mobile filter sheet pattern for list pages.",
+  "dependencies": [],
+  "registryDependencies": [],
+  "files": [
+    {
+      "path": "adaptive/filter-sheet.tsx",
+      "content": "/**\n * FilterSheet — Mobile filter panel as a BottomSheet\n * On desktop: renders children directly (sidebar/inline filters)\n * On mobile: renders a trigger button + BottomSheet\n */\nimport { ReactNode, useState } from \"react\";\nimport { SlidersHorizontal, X, RotateCcw } from \"lucide-react\";\nimport { Button } from \"@/components/ui/button\";\nimport { Badge } from \"@/components/ui/badge\";\nimport { BottomSheet } from \"./bottom-sheet\";\nimport { useBreakpoint } from \"@/hooks/use-breakpoint\";\n\ninterface FilterSheetProps {\n  children: ReactNode;\n  /** Number of active filters for badge indicator */\n  activeCount?: number;\n  title?: string;\n  onReset?: () => void;\n  /** Desktop: renders children inline. Mobile: renders as bottom sheet */\n  desktopWrapper?: ({ children }: { children: ReactNode }) => ReactNode;\n}\n\nexport function FilterSheet({\n  children, activeCount = 0, title = \"الفلاتر\",\n  onReset, desktopWrapper,\n}: FilterSheetProps) {\n  const { isMobile } = useBreakpoint();\n  const [open, setOpen] = useState(false);\n\n  if (!isMobile) {\n    if (desktopWrapper) return desktopWrapper({ children }) as React.ReactElement;\n    return <>{children}</>;\n  }\n\n  return (\n    <>\n      {/* Mobile trigger button */}\n      <Button\n        variant=\"outline\"\n        size=\"sm\"\n        onClick={() => setOpen(true)}\n        className=\"relative gap-2 touch-manipulation\"\n        aria-label={`فتح ${title}`}\n      >\n        <SlidersHorizontal className=\"h-4 w-4\" />\n        <span>فلترة</span>\n        {activeCount > 0 && (\n          <Badge\n            className=\"absolute -top-1.5 -right-1.5 h-4 w-4 p-0 flex items-center justify-center text-[10px] bg-primary text-primary-foreground rounded-full\"\n          >\n            {activeCount}\n          </Badge>\n        )}\n      </Button>\n\n      {/* Mobile bottom sheet */}\n      <BottomSheet\n        open={open}\n        onClose={() => setOpen(false)}\n        title={title}\n        size=\"lg\"\n        showHandle\n      >\n        {onReset && (\n          <div className=\"flex items-center justify-between mb-4 pb-3 border-b border-border/30\">\n            <span className=\"text-sm text-muted-foreground\">\n              {activeCount > 0 ? `${activeCount} فلتر نشط` : \"لا توجد فلاتر نشطة\"}\n            </span>\n            <button\n              onClick={() => { onReset(); setOpen(false); }}\n              className=\"flex items-center gap-1.5 text-sm text-primary hover:text-primary/80 transition-colors touch-manipulation\"\n            >\n              <RotateCcw className=\"h-3.5 w-3.5\" />\n              إعادة ضبط\n            </button>\n          </div>\n        )}\n\n        <div className=\"space-y-4 pb-4\">\n          {children}\n        </div>\n\n        <div className=\"pt-3 border-t border-border/30\">\n          <Button\n            className=\"w-full\"\n            onClick={() => setOpen(false)}\n          >\n            تطبيق الفلاتر\n          </Button>\n        </div>\n      </BottomSheet>\n    </>\n  );\n}\n",
+      "type": "registry:component",
+      "target": "components/adaptive/filter-sheet.tsx"
+    }
+  ],
+  "meta": {
+    "namespace": "@adala",
+    "canonicalImport": "@/components/adaptive",
+    "category": "adaptive",
+    "architectureLock": false,
+    "rtl": "inherits-document-dir",
+    "accessibility": "consumer-must-preserve-aria",
+    "license": "UNLICENSED-internal",
+    "designSystemSource": "artifacts/adala/src/components/design-system/registry.ts",
+    "freeTierOnly": true
+  }
+}

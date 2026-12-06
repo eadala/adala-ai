@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
+import { useCreatePathIntent } from "@/hooks/use-create-intent";
 import {
   Users, Plus, Search, Building2, User, Landmark, Mail, Phone,
   Loader2, Trash2, Edit3, MoreHorizontal, TrendingUp, Star, ChevronLeft, Upload
@@ -127,7 +128,7 @@ export default function Clients() {
   const [typeFilter, setTypeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [page, setPage] = useState(1);
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useCreatePathIntent("/clients");
   const [editing, setEditing] = useState<any>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [importOpen, setImportOpen] = useState(false);

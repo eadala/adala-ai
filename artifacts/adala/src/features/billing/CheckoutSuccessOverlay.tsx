@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Loader2, Sparkles, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DialogTitle } from "@/components/ui/dialog";
+import { AdaptiveDialog, AdaptiveDialogContent } from "@/components/adaptive";
 import { cn } from "@/lib/utils";
 import { authFetch } from "@/lib/authFetch";
 
@@ -54,11 +56,22 @@ export function CheckoutSuccessOverlay({ sessionId, onDone }: Props) {
   }, [sessionId]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ background: "rgba(0,0,0,0.85)", backdropFilter: "blur(12px)" }}>
-
-      <div className="relative w-full max-w-md rounded-3xl overflow-hidden border border-white/10 text-center"
-        style={{ background: "linear-gradient(135deg,#0F1729 0%,#111827 100%)" }}>
+    <AdaptiveDialog
+      open
+      onOpenChange={(v) => {
+        // Block Esc/overlay dismiss while payment verification is in flight.
+        if (!v && stage !== "verifying") onDone();
+      }}
+    >
+      <AdaptiveDialogContent
+        className="max-w-md border-white/10 p-0 text-center"
+        style={{ background: "linear-gradient(135deg,#0F1729 0%,#111827 100%)" }}
+        dir="rtl"
+        size="md"
+        title="نتيجة الدفع"
+      >
+      <div className="relative w-full overflow-hidden rounded-lg">
+        <DialogTitle className="sr-only">نتيجة الدفع</DialogTitle>
 
         {/* Top glow */}
         <div className={cn(
@@ -135,6 +148,7 @@ export function CheckoutSuccessOverlay({ sessionId, onDone }: Props) {
           )}
         </div>
       </div>
-    </div>
+      </AdaptiveDialogContent>
+    </AdaptiveDialog>
   );
 }

@@ -34,6 +34,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { useLang } from "@/hooks/use-lang";
+import { useCreatePathIntent } from "@/hooks/use-create-intent";
 import { authFetch } from "@/lib/authFetch";
 import { LEGAL_LIST_PAGE_SIZE, ListPagination } from "@/components/list-pagination";
 
@@ -591,7 +592,7 @@ export default function Contracts() {
   const [page, setPage] = useState(1);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [editingContract, setEditingContract] = useState<Contract | null>(null);
-  const [showCreate, setShowCreate] = useState(false);
+  const [showCreate, setShowCreate] = useCreatePathIntent("/contracts");
   const [showAiPrompt, setShowAiPrompt] = useState(false);
   const [createInitialData, setCreateInitialData] = useState<any>(null);
   const [createTemplateId, setCreateTemplateId] = useState<string | undefined>();

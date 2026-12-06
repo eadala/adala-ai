@@ -1,0 +1,14 @@
+{
+  "name": "@adala/ui-registry",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ADALA private UI registry (@adala) — adaptive design-system metadata and build output. Not a public package.",
+  "type": "module",
+  "scripts": {
+    "build:registry": "node ../../scripts/ui/build-adala-registry.mjs",
+    "inventory": "node ../../scripts/ui/design-intelligence.mjs --inventory",
+    "drift": "node ../../scripts/ui/design-intelligence.mjs --drift",
+    "fitness": "node ../../scripts/ui/design-intelligence.mjs --fitness"
+  },
+  "license": "UNLICENSED"
+}

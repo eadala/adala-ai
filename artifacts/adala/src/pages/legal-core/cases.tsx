@@ -8,6 +8,7 @@ import { Input }           from "@/components/ui/input";
 import { Badge }           from "@/components/ui/badge";
 import { Skeleton }        from "@/components/ui/skeleton";
 import { Link }            from "wouter";
+import { useCreatePathIntent } from "@/hooks/use-create-intent";
 import {
   Search, Plus, Scale, Clock, CheckCheck, Filter,
   LayoutGrid, List, MoreHorizontal, Upload,
@@ -122,7 +123,7 @@ export default function Cases() {
   const [view, setView]               = useState<"table" | "kanban">("table");
   const [page, setPage]               = useState(1);
   const [importOpen, setImportOpen]   = useState(false);
-  const [newOpen, setNewOpen]         = useState(false);
+  const [newOpen, setNewOpen]         = useCreatePathIntent("/cases");
   const [clientInput, setClientInput] = useState<"select" | "text">("select");
   const [form, setForm]               = useState({ title: "", caseType: "civil", clientName: "", description: "" });
 

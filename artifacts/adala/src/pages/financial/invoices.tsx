@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, @typescript-eslint/no-non-null-assertion -- pre-existing lint debt; authFetch migration */
 import { useState, useMemo } from "react";
 import { useBranding } from "@/hooks/use-branding";
+import { useCreatePathIntent } from "@/hooks/use-create-intent";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   useReactTable, getCoreRowModel, getSortedRowModel, getFilteredRowModel,
@@ -186,8 +187,23 @@ function RevenueChart({ invoices }: { invoices: Invoice[] }) {
 }
 
 // ─── New Invoice Dialog ───────────────────────────────────────────────────────
-function NewInvoiceDialog({ clients, onCreated }: { clients: Client[]; onCreated: () => void }) {
-  const [open, setOpen] = useState(false);
+function NewInvoiceDialog({
+  clients,
+  onCreated,
+  listenDeepLink = false,
+}: {
+  clients: Client[];
+  onCreated: () => void;
+  /** Only one instance should listen so empty-state CTA does not double-open */
+  listenDeepLink?: boolean;
+}) {
+  const [pathOpen, setPathOpen] = useCreatePathIntent("/invoices");
+  const [manualOpen, setManualOpen] = useState(false);
+  const open = listenDeepLink ? pathOpen : manualOpen;
+  const setDialogOpen = (v: boolean) => {
+    if (listenDeepLink) setPathOpen(v);
+    else setManualOpen(v);
+  };
   const [title, setTitle] = useState("");
   const [clientId, setClientId] = useState("");
   const [clientName, setClientName] = useState("");
@@ -244,10 +260,10 @@ function NewInvoiceDialog({ clients, onCreated }: { clients: Client[]; onCreated
 
   return (
     <>
-      <Button className="gap-2 bg-primary hover:bg-primary/90 text-white" onClick={() => setOpen(true)}>
-        <Plus className="h-4 w-4" />فاتورة جديدة
+      <Button className="gap-2 bg-primary hover:bg-primary/90 text-white" onClick={() => setDialogOpen(true)}>
+        <Plus className="h-4 w-4" /> فاتورة جديدة
       </Button>
-      <AdaptiveDialog open={open} onOpenChange={setOpen}>
+      <AdaptiveDialog open={open} onOpenChange={setDialogOpen}>
       <AdaptiveDialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto" dir="rtl" size="full">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -311,7 +327,7 @@ function NewInvoiceDialog({ clients, onCreated }: { clients: Client[]; onCreated
                 <Button variant="outline" onClick={resetForm} className="gap-1.5">
                   <Plus className="h-4 w-4" />فاتورة جديدة
                 </Button>
-                <Button onClick={() => { setOpen(false); resetForm(); }} className="bg-primary text-white">
+                <Button onClick={() => { setDialogOpen(false); resetForm(); }} className="bg-primary text-white">
                   إغلاق
                 </Button>
               </div>
@@ -1659,7 +1675,7 @@ export default function Invoices() {
             إدارة الفواتير والتحصيل عبر Stripe — مدى · Visa · Mastercard · Apple Pay · Google Pay
           </p>
         </div>
-        <NewInvoiceDialog clients={clients} onCreated={refresh} />
+        <NewInvoiceDialog clients={clients} onCreated={refresh} listenDeepLink />
       </div>
 
       {/* KPI Strip */}

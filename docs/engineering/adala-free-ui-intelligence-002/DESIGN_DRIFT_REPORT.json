@@ -1,0 +1,193 @@
+{
+  "summary": {
+    "sharedFiles": 55,
+    "identicalContent": 37,
+    "contentDrift": 18,
+    "adalaOnly": [
+      "image-viewer.tsx",
+      "mobile-data-card.tsx"
+    ],
+    "mockOnly": []
+  },
+  "contentDrift": [
+    {
+      "file": "sidebar.tsx",
+      "adalaHash": "adbe7f1afe207c44",
+      "mockHash": "53c5391594a46de2",
+      "adalaBytes": 21846,
+      "mockBytes": 21056,
+      "deltaBytes": 790
+    },
+    {
+      "file": "button.tsx",
+      "adalaHash": "404887aa1e3158ac",
+      "mockHash": "4ea01d60fddbf1a0",
+      "adalaBytes": 2039,
+      "mockBytes": 1925,
+      "deltaBytes": 114
+    },
+    {
+      "file": "chart.tsx",
+      "adalaHash": "b40d1236f168c746",
+      "mockHash": "74005899ffa62cff",
+      "adalaBytes": 10763,
+      "mockBytes": 10674,
+      "deltaBytes": 89
+    },
+    {
+      "file": "input-group.tsx",
+      "adalaHash": "1c080ee23b91ed38",
+      "mockHash": "131052098fa8b16b",
+      "adalaBytes": 4971,
+      "mockBytes": 4883,
+      "deltaBytes": 88
+    },
+    {
+      "file": "badge.tsx",
+      "adalaHash": "0f5c195d3993de4c",
+      "mockHash": "0564174ab513773e",
+      "adalaBytes": 1213,
+      "mockBytes": 1163,
+      "deltaBytes": 50
+    },
+    {
+      "file": "alert.tsx",
+      "adalaHash": "48d3852731d51167",
+      "mockHash": "5950ac01377e7eed",
+      "adalaBytes": 1598,
+      "mockBytes": 1598,
+      "deltaBytes": 0
+    },
+    {
+      "file": "calendar.tsx",
+      "adalaHash": "dd9c88d22263dffd",
+      "mockHash": "787a19c855cf2b82",
+      "adalaBytes": 7569,
+      "mockBytes": 7569,
+      "deltaBytes": 0
+    },
+    {
+      "file": "carousel.tsx",
+      "adalaHash": "8f83c3eababdd586",
+      "mockHash": "5a4ff73c804e86c8",
+      "adalaBytes": 6210,
+      "mockBytes": 6210,
+      "deltaBytes": 0
+    },
+    {
+      "file": "command.tsx",
+      "adalaHash": "3ecb66d1bda5ac72",
+      "mockHash": "5a57ebc119f2357b",
+      "adalaBytes": 4887,
+      "mockBytes": 4887,
+      "deltaBytes": 0
+    },
+    {
+      "file": "context-menu.tsx",
+      "adalaHash": "650c1bc500397fb5",
+      "mockHash": "5369fc82c51df067",
+      "adalaBytes": 7406,
+      "mockBytes": 7406,
+      "deltaBytes": 0
+    },
+    {
+      "file": "dropdown-menu.tsx",
+      "adalaHash": "2819fe9fccb00a8b",
+      "mockHash": "dc109123ecd59af0",
+      "adalaBytes": 7606,
+      "mockBytes": 7606,
+      "deltaBytes": 0
+    },
+    {
+      "file": "field.tsx",
+      "adalaHash": "5aca58ceedaa2f74",
+      "mockHash": "e463611ab049c5e9",
+      "adalaBytes": 6044,
+      "mockBytes": 6044,
+      "deltaBytes": 0
+    },
+    {
+      "file": "menubar.tsx",
+      "adalaHash": "db6d156bc69a4fab",
+      "mockHash": "def61eb2c47c9ec3",
+      "adalaBytes": 8608,
+      "mockBytes": 8608,
+      "deltaBytes": 0
+    },
+    {
+      "file": "navigation-menu.tsx",
+      "adalaHash": "d170da3c14307fea",
+      "mockHash": "a06d96a582ac207f",
+      "adalaBytes": 5124,
+      "mockBytes": 5124,
+      "deltaBytes": 0
+    },
+    {
+      "file": "pagination.tsx",
+      "adalaHash": "c2634d3660d45c84",
+      "mockHash": "9506dbd19ddd0c28",
+      "adalaBytes": 2751,
+      "mockBytes": 2751,
+      "deltaBytes": 0
+    },
+    {
+      "file": "select.tsx",
+      "adalaHash": "6a2ffdfaaf62e296",
+      "mockHash": "3d93ae07a8f3fe12",
+      "adalaBytes": 5745,
+      "mockBytes": 5745,
+      "deltaBytes": 0
+    },
+    {
+      "file": "table.tsx",
+      "adalaHash": "ca97144b410bc0f9",
+      "mockHash": "a4a6972c2d47d465",
+      "adalaBytes": 2859,
+      "mockBytes": 2859,
+      "deltaBytes": 0
+    },
+    {
+      "file": "toast.tsx",
+      "adalaHash": "6c848764a7858983",
+      "mockHash": "99f9f4a3e897f71d",
+      "adalaBytes": 4845,
+      "mockBytes": 4845,
+      "deltaBytes": 0
+    }
+  ],
+  "tokens": {
+    "adalaTokenCount": 95,
+    "mockTokenCount": 78,
+    "onlyInAdala": [
+      "accent-border",
+      "card-border",
+      "color-accent-border",
+      "color-card-border",
+      "color-destructive-border",
+      "color-muted-border",
+      "color-popover-border",
+      "color-primary-border",
+      "color-secondary-border",
+      "color-sidebar-accent-border",
+      "color-sidebar-primary-border",
+      "destructive-border",
+      "muted-border",
+      "popover-border",
+      "primary-border",
+      "secondary-border",
+      "sidebar-accent-border",
+      "sidebar-primary-border"
+    ],
+    "onlyInMock": [
+      "spacing"
+    ]
+  },
+  "findings": [
+    "18 shared UI files differ in content between adala and mockup-sandbox (canonical = adala).",
+    "Adala-only UI: image-viewer.tsx, mobile-data-card.tsx",
+    "No mock-only UI files.",
+    "Typography/RTL: runtime uses Cairo/Tajawal + document.dir; external registries often LTR-first — treat as high-risk for imports.",
+    "Remediation (minimal): make @adala + adala/src/components/ui canonical; refresh mockup-sandbox from adala when authorized (not this phase)."
+  ],
+  "canonical": "artifacts/adala/src/components/ui + adaptive"
+}
