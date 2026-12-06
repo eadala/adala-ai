@@ -66,12 +66,11 @@ All listed commands PASS locally (0 critical; quality-gate 6/0).
 | G08 Lock fixtures | PASS | architecture-lock-fixtures.mjs (shared with ui-audit) |
 | G09 Quality Gate | PASS | local 7 PASS / 0 FAIL (includes fixtures) |
 | G10 Regression prevention | PASS | create* + quick-action + fixtures wired in CI Frontend tests |
-| G15 Independent review | PASS | Adversarial REQUEST_CHANGES corrected (see INDEPENDENT_REVIEW_FINDINGS) |
-| G11 Security / tenant | NOT VERIFIED | No live Clerk/RLS; Gate 8 SUCCESS on remote tip |
+| G11 Security / tenant | NOT VERIFIED | No live Clerk/RLS; Gate 8 SUCCESS on prior tip |
 | G12 Financial/legal integrity | PASS | No API/schema/business-rule changes |
 | G13 Dependency integrity | PASS | Gate 5 SUCCESS on #195 tip |
-| G14 Required remote CI | NOT VERIFIED | Pending re-run after R2 commits; DB Migrations was in-flight |
-| G15 Independent review | NOT VERIFIED | Adversarial R2 in flight |
+| G14 Required remote CI | NOT VERIFIED | Awaiting matrix on tip after adversarial fixes |
+| G15 Independent review | PASS | Adversarial REQUEST_CHANGES corrected (see INDEPENDENT_REVIEW_FINDINGS) |
 | G16 Rollback readiness | PASS | Revert R2 then R1 commits; close PR |
 | G17 Zero licensing | PASS | 0 SAR |
 
