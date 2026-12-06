@@ -7,7 +7,7 @@
 | Decision class | Verdict | Notes |
 |----------------|---------|-------|
 | **FOUNDATION READINESS** | **CONDITIONAL GO** | 002 foundation stands; MCP optional |
-| **CI READINESS** | **CONDITIONAL GO** | Root cause fixed locally; awaiting #193 CI green + review; do not merge #192 until Gate 5 clear |
+| **CI READINESS** | **CONDITIONAL GO** | Gate 5 **PASS** on #193; still needs human review + orderly stack onto #192; no merge authorized here |
 | **UI MODERNIZATION READINESS** | **CONDITIONAL GO** | Discovery/backlog ready for **004 authorization**; no implementation started |
 | **PRODUCTION RELEASE READINESS** | **NO-GO** | No merge/deploy |
 

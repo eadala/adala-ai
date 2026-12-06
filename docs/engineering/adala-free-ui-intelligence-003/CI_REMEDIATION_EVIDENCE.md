@@ -31,6 +31,7 @@ pnpm --filter @workspace/adala exec eslint src/components/adaptive/adaptive-dial
 | Gate 5 local simulation | **PASS** |
 | ESLint smoke | **PASS** |
 | UI / auth / tenant / DB code | **unchanged** |
+| GitHub Actions Gate 5 on #193 | **PASS** (run `47641540461`) |
 
 ## Residual risk
 
