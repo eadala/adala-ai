@@ -88,16 +88,28 @@ for (const file of appPages) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Check 2 — Raw Dialog usage in pages/features
+// Check 2 — Raw Dialog usage in pages/features/components (Architecture Lock)
+// Companions DialogHeader/Title/Footer/Description from ui/dialog remain allowed.
 // ─────────────────────────────────────────────────────────────────────────────
-for (const file of appPages) {
+const COMPONENTS_DIR = join(FRONTEND_SRC, "components");
+const lockScanFiles = [
+  ...appPages,
+  ...walkDir(COMPONENTS_DIR).filter((f) => !f.includes(`${join("components", "ui")}`)),
+];
+for (const file of lockScanFiles) {
   const src = readFile(file);
   src.split("\n").forEach((line, i) => {
-    if (
-      /from ["']@\/components\/ui\/dialog["']/.test(line) &&
-      /\b(Dialog|DialogContent)\b/.test(line) &&
-      !/DialogHeader|DialogTitle|DialogFooter|DialogDescription/.test(line)
-    ) {
+    // Flag Dialog / DialogContent shells even when companions share the same import line.
+    // Companions alone (Header/Title/Footer/Description) remain allowed.
+    const importMatch = line.match(
+      /import\s*\{([^}]+)\}\s*from\s*["']@\/components\/ui\/dialog["']/,
+    );
+    if (!importMatch) return;
+    const names = importMatch[1]
+      .split(",")
+      .map((part) => part.trim().split(/\s+as\s+/i)[0].trim())
+      .filter(Boolean);
+    if (names.some((name) => name === "Dialog" || name === "DialogContent")) {
       issue("architecture-lock", file, i + 1,
         `Raw Dialog import — use AdaptiveDialog from @/components/adaptive`);
     }

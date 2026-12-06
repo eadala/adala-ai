@@ -12,6 +12,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:auth-fetch": "pnpm --dir ../api-server exec tsx ../adala/src/tests/authFetch.test.ts",
     "test:create-routes": "pnpm --dir ../api-server exec tsx ../adala/src/tests/createRoutes.test.ts",
+    "test:create-intent": "pnpm --dir ../api-server exec tsx ../adala/src/tests/createIntent.test.ts",
     "test:documents-create-folder": "pnpm --dir ../api-server exec tsx ../adala/src/tests/documentsCreateFolder.test.ts",
     "test:storage-signed-open": "pnpm --dir ../api-server exec tsx ../adala/src/tests/storageSignedOpen.test.ts",
     "governance:gate": "bash ../../scripts/governance/quality-gate.sh",
