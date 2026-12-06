@@ -74,8 +74,24 @@ Protected branches (`main`, `develop`, recovery, 002, ci-gate5) were **not** rew
 | Branch | `cursor/unified-baseline-convergence-ubc-001-da81` |
 | Code baseline HEAD | `31e27a866e01cc0e6d643ee8f0cb4a1790bda55a` |
 | Code baseline tree | `df4a1b27163181010fe1aa9ff53bff7b26328b41` |
-| Report tip HEAD | `4bf6788b96b776f709ed63106b65db5e076acdc6` (docs-only; code baseline unchanged) |
+| Report tip HEAD | docs-only atop code baseline (see git tip of UBC branch) |
 | PR | https://github.com/eadala/adala-ai/pull/196 |
+
+## Independent adversarial review (Phase J)
+
+| Field | Value |
+|-------|-------|
+| Agent | `bc-5145fc27-1b9e-5048-a353-84bb6ef41aec` |
+| Disposition | **APPROVE_WITH_NOTES** |
+| P0/P1 lost-fix / conflict | **none** |
+
+Verified independently: recovery≡002 trees; freeze≡recovery excl-docs; ci-gate5≡recovery except 18× 003 docs; Gate5 / Lock / create-intent / routes / AdaptiveDialog / hearing markers present.
+
+**Non-blocking notes retained:**
+
+1. `adala-free-ui-intelligence-003` tip `db969a89` is **not** a safe code baseline — it lacks remediation markers (create-intent, Lock, Gate5 pin, `/cases/new`) and restores `new-session`. UBC correctly uses recovery; take **003 docs only**, never that tip as code.
+2. Freeze→recovery docs delta is 19 files (18×003 + 004-final); gate5→recovery is 18.
+3. Remote CI / DB Migrations remain required on the candidate tip.
 
 ## Local verification
 
@@ -121,8 +137,8 @@ pnpm audit --audit-level=critical                               # 0 critical
 | G17 Docker | PENDING | Await candidate CI |
 | G18 DB Migrations | PENDING | Await candidate CI terminal |
 | G19 Required remote CI | PENDING | Await push CI |
-| G20 Independent review | PENDING | Adversarial agent `bc-497932dd-6cda-5945-8581-7d5514786fe5` |
-| G21 No in-scope P0/P1 | PASS* | *pending adversarial confirmation |
+| G20 Independent review | PASS | `bc-5145fc27` → APPROVE_WITH_NOTES (no P0/P1) |
+| G21 No in-scope P0/P1 | PASS | Adversarial: none |
 | G22 Rollback | PASS | Delete UBC branch; sources untouched |
 | G23 Protected branches unchanged | PASS | No merge to main/develop/recovery sources |
 | G24 Zero licensing | PASS | 0 SAR |
@@ -147,6 +163,6 @@ pnpm audit --audit-level=critical                               # 0 critical
 | AUXA READINESS | **NO-GO** — await explicit authorization after baseline acceptance |
 | PRODUCTION RELEASE READINESS | **NO-GO** |
 
-**Recommended stable engineering baseline:** `31e27a86` (tree `df4a1b27`) on recovery tip / UBC candidate — freeze after remote CI + adversarial disposition.
+**Recommended stable engineering baseline:** `31e27a86` (tree `df4a1b27`) on recovery tip / UBC candidate — freeze after remote CI terminal SUCCESS (adversarial already APPROVE_WITH_NOTES).
 
 ONE VERIFIED SYSTEM at code level: recovery ≡ 002 ≡ (ci-gate5 + 003 docs).
