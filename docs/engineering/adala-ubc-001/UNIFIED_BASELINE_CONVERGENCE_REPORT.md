@@ -8,7 +8,8 @@
 
 | Branch | Tip SHA | Tree SHA |
 |--------|---------|----------|
-| recovery-production-readiness | `31e27a866e01cc0e6d643ee8f0cb4a1790bda55a` | `df4a1b27163181010fe1aa9ff53bff7b26328b41` |
+| recovery-production-readiness (**pre-#196**) | `31e27a866e01cc0e6d643ee8f0cb4a1790bda55a` | `df4a1b27163181010fe1aa9ff53bff7b26328b41` |
+| recovery-production-readiness (**post-#196 MERGED**) | `476e3082df2f4a37360266f29e4b31c84dbb0be8` | `f53f4df9bd6f05011dd1efba84e4714de3fcb51c` |
 | adala-free-ui-intelligence-002 | `d93f912b6ee698e990916b3cdf254fd9e91e360a` | `df4a1b27163181010fe1aa9ff53bff7b26328b41` (**identical tree**) |
 | ci-gate5-cross-spawn-override | `9e3ae82180984b62075a769fcabe32b3169d7c23` | `fd8a6a0951580b24b85da7924e2ed0b8e064dcb4` |
 | adala-free-ui-intelligence-003 | `db969a8917330b8c03c25ffa3913eb73e77a3e68` | (docs PR tip) |
@@ -72,10 +73,11 @@ Protected branches (`main`, `develop`, recovery, 002, ci-gate5) were **not** rew
 | Ref | Value |
 |-----|-------|
 | Branch | `cursor/unified-baseline-convergence-ubc-001-da81` |
-| Code baseline HEAD | `31e27a866e01cc0e6d643ee8f0cb4a1790bda55a` |
-| Code baseline tree | `df4a1b27163181010fe1aa9ff53bff7b26328b41` |
-| Report tip HEAD | docs-only atop code baseline (see git tip of UBC branch) |
-| PR | https://github.com/eadala/adala-ai/pull/196 |
+| Code baseline HEAD (pre-#196) | `31e27a866e01cc0e6d643ee8f0cb4a1790bda55a` |
+| Code baseline tree (excl. UBC report) | `df4a1b27163181010fe1aa9ff53bff7b26328b41` |
+| Recovery tip after #196 squash | `476e3082df2f4a37360266f29e4b31c84dbb0be8` |
+| Recovery tree after #196 | `f53f4df9bd6f05011dd1efba84e4714de3fcb51c` (= UBC tip tree; docs-only delta) |
+| PR #196 | MERGED into recovery @ `2026-12-06T12:55:56Z` |
 
 ## Independent adversarial review (Phase J)
 
@@ -157,7 +159,7 @@ pnpm audit --audit-level=critical                               # 0 critical
 | G20 Independent review | PASS | Phase J `bc-497932dd` (+ corroboration `bc-5145fc27`) → APPROVE_WITH_NOTES |
 | G21 No in-scope P0/P1 | PASS | Adversarial: none (P2 notes only) |
 | G22 Rollback | PASS | Delete UBC branch; sources untouched |
-| G23 Protected branches unchanged | PASS | No merge to main/develop/recovery sources |
+| G23 Protected branches unchanged | PASS | main/develop unchanged; recovery advanced by owner merge of #196 only |
 | G24 Zero licensing | PASS | 0 SAR |
 
 ## Rollback
@@ -171,7 +173,7 @@ pnpm audit --audit-level=critical                               # 0 critical
 | Decision | Verdict |
 |----------|---------|
 | INTEGRATION INTEGRITY | **CONDITIONAL GO** — code convergence verified; remote CI pending |
-| BASELINE CONVERGENCE | **CONDITIONAL GO** — proposed baseline = recovery/002 tree `df4a1b27` / tip `31e27a86` |
+| BASELINE CONVERGENCE | **CONDITIONAL GO** — recovery tip `476e3082` (tree `f53f4df9`); executable code ≡ pre-#196 `df4a1b27` |
 | FUNCTIONAL STABILITY | **CONDITIONAL GO** |
 | ARCHITECTURAL STABILITY | **CONDITIONAL GO** |
 | SECURITY STABILITY | **CONDITIONAL GO** — no live re-proof in UBC |
@@ -180,6 +182,20 @@ pnpm audit --audit-level=critical                               # 0 critical
 | AUXA READINESS | **NO-GO** — await explicit authorization after baseline acceptance |
 | PRODUCTION RELEASE READINESS | **NO-GO** |
 
-**Recommended stable engineering baseline:** `31e27a86` (tree `df4a1b27`) on recovery tip / UBC candidate — freeze after remote CI terminal SUCCESS. Phase J disposition: **APPROVE_WITH_NOTES** (`bc-497932dd`).
+## Post-merge tip confirmation (#196)
 
-ONE VERIFIED SYSTEM at code level: recovery ≡ 002 ≡ (ci-gate5 + 003 docs).
+| Field | Value |
+|-------|-------|
+| Confirmed (UTC) | 2026-12-06T12:56:00Z |
+| PR #196 | MERGED → recovery |
+| New recovery tip | `476e3082df2f4a37360266f29e4b31c84dbb0be8` |
+| New recovery tree | `f53f4df9bd6f05011dd1efba84e4714de3fcb51c` |
+| Delta vs `31e27a86` | **docs-only** — `UNIFIED_BASELINE_CONVERGENCE_REPORT.md` |
+| Non-docs vs freeze `03411bc0` | **0 files** (executable equivalence retained) |
+| `origin/main` | `c9667a0b…` **unchanged** |
+| `origin/develop` | `10fd2d79…` **unchanged** |
+| AUXA / deploy / main·develop land | **DENIED** without explicit owner auth |
+
+**Recommended stable engineering baseline:** recovery tip `476e3082` (tree `f53f4df9`); executable code identity remains pre-#196 tree `df4a1b27` / freeze-equivalent. Phase J: **APPROVE_WITH_NOTES**.
+
+ONE VERIFIED SYSTEM at code level: recovery ≡ 002 ≡ (ci-gate5 + 003 docs); post-#196 adds UBC report docs only.
