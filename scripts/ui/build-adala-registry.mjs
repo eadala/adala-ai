@@ -131,6 +131,8 @@ const rootRegistry = {
 };
 
 writeFileSync(OUT_ROOT, JSON.stringify(rootRegistry, null, 2) + "\n");
+// shadcn CLI search resolves `{name}=registry` against the item URL template → r/registry.json
+writeFileSync(join(OUT_DIR, "registry.json"), JSON.stringify(rootRegistry, null, 2) + "\n");
 
 // Index for agents
 const index = {

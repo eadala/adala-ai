@@ -36,3 +36,10 @@
 ## Gate G3
 
 **NOT VERIFIED** (partial evidence) — shadcn CLI + free HTTP registries verified; ReUI MCP endpoint requires free sign-in; in-agent MCP tool surface not yet live without client reload.
+
+## Closure addendum (002-CLOSURE)
+
+- Re-probed in-session dynamic tool namespaces: **shadcn/reui absent** in Cloud Agent catalog.
+- Re-probed `https://mcp.reui.io` initialize: still **HTTP 401** (free sign-in required).
+- CLI fallbacks remain the operational path until Desktop MCP reload + free ReUI auth.
+- Owner must perform Settings → Tools & MCP reload; this agent cannot complete Desktop OAuth for the owner.

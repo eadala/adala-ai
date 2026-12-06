@@ -1,33 +1,16 @@
-# ADALA-FREE-UI-INTELLIGENCE-002 — VERDICT
+# ADALA-FREE-UI-INTELLIGENCE-002 — VERDICT (CLOSURE)
 
-**CONDITIONAL GO**
+## FOUNDATION GO: CONDITIONAL GO
 
-Controlled foundation implemented at 0 SAR without redesign, merge, or deploy.
+Controlled foundation verified at 0 SAR. MCP in-session still open; CLI fallbacks preserved. Pre-existing Gate 5 audit failure is out of scope (no dep upgrades).
 
-## Files changed (summary)
+## PRODUCTION RELEASE GO: NO-GO
 
-- `.cursor/mcp.json`
-- `artifacts/adala/components.json`, `artifacts/mockup-sandbox/components.json`
-- `scripts/governance/ui-audit.mjs` (repo-root resolve + registry-policy check)
-- `scripts/ui/build-adala-registry.mjs`, `scripts/ui/design-intelligence.mjs`
-- `lib/adala-ui-registry/**`
-- `docs/engineering/adala-free-ui-intelligence-002/**`
+No merge. No deployment. No production changes. Awaiting human review + CI policy decision on Gate 5.
 
-## Commands executed
+**PR:** https://github.com/eadala/adala-ai/pull/192  
+**Baseline HEAD:** `43e0d30c00e854d52bf3bf7c9abf5852ee3504da`
 
-- `npx shadcn@latest search @shadcn -q button`
-- `npx shadcn@latest search @reui -q button`
-- `pnpm dlx shadcn@latest info --cwd artifacts/adala --json`
-- `node scripts/ui/build-adala-registry.mjs`
-- `node scripts/ui/design-intelligence.mjs --all`
-- `pnpm --filter @workspace/adala run governance:audit`
-- `curl` probes to shadcn registry, ReUI registry, ReUI MCP
+## Ready for
 
-## Remaining blockers
-
-1. Cursor MCP client reload (manual)
-2. ReUI MCP free-account sign-in (manual; no paid)
-
-## Stop
-
-Foundation complete. No platform-wide redesign without explicit approval.
+Authorization of **ADALA-FREE-UI-INTELLIGENCE-003** (Deep UI/UX audit) as a separate directive — not started by this closure.
