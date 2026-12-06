@@ -64,4 +64,10 @@ assert.ok(invoicesNewIdx > -1 && invoicesNewIdx < invoicesIdx, "/invoices/new be
 assert.ok(casesNewIdx > -1 && casesNewIdx < casesIdIdx, "/cases/new before /cases/:id");
 assert.ok(clientsNewIdx > -1 && clientsNewIdx < clientsIdIdx, "/clients/new before /clients/:id");
 
+// Related create surfaces must consume path intent (Phase J same-root-cause)
+const contractsSrc = readFileSync(resolve(__dirname, "../pages/legal-core/contracts.tsx"), "utf8");
+const documentsSrc = readFileSync(resolve(__dirname, "../pages/legal-core/documents.tsx"), "utf8");
+assert.match(contractsSrc, /useCreatePathIntent\("\/contracts"\)/, "contracts must wire /contracts/new intent");
+assert.match(documentsSrc, /useCreatePathIntent\("\/documents"\)/, "documents must wire /documents/new intent");
+
 console.log("createRoutes.test.ts: all assertions passed");

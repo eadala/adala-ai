@@ -1,26 +1,30 @@
 # INDEPENDENT_REVIEW_FINDINGS
 
-**Reviewer:** read-only generalPurpose subagent `bc-0514e9ea-b9f1-5ac2-aa22-4216fd3cf5ca`  
-**Disposition (initial):** APPROVE_WITH_NOTES  
-**Disposition (after P2 remediation):** APPROVE_WITH_NOTES — verified P2s corrected in-tree
+## Reviewers
 
-## Initial verified findings (P2)
+| Reviewer | Disposition |
+|----------|-------------|
+| [Adversarial remediation review](bc-b3c4e1e2-e9eb-5cbd-9e7d-40d4a1201649) | REQUEST_CHANGES → addressed (late completion vs earlier tip) |
+| [Adversarial remediation review](bc-0514e9ea-b9f1-5ac2-aa22-4216fd3cf5ca) | APPROVE_WITH_NOTES → P2s fixed |
 
-| ID | Finding | Disposition |
-|----|---------|-------------|
-| R1 | Query/path intent did not close when URL lost create signal (Back) | FIXED — hooks sync `setOpen(active/wants)` |
-| R2 | ui-audit Lock regex missed Dialog+companions on one import line | FIXED — parse named imports; flag Dialog/DialogContent shells |
-| R3 | Invoice deep-link duplicated outside shared hook | FIXED — `useCreatePathIntent` + `listenDeepLink` gate |
-| R4 | Billing a11y / dual close / Esc while verifying | FIXED — sr-only DialogTitle; remove custom X; block dismiss while verifying |
-| R5 | Shallow create-intent tests | IMPROVED — edge path/query assertions + strip semantics |
+## Findings disposition
+
+| ID | Source | Finding | Severity | Disposition |
+|----|--------|---------|----------|-------------|
+| R1 | both | Path/query intent one-way open | P2 | FIXED — `setOpen(active/wants)` sync |
+| R2 | bc-0514 | ui-audit co-import bypass | P2 | FIXED — named-import parse |
+| R3 | both | Invoice reinvented path intent | P2/P3 | FIXED — `useCreatePathIntent` |
+| R4 | both | Billing Esc during verify / dual close / a11y | P2 | FIXED |
+| R5 | bc-b3c4 | `/contracts/new` no create intent | P1 | FIXED — `useCreatePathIntent("/contracts")` |
+| R6 | bc-b3c4 | `/documents/new` URL not cleared | P2 | FIXED — `useCreatePathIntent("/documents")` |
+| R7 | bc-b3c4 | Lock not in CI/ESLint for `components/` | P2 | FIXED — eslint + quality-gate scan (excl. ui/adaptive) |
+| R8 | bc-b3c4 | `endsWith` over-match | P3 | FIXED — segment-tail matcher |
+| R9 | bc-b3c4 | `/hearings-calendar?new=1` unread | P1 | BACKLOG — page has no create dialog; inventing one is out of scope |
+| R10 | bc-b3c4 | platform-showcase custom overlay | P3 | BACKLOG — outside claimed D5/D6 billing/import scope |
 
 ## Residual / NOT VERIFIED
 
 - Live E2E persistence for create workflows
 - Live Clerk/RLS negative tests
-- CI Actions on remediation PR
-- Unrelated layout deep-links (`/tasks?new=1`, hearings) recorded as backlog only
-
-## Security / tenant / financial
-
-No regressions found in remediation diffs. Auth routes and create payloads unchanged.
+- CI Actions on remediation PR #195
+- Hearings quick-create (no target create UI)

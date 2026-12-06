@@ -14,9 +14,12 @@ assert.equal(matchesCreatePath("/cases", "/cases"), false);
 assert.equal(matchesCreatePath("/cases/abc-uuid", "/cases"), false);
 assert.equal(matchesCreatePath("/clients/new", "/clients"), true);
 assert.equal(matchesCreatePath("/invoices/new", "/invoices"), true);
+assert.equal(matchesCreatePath("/contracts/new", "/contracts"), true);
+assert.equal(matchesCreatePath("/documents/new", "/documents"), true);
 assert.equal(matchesCreatePath("/prefix/cases/new", "/cases"), true);
 assert.equal(matchesCreatePath("/cases/newly", "/cases"), false);
 assert.equal(matchesCreatePath("/cases/new/extra", "/cases"), false);
+assert.equal(matchesCreatePath("/foocases/new", "/cases"), false);
 
 assert.equal(matchesCreateQuery("new=1"), true);
 assert.equal(matchesCreateQuery("?new=1"), true);

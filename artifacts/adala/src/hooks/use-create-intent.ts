@@ -6,9 +6,12 @@ import { useEffect, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 
 function isCreatePath(location: string, listPath: string): boolean {
-  const createPath = `${listPath}/new`;
-  const pathOnly = location.split("?")[0];
-  return pathOnly === createPath || pathOnly.endsWith(createPath);
+  const pathOnly = location.split("?")[0].replace(/\/+$/, "") || "/";
+  const pathSegs = pathOnly.split("/").filter(Boolean);
+  const listSegs = listPath.split("/").filter(Boolean);
+  if (pathSegs.length < listSegs.length + 1) return false;
+  const tail = pathSegs.slice(-(listSegs.length + 1));
+  return tail[tail.length - 1] === "new" && listSegs.every((seg, i) => tail[i] === seg);
 }
 
 /** Open create UI when URL is `/listPath/new`; replace back to listPath on close. */
