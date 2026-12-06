@@ -1,8 +1,8 @@
 # ADALA-CORE-REMEDIATION-004-FINAL — CLOSURE REPORT
 
-**Directive:** ADALA-CORE-REMEDIATION-004-FINAL  
-**Generated (UTC):** 2026-12-06T11:50:00Z  
-**Frozen candidate:** do not add further remediation unless CI fails or independent review finds in-scope P0/P1.
+**Directives:** ADALA-CORE-REMEDIATION-004-FINAL + **004-LOCK** (terminal verification)  
+**Updated (UTC):** 2026-12-06T12:10:00Z  
+**Frozen candidate:** `03411bc0` — no remediation code changes under LOCK.
 
 ## Identity
 
@@ -11,8 +11,9 @@
 | PR | [#195](https://github.com/eadala/adala-ai/pull/195) |
 | Branch | `cursor/core-remediation-004-r1-da81` |
 | Code freeze HEAD | `03411bc05814e8cf870d90dea6c8411157114430` |
-| Evidence tip HEAD | `39b89c4a7215540d9679632a2d69a3a6d89faff6` (docs-only after freeze) |
 | Code tree SHA | `6cca1eecc0151a267ba773feb07a9776b2b9d41d` |
+| Evidence tip (docs-only) | `3a5df61cca36fca9bbd504924ed011b212b46c4f` |
+| Post-freeze diff | **docs only** — `git diff 03411bc0..HEAD` = FINAL closure report; app/scripts/CI code unchanged |
 | Base | `cursor/ci-gate5-cross-spawn-override-da81` @ `7e945961` (#193) |
 | Ancestry | Contains #193 (`7e945961`) and #192 foundation (`2149fc95`) |
 | Discovery | #194 @ `db969a89` (docs; consumed, not stacked) |
@@ -35,7 +36,9 @@ main
 | Cause | Transitive `cross-spawn@7.0.6` via eslint (GHSA / critical audit) |
 | Fix | `pnpm.overrides["cross-spawn"] = "7.1.2"` on #193, inherited by #195 |
 | Local | `pnpm audit --audit-level=critical` → 0 critical |
-| Remote on `03411bc0` | **Gate 5 — Dependency Audit: SUCCESS** |
+| Remote on freeze `03411bc0` | **Gate 5 — Dependency Audit: SUCCESS** |
+| Remote on docs tip `3a5df61c` (code-equivalent) | **Gate 5 — Dependency Audit: SUCCESS** |
+| Final disposition | **RESOLVED** — historical eslint→cross-spawn critical cleared; not reopened |
 
 ## Cumulative corrected defects
 
@@ -64,7 +67,14 @@ bash scripts/governance/quality-gate.sh                         # 7 PASS / 0 FAI
 pnpm audit --audit-level=critical                               # 0 critical
 ```
 
-## Remote CI on `03411bc0` (run 47645427304)
+## Remote CI (004-LOCK)
+
+### Code-freeze run `03411bc0` (47645427304)
+
+Gates 1–9 + Tests + Docker: **SUCCESS**. Gate 10: SKIPPED.  
+DB Migrations: **cancelled** (superseded when docs tip was pushed) — not a code failure.
+
+### Code-equivalent tip `3a5df61c` (47646059886) — authoritative for LOCK
 
 | Check | Result |
 |-------|--------|
@@ -80,7 +90,7 @@ pnpm audit --audit-level=critical                               # 0 critical
 | Gate 10 Commit Convention | SKIPPED |
 | Tests — existing suite | SUCCESS |
 | Docker — production Dockerfile | SUCCESS |
-| DB Migrations — test:db-migrations | **PENDING** (in progress: Run migration integration tests) |
+| DB Migrations — test:db-migrations | **PENDING** — step “Run migration integration tests” in progress (~18+ min as of 12:10Z); no failure conclusion yet |
 
 ## Hearing access preservation
 
@@ -133,29 +143,37 @@ pnpm audit --audit-level=critical                               # 0 critical
 | G10 Financial / legal integrity | PASS | No schema/API rule invention |
 | G11 Dependency integrity | PASS | Gate 5 SUCCESS; 0 critical local |
 | G12 Gate 5 disposition | PASS | Pin + remote SUCCESS |
-| G13 Required remote CI | PENDING | DB Migrations still in progress; all other required checks SUCCESS |
-| G14 Independent review | PASS | [Final bounded adversarial review](bc-233ee908-588f-554e-9b32-efcc4d6664ad) APPROVE_WITH_NOTES; no in-scope P0/P1 |
-| G15 No unresolved in-scope P0/P1 | PASS | Adversarial: none confirmed |
+| G13 Required remote CI | PENDING | All Gates 1–9 + Tests + Docker SUCCESS on code-equivalent tip; DB Migrations still PENDING (no FAIL) |
+| G14 Independent review | PASS | [Final bounded adversarial review](bc-233ee908-588f-554e-9b32-efcc4d6664ad) APPROVE_WITH_NOTES preserved |
+| G15 No unresolved in-scope P0/P1 | PASS | Adversarial: none confirmed; LOCK: no new defects |
 | G16 Rollback readiness | PASS | Documented |
 | G17 Zero licensing | PASS | 0 SAR |
 
-## Final decisions
+## 004-LOCK decisions
 
 | Decision | Verdict |
 |----------|---------|
 | FUNCTIONAL STABILITY | **CONDITIONAL GO** |
 | ARCHITECTURAL STABILITY | **CONDITIONAL GO** |
 | SECURITY STABILITY | **CONDITIONAL GO** |
-| CI READINESS | **CONDITIONAL GO** — Gates 1–9 + Tests + Docker SUCCESS; DB Migrations PENDING |
-| MERGE READINESS | **NO-GO** — technical CONDITIONAL; human merge not authorized |
-| UI MODERNIZATION READINESS | **NO-GO** — remediation freeze; AUXA not started |
-| PRODUCTION RELEASE READINESS | **NO-GO** — deploy not authorized |
+| CI READINESS | **CONDITIONAL GO** — Gate 5 PASS; DB Migrations PENDING (not FAIL) |
+| STABLE BASELINE RECOMMENDATION | **PROPOSED** — `03411bc0` (tree `6cca1eec`) as ADALA remediation baseline pending DB Migrations terminal SUCCESS |
+| MERGE READINESS | **NO-GO** — not authorized |
+| UI MODERNIZATION READINESS | **NO-GO** — await explicit AUXA authorization |
+| PRODUCTION RELEASE READINESS | **NO-GO** — not authorized |
+| REMEDIATION PROGRAM | **NOT CLOSED** — blocked only on DB Migrations terminal result |
 
-## Independent review disposition
+## Independent review disposition (preserved)
 
 [Final bounded adversarial review](bc-233ee908-588f-554e-9b32-efcc4d6664ad): **APPROVE_WITH_NOTES**
 
 - No confirmed in-scope P0/P1.
-- Notes only: deferred reminders deep-link; live E2E/Clerk; DB Migrations terminal status on tip CI.
+- Deferred notes: reminders deep-link; live E2E/Clerk.
 
-**Technical readiness ≠ human authorization.** Code freeze held at `03411bc0`; no further remediation code unless required CI fails.
+## Remaining review notes (no reopen)
+
+1. DB Migrations CI still running — treat as **PENDING**, distinguish infrastructure hang vs migration defect only after terminal conclusion.
+2. Do not modify frozen `03411bc0` without verified CI failure cause + authorization.
+3. AUXA / Unified Experience Architecture awaits explicit human authorization after baseline acceptance.
+
+**Technical readiness ≠ human authorization.** Code freeze held. No speculative remediation under 004-LOCK.
