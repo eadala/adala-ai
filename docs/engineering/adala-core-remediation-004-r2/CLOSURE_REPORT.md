@@ -3,8 +3,9 @@
 **Generated (UTC):** 2026-12-06T11:41:23Z  
 **Reference PR:** #195  
 **Reference HEAD (pre-R2):** `4b48f297`
-**Tip HEAD:** `dd877479b030d2d50e81ce1536090cd185424c7c`
-**Tree SHA:** `eecfe394e2e6ea2e197f4985de959a08ffa344a3`  
+**Code HEAD:** `dd877479b030d2d50e81ce1536090cd185424c7c`
+**Evidence tip HEAD:** `621af5718e35c90ccd57203ed47868e30343e059`
+**Tree SHA (evidence tip):** `a05f0cf1c5df10707cb5e2f3d91c2c2661ec5f29`  
 **Branch:** `cursor/core-remediation-004-r1-da81`  
 **Base:** `cursor/ci-gate5-cross-spawn-override-da81` @ `7e945961` (#193 Gate 5)  
 **Stack:** #193 → #192 foundation; #194 discovery consumed
