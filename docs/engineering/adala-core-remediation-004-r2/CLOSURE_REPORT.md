@@ -60,12 +60,13 @@ All listed commands PASS locally (0 critical; quality-gate 6/0).
 | G02 Prior repairs preserved | PASS | cases/clients/contracts/documents/invoices/messages intents intact |
 | G03 Creation route integrity | PASS | createRoutes + quickActionRoutes |
 | G04 Query-action integrity | PASS | messages + tasks wired; hearings obsolete query stripped |
-| G05 Hearings disposition | PASS | Producers → /cases; no fabricated create UI |
-| G06 Showcase disposition | PASS | Production landing; AdaptiveDialog |
-| G07 Architecture Lock | PASS | eslint + quality-gate + ui-audit |
-| G08 ESLint fixtures | PASS | architecture-lock-fixtures.mjs |
-| G09 Quality Gate | PASS | local 6 PASS / 0 FAIL |
-| G10 Regression prevention | PASS | create* + quick-action + fixtures |
+| G05 Hearings disposition | PASS | Removed create-labeled quick action; legacy `?new=1` stripped; create remains case-scoped |
+| G06 Showcase disposition | PASS | AdaptiveDialog + dismiss/RTL chrome fix |
+| G07 Architecture Lock | PASS | eslint + quality-gate + ui-audit shared matcher |
+| G08 Lock fixtures | PASS | architecture-lock-fixtures.mjs (shared with ui-audit) |
+| G09 Quality Gate | PASS | local 7 PASS / 0 FAIL (includes fixtures) |
+| G10 Regression prevention | PASS | create* + quick-action + fixtures wired in CI Frontend tests |
+| G15 Independent review | PASS | Adversarial REQUEST_CHANGES corrected (see INDEPENDENT_REVIEW_FINDINGS) |
 | G11 Security / tenant | NOT VERIFIED | No live Clerk/RLS; Gate 8 SUCCESS on remote tip |
 | G12 Financial/legal integrity | PASS | No API/schema/business-rule changes |
 | G13 Dependency integrity | PASS | Gate 5 SUCCESS on #195 tip |

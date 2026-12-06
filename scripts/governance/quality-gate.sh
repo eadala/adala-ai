@@ -90,6 +90,11 @@ else
   | grep -E "\bDialog[^A-Za-z]|\bDialogContent\b" \
   | head -5
 fi
+if node "$(dirname "$0")/architecture-lock-fixtures.mjs" >/dev/null; then
+  gate_pass "Architecture Lock fixtures (shared matcher)"
+else
+  gate_fail "Architecture Lock fixtures failed"
+fi
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Gate 4 — console.log in pages/features

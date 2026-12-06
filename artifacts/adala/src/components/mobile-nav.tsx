@@ -48,8 +48,7 @@ const MOBILE_QUICK_ACTIONS: MobileQuickAction[] = [
   { id: "new-case",     label: "قضية جديدة",      icon: Scale,         href: "/cases/new",               color: "#6366F1" },
   { id: "new-client",   label: "عميل جديد",        icon: UserCircle,    href: "/clients/new",             color: "#0EA5E9" },
   { id: "new-contract", label: "عقد جديد",         icon: FileSignature, href: "/contracts/new",           color: "#8B5CF6" },
-  // Hearing create lives on case detail — do not advertise a fake calendar create deep-link.
-  { id: "new-session",  label: "جلسة جديدة",       icon: Gavel,         href: "/cases",                   color: "#F59E0B" },
+  // Hearing create is case-scoped — omit create-labeled quick action (calendar remains in nav).
   { id: "new-task",     label: "مهمة جديدة",       icon: ClipboardList, href: "/tasks?new=1",             color: "#10B981" },
   { id: "new-document", label: "مستند جديد",       icon: FileText,      href: "/documents/new",           color: "#6B7280" },
   { id: "new-invoice",  label: "فاتورة جديدة",     icon: Receipt,       href: "/invoices/new",            color: "#EC4899", permission: "financial:view" },

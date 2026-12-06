@@ -447,8 +447,8 @@ const ALL_QUICK_ACTIONS: QuickAction[] = [
   { id: "new-client",    label: "عميل",         icon: UserCircle,    href: "/clients/new",              color: "#0EA5E9" },
   { id: "new-contract",  label: "عقد",          icon: FileSignature, href: "/contracts/new",            color: "#8B5CF6" },
   { id: "new-document",  label: "مستند",        icon: FileText,      href: "/documents/new",            color: "#6B7280" },
-  // Hearing create lives on case detail — calendar has no create dialog (004-R2).
-  { id: "new-session",   label: "جلسة",         icon: Gavel,         href: "/cases",                    color: "#F59E0B" },
+  // Hearing create is case-scoped (case-detail HearingsSection) — no office-wide create deep-link.
+  // Do not advertise a create-labeled quick action that only opens a list.
   { id: "new-task",      label: "مهمة",         icon: ClipboardList, href: "/tasks?new=1",              color: "#10B981" },
   { id: "new-message",   label: "مراسلة",       icon: MessageCircle, href: "/messages?new=1",           color: "#3B82F6" },
   { id: "new-invoice",   label: "فاتورة",       icon: Receipt,       href: "/invoices/new",             color: "#EC4899", permission: "financial:view" },

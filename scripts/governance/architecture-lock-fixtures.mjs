@@ -1,22 +1,11 @@
 #!/usr/bin/env node
 /**
  * Architecture Lock fixtures — positive + negative import lines.
- * Mirrors scripts/governance/ui-audit.mjs Dialog shell detection.
+ * Uses the same matcher as ui-audit.mjs (architecture-lock.mjs).
  * Exit 0 on PASS, 1 on FAIL.
  */
 import assert from "node:assert/strict";
-
-function flagsRawDialogShell(line) {
-  const importMatch = line.match(
-    /import\s*\{([^}]+)\}\s*from\s*["']@\/components\/ui\/dialog["']/,
-  );
-  if (!importMatch) return false;
-  const names = importMatch[1]
-    .split(",")
-    .map((part) => part.trim().split(/\s+as\s+/i)[0].trim())
-    .filter(Boolean);
-  return names.some((name) => name === "Dialog" || name === "DialogContent");
-}
+import { flagsRawDialogShell } from "./architecture-lock.mjs";
 
 const fixtures = [
   {

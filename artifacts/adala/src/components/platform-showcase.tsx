@@ -964,9 +964,11 @@ export default function PlatformShowcase() {
   const { t } = useTranslation();
   const [active, setActive]   = useState(0);
   const [playing, setPlaying] = useState(true);
-  const [modal, setModal]     = useState<number | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalIdx, setModalIdx] = useState(0);
   const intervalRef  = useRef<ReturnType<typeof setInterval> | null>(null);
   const touchStart   = useRef<number | null>(null);
+  const openModal = (i: number) => { setModalIdx(i); setModalOpen(true); setPlaying(false); };
 
   const screensT       = t("landing.showcase.screens",      { returnObjects: true }) as { title: string; subtitle: string; features: string[] }[];
   const journeyLabels  = t("landing.showcase.journeySteps", { returnObjects: true }) as string[];
@@ -1088,7 +1090,7 @@ export default function PlatformShowcase() {
                   </motion.div>
                 </AnimatePresence>
                 {/* Hover overlay */}
-                <button onClick={() => setModal(active)}
+                <button onClick={() => openModal(active)}
                   className="absolute inset-0 w-full h-full flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity"
                   style={{ background: "rgba(15,23,42,0.4)", backdropFilter: "blur(3px)" }}>
                   <div className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm text-white"
@@ -1207,7 +1209,7 @@ export default function PlatformShowcase() {
                 {t("landing.showcase.startFree")}<ArrowLeft className="w-4 h-4" />
               </button>
             </Link>
-            <button onClick={() => { setModal(active); setPlaying(false); }}
+            <button onClick={() => openModal(active)}
               className="flex items-center gap-2 font-bold px-8 py-4 rounded-xl text-base transition-all"
               style={{ border: `1px solid ${BLUE_T}`, color: G, background: BLUE_L }}>
               <BarChart3 className="w-4 h-4" />{t("landing.showcase.viewAll")}
@@ -1217,75 +1219,71 @@ export default function PlatformShowcase() {
       </div>
 
       {/* ── MODAL (AdaptiveDialog — production landing; Architecture Lock) ── */}
-      <AdaptiveDialog open={modal !== null} onOpenChange={(v) => { if (!v) setModal(null); }}>
+      <AdaptiveDialog open={modalOpen} onOpenChange={setModalOpen}>
         <AdaptiveDialogContent
-          className="max-w-4xl p-0 overflow-hidden border-border"
+          className="max-w-4xl p-0 overflow-hidden border-border [&>button]:left-4 [&>button]:right-auto"
           style={{ background: WHITE }}
           dir="rtl"
           size="full"
-          title={modal !== null ? SCREENS_T[modal].title : "عرض المنصة"}
+          title={SCREENS_T[modalIdx].title}
         >
-          {modal !== null && (
-            <>
-              <DialogTitle className="sr-only">{SCREENS_T[modal].title}</DialogTitle>
-              <DialogDescription className="sr-only">{SCREENS_T[modal].subtitle}</DialogDescription>
-              <div className="flex items-center justify-between px-5 py-4"
-                style={{ background: BG2, borderBottom: `1px solid ${BORDER}` }}>
-                <div>
-                  <div className="font-black" style={{ color: DARK }}>{SCREENS_T[modal].title}</div>
-                  <div className="text-sm" style={{ color: MUTED }}>{SCREENS_T[modal].subtitle}</div>
-                </div>
-              </div>
+          {/* Keep body mounted from modalIdx so dismiss does not flash empty shell */}
+          <DialogTitle className="sr-only">{SCREENS_T[modalIdx].title}</DialogTitle>
+          <DialogDescription className="sr-only">{SCREENS_T[modalIdx].subtitle}</DialogDescription>
+          {/* Desktop header only — mobile BottomSheet already shows title */}
+          <div className="hidden md:block px-5 py-4 pl-14"
+            style={{ background: BG2, borderBottom: `1px solid ${BORDER}` }}>
+            <div className="font-black" style={{ color: DARK }}>{SCREENS_T[modalIdx].title}</div>
+            <div className="text-sm" style={{ color: MUTED }}>{SCREENS_T[modalIdx].subtitle}</div>
+          </div>
 
-              <div className="grid md:grid-cols-[1fr_260px]">
-                <div style={{ height: 460, borderLeft: `1px solid ${BORDER}` }}>
-                  {(() => { const C = SCREENS_T[modal].component; return <C />; })()}
-                </div>
-                <div className="p-6 flex flex-col justify-center">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold mb-4"
-                    style={{ background: `${SCREENS_T[modal].color}12`, color: SCREENS_T[modal].color, border: `1px solid ${SCREENS_T[modal].color}30` }}>
-                    {t("landing.showcase.moduleOf")} {SCREENS_T[modal].id} {t("landing.showcase.of15")}
-                  </div>
-                  <h3 className="text-xl font-black mb-2" style={{ color: DARK }}>{SCREENS_T[modal].title}</h3>
-                  <p className="text-sm mb-5" style={{ color: MUTED }}>{SCREENS_T[modal].subtitle}</p>
-                  <div className="space-y-3">
-                    {SCREENS_T[modal].features.map((f) => (
-                      <div key={f} className="flex items-start gap-2.5">
-                        <div className="w-5 h-5 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
-                          style={{ background: `${SCREENS_T[modal].color}12`, border: `1px solid ${SCREENS_T[modal].color}30` }}>
-                          <Check className="w-3 h-3" style={{ color: SCREENS_T[modal].color }} />
-                        </div>
-                        <span className="text-sm" style={{ color: BODY }}>{f}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="flex gap-2 mt-6">
-                    <button type="button" onClick={() => setModal((modal - 1 + SCREENS.length) % SCREENS.length)}
-                      className="flex-1 py-2.5 rounded-xl text-sm font-bold"
-                      style={{ background: BG2, color: MUTED, border: `1px solid ${BORDER}` }}>
-                      {t("landing.showcase.prev")}
-                    </button>
-                    <button type="button" onClick={() => setModal((modal + 1) % SCREENS.length)}
-                      className="flex-1 py-2.5 rounded-xl text-sm font-bold transition-all hover:opacity-90"
-                      style={{ background: SCREENS_T[modal].color, color: WHITE }}>
-                      {t("landing.showcase.next")}
-                    </button>
-                  </div>
-                </div>
+          <div className="grid md:grid-cols-[1fr_260px]">
+            <div style={{ height: 460, borderLeft: `1px solid ${BORDER}` }}>
+              {(() => { const C = SCREENS_T[modalIdx].component; return <C />; })()}
+            </div>
+            <div className="p-6 flex flex-col justify-center">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold mb-4"
+                style={{ background: `${SCREENS_T[modalIdx].color}12`, color: SCREENS_T[modalIdx].color, border: `1px solid ${SCREENS_T[modalIdx].color}30` }}>
+                {t("landing.showcase.moduleOf")} {SCREENS_T[modalIdx].id} {t("landing.showcase.of15")}
               </div>
+              <h3 className="text-xl font-black mb-2 md:hidden" style={{ color: DARK }}>{SCREENS_T[modalIdx].title}</h3>
+              <p className="text-sm mb-5" style={{ color: MUTED }}>{SCREENS_T[modalIdx].subtitle}</p>
+              <div className="space-y-3">
+                {SCREENS_T[modalIdx].features.map((f) => (
+                  <div key={f} className="flex items-start gap-2.5">
+                    <div className="w-5 h-5 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+                      style={{ background: `${SCREENS_T[modalIdx].color}12`, border: `1px solid ${SCREENS_T[modalIdx].color}30` }}>
+                      <Check className="w-3 h-3" style={{ color: SCREENS_T[modalIdx].color }} />
+                    </div>
+                    <span className="text-sm" style={{ color: BODY }}>{f}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="flex gap-2 mt-6">
+                <button type="button" onClick={() => setModalIdx((modalIdx - 1 + SCREENS.length) % SCREENS.length)}
+                  className="flex-1 py-2.5 rounded-xl text-sm font-bold"
+                  style={{ background: BG2, color: MUTED, border: `1px solid ${BORDER}` }}>
+                  {t("landing.showcase.prev")}
+                </button>
+                <button type="button" onClick={() => setModalIdx((modalIdx + 1) % SCREENS.length)}
+                  className="flex-1 py-2.5 rounded-xl text-sm font-bold transition-all hover:opacity-90"
+                  style={{ background: SCREENS_T[modalIdx].color, color: WHITE }}>
+                  {t("landing.showcase.next")}
+                </button>
+              </div>
+            </div>
+          </div>
 
-              <div className="px-5 py-4 flex items-center justify-between"
-                style={{ background: BG2, borderTop: `1px solid ${BORDER}` }}>
-                <span className="text-xs" style={{ color: LIGHT }}>{t("landing.showcase.noCardRequired")}</span>
-                <Link href={`${BASE}/sign-up`}>
-                  <button type="button" className="flex items-center gap-1.5 font-bold px-5 py-2 rounded-xl text-sm text-white"
-                    style={{ background: G }}>
-                    {t("landing.showcase.startFreeShort")}<ArrowLeft className="w-3.5 h-3.5" />
-                  </button>
-                </Link>
-              </div>
-            </>
-          )}
+          <div className="px-5 py-4 flex items-center justify-between"
+            style={{ background: BG2, borderTop: `1px solid ${BORDER}` }}>
+            <span className="text-xs" style={{ color: LIGHT }}>{t("landing.showcase.noCardRequired")}</span>
+            <Link href={`${BASE}/sign-up`}>
+              <button type="button" className="flex items-center gap-1.5 font-bold px-5 py-2 rounded-xl text-sm text-white"
+                style={{ background: G }}>
+                {t("landing.showcase.startFreeShort")}<ArrowLeft className="w-3.5 h-3.5" />
+              </button>
+            </Link>
+          </div>
         </AdaptiveDialogContent>
       </AdaptiveDialog>
     </section>

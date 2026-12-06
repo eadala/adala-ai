@@ -16,6 +16,7 @@
 
 import { readFileSync, readdirSync, statSync, writeFileSync, existsSync } from "fs";
 import { join, relative } from "path";
+import { flagsRawDialogShell } from "./architecture-lock.mjs";
 
 function resolveRepoRoot() {
   let dir = process.cwd();
@@ -99,17 +100,8 @@ const lockScanFiles = [
 for (const file of lockScanFiles) {
   const src = readFile(file);
   src.split("\n").forEach((line, i) => {
-    // Flag Dialog / DialogContent shells even when companions share the same import line.
-    // Companions alone (Header/Title/Footer/Description) remain allowed.
-    const importMatch = line.match(
-      /import\s*\{([^}]+)\}\s*from\s*["']@\/components\/ui\/dialog["']/,
-    );
-    if (!importMatch) return;
-    const names = importMatch[1]
-      .split(",")
-      .map((part) => part.trim().split(/\s+as\s+/i)[0].trim())
-      .filter(Boolean);
-    if (names.some((name) => name === "Dialog" || name === "DialogContent")) {
+    // Shared matcher: Dialog/DialogContent shells fail even with companions on the same line.
+    if (flagsRawDialogShell(line)) {
       issue("architecture-lock", file, i + 1,
         `Raw Dialog import — use AdaptiveDialog from @/components/adaptive`);
     }
