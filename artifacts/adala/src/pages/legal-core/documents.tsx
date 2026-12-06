@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars -- pre-existing lint debt; create-folder Save fix */
 import React, { useState, useMemo, useEffect } from "react";
-import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useCreatePathIntent } from "@/hooks/use-create-intent";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -792,7 +792,6 @@ function FolderNameInput({
 
 /* ── Main Page ───────────────────────────────────────────────────────────── */
 export default function Documents() {
-  const [location] = useLocation();
   const [search, setSearch]             = useState("");
   const [legacyPage, setLegacyPage]     = useState(1);
   const [activeTab, setActiveTab]       = useState("smart");
@@ -800,7 +799,7 @@ export default function Documents() {
   const [folderPath, setFolderPath]     = useState<Array<{id:string;name:string}>>([]);
   const [shareDoc, setShareDoc]         = useState<any>(null);
   const [moveFile, setMoveFile]         = useState<any>(null);
-  const [uploadOpen, setUploadOpen]     = useState(false);
+  const [uploadOpen, setUploadOpen]     = useCreatePathIntent("/documents");
 
   const { data: documentsPage, isLoading: loadingOld } = useQuery<DocumentsPageResponse>({
     queryKey: ["documents", legacyPage, search, activeTab],
@@ -829,11 +828,6 @@ export default function Documents() {
   const documents = documentsPage?.data ?? [];
   const documentsTotal = Number(documentsPage?.total ?? 0);
 
-  useEffect(() => {
-    if (location === "/documents/new" || location.endsWith("/documents/new")) {
-      setUploadOpen(true);
-    }
-  }, [location]);
   const [newFolderParent, setNewFolderParent] = useState<string | null | "NONE">("NONE"); // "NONE"=hidden
   const [renameFolder, setRenameFolder] = useState<any>(null);
   const [permFolder, setPermFolder]     = useState<any>(null);

@@ -2,10 +2,12 @@
 import { useState } from "react";
 import {
   Check, CreditCard, Link2, Loader2, Shield, ShieldCheck,
-  X, Zap, Calendar, Star, ChevronLeft,
+  Zap, Calendar, Star, ChevronLeft,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { DialogTitle } from "@/components/ui/dialog";
+import { AdaptiveDialog, AdaptiveDialogContent } from "@/components/adaptive";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { authFetch } from "@/lib/authFetch";
@@ -48,11 +50,9 @@ export function CheckoutInvoiceModal({ open, onClose, plan, billingPeriod, onBil
   const [paying,    setPaying]    = useState(false);
   const [copying,   setCopying]   = useState(false);
 
-  if (!open || !plan) return null;
-
   /* ── Price calculations ── */
-  const monthlyBase  = plan.monthlyPrice;
-  const annualPer    = plan.yearlyPrice > 0 ? plan.yearlyPrice : Math.round(monthlyBase * 0.8);
+  const monthlyBase  = plan?.monthlyPrice ?? 0;
+  const annualPer    = (plan?.yearlyPrice ?? 0) > 0 ? plan!.yearlyPrice : Math.round(monthlyBase * 0.8);
   const isAnnual     = billingPeriod === "annual";
   const unitPrice    = isAnnual ? annualPer * 12 : monthlyBase;
   const vat          = parseFloat((unitPrice * VAT_PCT).toFixed(2));
@@ -60,8 +60,8 @@ export function CheckoutInvoiceModal({ open, onClose, plan, billingPeriod, onBil
   const monthlySave  = isAnnual ? monthlyBase * 12 - annualPer * 12 : 0;
   const savePct      = monthlyBase > 0 ? Math.round((1 - annualPer / monthlyBase) * 100) : 0;
 
-  const pc    = PLAN_COLORS[plan!.id] ?? PLAN_COLORS.pro;
-  const Icon  = PLAN_ICONS[plan!.id] ?? Star;
+  const pc    = PLAN_COLORS[plan?.id ?? "pro"] ?? PLAN_COLORS.pro;
+  const Icon  = PLAN_ICONS[plan?.id ?? "pro"] ?? Star;
 
   /* ── Handlers ── */
   async function handlePay() {
@@ -113,25 +113,26 @@ export function CheckoutInvoiceModal({ open, onClose, plan, billingPeriod, onBil
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ background: "rgba(0,0,0,0.7)", backdropFilter: "blur(8px)" }}>
-
-      <div className={cn(
-        "relative w-full max-w-2xl rounded-3xl overflow-hidden border border-border/40",
-        pc.glow,
-      )} style={{ background: "linear-gradient(135deg,#0F1729 0%,#111827 60%,#0A0F1E 100%)" }}>
+    <AdaptiveDialog open={Boolean(open && plan)} onOpenChange={(v) => { if (!v) onClose(); }}>
+      <AdaptiveDialogContent
+        className={cn(
+          "max-w-2xl max-h-[90vh] overflow-y-auto border-border/40 p-0",
+          pc.glow,
+        )}
+        style={{ background: "linear-gradient(135deg,#0F1729 0%,#111827 60%,#0A0F1E 100%)" }}
+        dir="rtl"
+        size="full"
+        title="مراجعة الطلب"
+      >
+      {plan && (
+      <div className="relative w-full overflow-hidden rounded-lg">
 
         {/* ── Gradient mesh top ── */}
         <div className={cn("absolute inset-x-0 top-0 h-64 bg-gradient-to-b opacity-40 pointer-events-none", pc.gradient)} />
 
-        {/* ── Close ── */}
-        <button onClick={onClose}
-          className="absolute top-4 left-4 z-10 p-2 rounded-xl bg-white/5 hover:bg-white/10 text-muted-foreground hover:text-foreground transition-all">
-          <X className="h-4 w-4" />
-        </button>
-
-        {/* ── Header ── */}
+        {/* ── Header (Radix close comes from DialogContent; no duplicate X) ── */}
         <div className="relative px-8 pt-8 pb-6 border-b border-white/5">
+          <DialogTitle className="sr-only">مراجعة الطلب</DialogTitle>
           <div className="flex items-start gap-4">
             <div className={cn(
               "w-16 h-16 rounded-2xl flex items-center justify-center border-2 shrink-0",
@@ -299,6 +300,8 @@ export function CheckoutInvoiceModal({ open, onClose, plan, billingPeriod, onBil
           </p>
         </div>
       </div>
-    </div>
+      )}
+      </AdaptiveDialogContent>
+    </AdaptiveDialog>
   );
 }

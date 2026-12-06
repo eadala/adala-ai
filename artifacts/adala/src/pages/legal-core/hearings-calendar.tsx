@@ -3,7 +3,7 @@
  * Hearings Calendar — تقويم جلسات المحكمة
  * عرض كل جلسات المكتب القادمة والسابقة في مكان واحد
  */
-import { useState }   from "react";
+import { useEffect, useState } from "react";
 import { useQuery }   from "@tanstack/react-query";
 import { Link }       from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,6 +17,7 @@ import {
   Building2, Hash, ArrowRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useCreateQueryIntent } from "@/hooks/use-create-intent";
 import { authFetch } from "@/lib/authFetch";
 
 const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
@@ -169,6 +170,14 @@ function HearingCard({ h }: { h: any }) {
 export default function HearingsCalendar() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "upcoming" | "past">("upcoming");
+  // Legacy bookmarks used ?new=1 but this page has no create dialog.
+  // Strip the obsolete query; creation remains on case detail via /cases.
+  const [, clearLegacyCreate, wantsLegacyCreate] = useCreateQueryIntent("new");
+  useEffect(() => {
+    if (wantsLegacyCreate) clearLegacyCreate(false);
+    // Intentional: only react when the obsolete query appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- stable clear on wants flip
+  }, [wantsLegacyCreate]);
 
   const { data: hearings = [], isLoading } = useQuery<any[]>({
     queryKey: ["hearings-calendar"],

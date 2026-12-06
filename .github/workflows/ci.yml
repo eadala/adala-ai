@@ -98,6 +98,9 @@ jobs:
         run: |
           pnpm --filter @workspace/adala run test:auth-fetch
           pnpm --filter @workspace/adala run test:create-routes
+          pnpm --filter @workspace/adala run test:create-intent
+          pnpm --filter @workspace/adala run test:quick-action-routes
+          pnpm --filter @workspace/adala run test:architecture-lock-fixtures
           pnpm --filter @workspace/adala run test:documents-create-folder
 
   # ─────────────────────────────────────────
