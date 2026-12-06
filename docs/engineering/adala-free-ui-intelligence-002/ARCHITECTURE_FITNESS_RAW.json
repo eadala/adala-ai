@@ -8,7 +8,7 @@
     "artifacts/mockup-sandbox/components.json: @adala configured",
     "shadcn MCP configured (npx shadcn@latest mcp)",
     "reui MCP configured (https://mcp.reui.io)",
-    "@adala registry items on disk: 7",
+    "@adala registry items on disk: 8",
     "Architecture Lock check present in ui-audit",
     "No paid ReUI license keys in MCP config"
   ]
