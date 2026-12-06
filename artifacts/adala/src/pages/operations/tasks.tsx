@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { useCreateQueryIntent } from "@/hooks/use-create-intent";
 import { cn } from "@/lib/utils";
 import { authFetch } from "@/lib/authFetch";
 import { LEGAL_LIST_PAGE_SIZE, ListPagination } from "@/components/list-pagination";
@@ -50,7 +51,7 @@ function isOverdue(dueDate: string | null, status: string) {
 
 export default function Tasks() {
   const [view, setView] = useState<"kanban" | "list">("kanban");
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useCreateQueryIntent("new");
   const [editTask, setEditTask] = useState<any>(null);
   const [form, setForm] = useState({ ...EMPTY_FORM });
   const [search, setSearch] = useState("");
