@@ -81,17 +81,34 @@ Protected branches (`main`, `develop`, recovery, 002, ci-gate5) were **not** rew
 
 | Field | Value |
 |-------|-------|
-| Agent | `bc-5145fc27-1b9e-5048-a353-84bb6ef41aec` |
+| Designated Phase J agent | `bc-497932dd-6cda-5945-8581-7d5514786fe5` |
+| Parallel corroboration | `bc-5145fc27-1b9e-5048-a353-84bb6ef41aec` |
 | Disposition | **APPROVE_WITH_NOTES** |
-| P0/P1 lost-fix / conflict | **none** |
+| P0 | **none** |
+| P1 | **none** |
+| P2 | Report tip SHA churn (docs-only); remote CI not yet terminal on tip |
 
-Verified independently: recovery≡002 trees; freeze≡recovery excl-docs; ci-gate5≡recovery except 18× 003 docs; Gate5 / Lock / create-intent / routes / AdaptiveDialog / hearing markers present.
+### SHA evidence (re-verified)
 
-**Non-blocking notes retained:**
+| Claim | Result | Evidence |
+|-------|--------|----------|
+| recovery tip ≡ 002 tip (whole tree) | PASS | `31e27a86^{tree}` = `d93f912b^{tree}` = `df4a1b27163181010fe1aa9ff53bff7b26328b41` |
+| freeze ≡ squash excl. docs | PASS | `git diff --name-only 03411bc0 9e3ae821 -- . ':(exclude)docs'` → 0 |
+| freeze ≡ recovery/002 excl. docs | PASS | `git diff --name-only 03411bc0 31e27a86 -- . ':(exclude)docs'` → 0 |
+| recovery/002 vs ci-gate5 | PASS | only 18× `docs/.../adala-free-ui-intelligence-003/*` |
+| Candidate vs recovery | PASS | only `docs/engineering/adala-ubc-001/UNIFIED_BASELINE_CONVERGENCE_REPORT.md` |
+| main/develop untouched | PASS | `origin/main`=`c9667a0b…`, `origin/develop`=`10fd2d79…`; UBC not ancestor |
+| PR #196 scope | PASS | base=`recovery`@`31e27a86`; 1 file / docs-only |
 
-1. `adala-free-ui-intelligence-003` tip `db969a89` is **not** a safe code baseline — it lacks remediation markers (create-intent, Lock, Gate5 pin, `/cases/new`) and restores `new-session`. UBC correctly uses recovery; take **003 docs only**, never that tip as code.
-2. Freeze→recovery docs delta is 19 files (18×003 + 004-final); gate5→recovery is 18.
-3. Remote CI / DB Migrations remain required on the candidate tip.
+Spot-checks on code baseline `31e27a86`: Gate5 `pnpm.overrides["cross-spawn"]=7.1.2`; `architecture-lock.mjs` + fixtures; `use-create-intent.ts`; `/cases/new` before `/cases/:id`; AdaptiveDialog on import/billing/showcase (`modalOpen`); no `new-session` in layout/mobile; `/hearings-calendar` nav retained.
+
+Local re-run: create-routes / create-intent / quick-action / architecture-lock-fixtures PASS; governance audit Issues 0; quality-gate 7 PASS / 0 FAIL; `pnpm audit --audit-level=critical` → 0 critical.
+
+**Non-blocking notes (P2):**
+
+1. `adala-free-ui-intelligence-003` tip `db969a89` is **not** a safe code baseline — missing `use-create-intent.ts`, `architecture-lock.mjs`, Gate5 pin, `/cases/new`; restores `new-session` → `/hearings-calendar?new=1`. UBC correctly uses recovery; take **003 docs only**, never that tip as code. (31 non-docs files differ vs recovery.)
+2. Freeze→recovery docs delta is 19 files (18×003 + `004-final/FINAL_REMEDIATION_CLOSURE_REPORT.md`); gate5→recovery is 18×003 only.
+3. Remote CI / DB Migrations remain **PENDING** on the candidate tip (do not claim PASS). Prior tip `2f72977e` aggregate cancelled/failed after tip moved.
 
 ## Local verification
 
@@ -137,8 +154,8 @@ pnpm audit --audit-level=critical                               # 0 critical
 | G17 Docker | PENDING | Await candidate CI |
 | G18 DB Migrations | PENDING | Await candidate CI terminal |
 | G19 Required remote CI | PENDING | Await push CI |
-| G20 Independent review | PASS | `bc-5145fc27` → APPROVE_WITH_NOTES (no P0/P1) |
-| G21 No in-scope P0/P1 | PASS | Adversarial: none |
+| G20 Independent review | PASS | Phase J `bc-497932dd` (+ corroboration `bc-5145fc27`) → APPROVE_WITH_NOTES |
+| G21 No in-scope P0/P1 | PASS | Adversarial: none (P2 notes only) |
 | G22 Rollback | PASS | Delete UBC branch; sources untouched |
 | G23 Protected branches unchanged | PASS | No merge to main/develop/recovery sources |
 | G24 Zero licensing | PASS | 0 SAR |
@@ -163,6 +180,6 @@ pnpm audit --audit-level=critical                               # 0 critical
 | AUXA READINESS | **NO-GO** — await explicit authorization after baseline acceptance |
 | PRODUCTION RELEASE READINESS | **NO-GO** |
 
-**Recommended stable engineering baseline:** `31e27a86` (tree `df4a1b27`) on recovery tip / UBC candidate — freeze after remote CI terminal SUCCESS (adversarial already APPROVE_WITH_NOTES).
+**Recommended stable engineering baseline:** `31e27a86` (tree `df4a1b27`) on recovery tip / UBC candidate — freeze after remote CI terminal SUCCESS. Phase J disposition: **APPROVE_WITH_NOTES** (`bc-497932dd`).
 
 ONE VERIFIED SYSTEM at code level: recovery ≡ 002 ≡ (ci-gate5 + 003 docs).
