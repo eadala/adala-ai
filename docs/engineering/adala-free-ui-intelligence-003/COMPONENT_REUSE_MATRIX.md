@@ -5,8 +5,12 @@
 
 ## Summary
 
-- UI primitives scanned: **57**
-- Adaptive special: AdaptiveDialog in **71** files; raw `ui/dialog` imports in **89** files; EmptyState **7**; SkeletonCard **5**
+- UI primitives: **57** · used in pages/features **23/57** · unused **34/57** (refined).
+- AdaptiveDialog: **68** page/feature files · **135** JSX roots · raw `<Dialog>` roots in pages/features: **0**.
+- Known lock gaps: `import-dialog.tsx`; billing `Checkout*Modal` overlays; local EmptyState shadows.
+- High `ui/dialog` import counts are mostly Header/Title/Footer companions — not raw roots.
+- Other `@adala` adaptive APIs ≈ unused in product beyond design-system demos.
+- Details: `SUBAGENT_EVIDENCE_ADDENDUM.md`.
 
 ## Top 15 reused primitives
 

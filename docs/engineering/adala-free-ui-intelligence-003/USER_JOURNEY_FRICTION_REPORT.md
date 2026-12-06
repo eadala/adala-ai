@@ -12,18 +12,23 @@
 - Client portal (`/portal/*`)
 - Firm public storefront (`/firms/:slug/*`)
 
+## Navigation baseline (refined)
+
+- **12** sidebar sections · **~108** leaf hrefs · depth **3** · **not** role-shaped (permission/feature/SA only).
+- See `SUBAGENT_EVIDENCE_ADDENDUM.md` for full metrics.
+
 ## Journey friction (code-inferred)
 
 | Journey | Entry | Friction | Sev | Evidence | Remediation |
 |---------|-------|----------|-----|----------|-------------|
-| Lawyer case ops | `/cases` → `/cases/:id` | Case detail page ~90KB; high density risk | P1 | `legal-core/case-detail.tsx` size | Legal Workspace slice (005); progressive disclosure |
-| Documents | `/documents`, `/document-center`, `/storage-settings` | Multiple document entry points | P1 | App routes + layout hrefs | Unify Document Workspace IA |
-| Messaging | `/messages` | Page ~71KB; ops surface heavy | P1 | `operations/messages.tsx` | Split panes; reuse adaptive table/empty |
-| Finance invoice | `/invoices`, `/payment-center`, `/billing` | Overlapping finance centers | P1 | multiple finance routes/modules | Unified finance workspace proposal |
-| HR leave/payroll | `/leaves`, `/payroll` | Payroll role-gated; HR has many hubs (`/hr`, `/hr-center`, `/hr-enterprise`) | P2 | App.tsx HR block | Collapse HR hubs |
-| Client portal | `/portal/login` → cases | Separate auth surface | P2 | portal routes | Keep isolated; simplify nav chrome |
-| Firm owner admin | `/office-management`, `/firm-admin`, `/settings` | Overlapping admin settings | P1 | layout hrefs + large pages | Unified settings IA |
-| Super admin | `/super-admin`, many platform-admin routes | 24 admin routes | P2 | registry admin count | Keep gated; hide from normal nav |
+| Lawyer case ops | `/cases` → `/cases/:id` | Case detail ~90KB; **`/cases/new` quick action misroutes to CaseDetail id=`new`** | P1 | routes vs quick actions; case-detail size | Fix deep-link; Legal Workspace (005) |
+| Documents | `/documents`, `/document-center`, `/storage-settings` | Dual document homes | P1 | App routes + layout | Unify Document Workspace IA |
+| Messaging | `/messages` | Heavy page; **`?new=1` not opening compose** | P1 | `messages.tsx` local compose state | Honor query; split panes |
+| Finance invoice | `/invoices`, `/payment-center`, `/billing` | Overlap; **`/invoices/new` may not open dialog**; duplicate `/financial-intelligence` nav | P1 | invoices state + NAV_SECTIONS | Unified finance entry + deep-link fix |
+| HR leave/payroll | `/leaves`, `/payroll` | Three HR hubs; mobile More → `/hr-center` not leaves | P2 | layout + mobile-nav | Collapse HR hubs |
+| Client portal | `/portal/login` vs staff `/client-portal` | Dual portal models (token + account) | P2 | marketplace routes | Clarify IA; keep auth isolated |
+| Firm owner admin | `/office-settings` vs theme/WhatsApp/billing | Settings tab overlap with separate nav | P1 | office-settings tabs | Unified settings IA |
+| Super admin | `/super-admin` + AdminRoute set | 24 admin routes; firm nav also lists some SA items | P2 | AdminRoute + `superAdminOnly` | Keep gated; hide from normal nav |
 
 ## Preserve
 
