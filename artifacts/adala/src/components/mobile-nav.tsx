@@ -33,6 +33,8 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useAuthReady } from "@/hooks/use-auth-ready";
 import { authFetch } from "@/lib/authFetch";
 import { useQuery } from "@tanstack/react-query";
+import { detectEntityContext, isEntityLinkActive } from "@/lib/entity-context";
+import { CREATE_ACTIONS } from "@/lib/create-actions";
 
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -40,21 +42,8 @@ const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
    SHARED DATA
 ══════════════════════════════════════════════════════════════════════ */
 
-interface MobileQuickAction {
-  id: string; label: string; icon: React.ComponentType<any>;
-  href: string; color: string; feature?: string; permission?: string;
-}
-const MOBILE_QUICK_ACTIONS: MobileQuickAction[] = [
-  { id: "new-case",     label: "قضية جديدة",      icon: Scale,         href: "/cases/new",               color: "#6366F1" },
-  { id: "new-client",   label: "عميل جديد",        icon: UserCircle,    href: "/clients/new",             color: "#0EA5E9" },
-  { id: "new-contract", label: "عقد جديد",         icon: FileSignature, href: "/contracts/new",           color: "#8B5CF6" },
-  // Hearing create is case-scoped — omit create-labeled quick action (calendar remains in nav).
-  { id: "new-task",     label: "مهمة جديدة",       icon: ClipboardList, href: "/tasks?new=1",             color: "#10B981" },
-  { id: "new-document", label: "مستند جديد",       icon: FileText,      href: "/documents/new",           color: "#6B7280" },
-  { id: "new-invoice",  label: "فاتورة جديدة",     icon: Receipt,       href: "/invoices/new",            color: "#EC4899", permission: "financial:view" },
-  { id: "new-message",  label: "مراسلة جديدة",     icon: MessageCircle, href: "/messages?new=1",          color: "#3B82F6" },
-  { id: "ai-assistant", label: "المساعد القانوني", icon: Bot,           href: "/ai-hub",                  color: "#7C3AED", feature: "ai" },
-];
+type MobileQuickAction = (typeof CREATE_ACTIONS)[number];
+const MOBILE_QUICK_ACTIONS: MobileQuickAction[] = CREATE_ACTIONS;
 
 interface MobileNavSection {
   id: string; label: string; icon: React.ComponentType<any>;
@@ -83,79 +72,6 @@ const MOBILE_SECTIONS: MobileNavSection[] = [
 /* ══════════════════════════════════════════════════════════════════════
    ENTITY DETECTION (for context bar)
 ══════════════════════════════════════════════════════════════════════ */
-interface EntityCtxMobile {
-  type: string; id: string; label: string; color: string;
-  icon: React.ComponentType<any>;
-  links: { href: string; label: string; icon: React.ComponentType<any> }[];
-}
-
-function detectMobileEntity(location: string): EntityCtxMobile | null {
-  const patterns: Array<{ regex: RegExp; type: string; skip: string[] }> = [
-    { regex: /^\/cases\/([^/]+)/,     type: "case",     skip: ["new","import"] },
-    { regex: /^\/clients\/([^/]+)/,   type: "client",   skip: ["new"] },
-    { regex: /^\/contracts\/([^/]+)/, type: "contract", skip: ["new"] },
-    { regex: /^\/documents\/([^/]+)/, type: "document", skip: ["new"] },
-    { regex: /^\/invoices\/([^/]+)/,  type: "invoice",  skip: ["new"] },
-    { regex: /^\/employees\/([^/]+)/, type: "employee", skip: ["new"] },
-  ];
-  for (const p of patterns) {
-    const m = location.match(p.regex);
-    if (!m) continue;
-    const id = m[1];
-    if (p.skip.includes(id)) continue;
-    const plural: Record<string,string> = { case:"cases", client:"clients", contract:"contracts", document:"documents", invoice:"invoices", employee:"employees" };
-    const base = `/${plural[p.type]}/${id}`;
-    const configs: Record<string, Omit<EntityCtxMobile, "id">> = {
-      case:     { type:"case",     label:"القضية",   color:"#6366F1", icon:Scale, links:[
-        { href: base,                label:"نظرة عامة",   icon:LayoutDashboard },
-        { href:`${base}/hearings`,   label:"الجلسات",     icon:Gavel },
-        { href:`${base}/documents`,  label:"المستندات",    icon:BookOpen },
-        { href:`${base}/messages`,   label:"المراسلات",    icon:MessageCircle },
-        { href:`${base}/finance`,    label:"المالية",      icon:DollarSign },
-        { href:`${base}/ai`,         label:"الذكاء",       icon:Sparkles },
-        { href:`${base}/logs`,       label:"السجل",        icon:Activity },
-      ]},
-      client:   { type:"client",   label:"العميل",   color:"#0EA5E9", icon:UserCircle, links:[
-        { href: base,                label:"نظرة عامة",   icon:LayoutDashboard },
-        { href:`${base}/cases`,      label:"القضايا",     icon:Scale },
-        { href:`${base}/contracts`,  label:"العقود",      icon:FileSignature },
-        { href:`${base}/invoices`,   label:"الفواتير",    icon:Receipt },
-        { href:`${base}/documents`,  label:"المستندات",    icon:BookOpen },
-        { href:`${base}/messages`,   label:"المراسلات",    icon:MessageCircle },
-        { href:`${base}/logs`,       label:"السجل",        icon:Activity },
-      ]},
-      contract: { type:"contract", label:"العقد",    color:"#8B5CF6", icon:FileSignature, links:[
-        { href: base,                label:"نظرة عامة",   icon:LayoutDashboard },
-        { href:`${base}/parties`,    label:"الأطراف",     icon:Users },
-        { href:`${base}/clauses`,    label:"البنود",      icon:FileText },
-        { href:`${base}/documents`,  label:"المستندات",    icon:BookOpen },
-        { href:`${base}/payments`,   label:"المدفوعات",   icon:DollarSign },
-        { href:`${base}/logs`,       label:"السجل",        icon:Activity },
-      ]},
-      document: { type:"document", label:"المستند",  color:"#6B7280", icon:FileText, links:[
-        { href: base,                label:"عرض",          icon:BookOpen },
-        { href:`${base}/versions`,   label:"الإصدارات",   icon:GitBranch },
-        { href:`${base}/sign`,       label:"التوقيع",      icon:PenTool },
-        { href:`${base}/logs`,       label:"السجل",        icon:Activity },
-      ]},
-      invoice:  { type:"invoice",  label:"الفاتورة", color:"#EC4899", icon:Receipt, links:[
-        { href: base,                label:"التفاصيل",    icon:Receipt },
-        { href:`${base}/payments`,   label:"المدفوعات",   icon:DollarSign },
-        { href:`${base}/send`,       label:"إرسال",        icon:Send },
-        { href:`${base}/logs`,       label:"السجل",        icon:Activity },
-      ]},
-      employee: { type:"employee", label:"الموظف",   color:"#F59E0B", icon:UserCog, links:[
-        { href: base,                label:"نظرة عامة",   icon:LayoutDashboard },
-        { href:`${base}/attendance`, label:"الحضور",      icon:Clock },
-        { href:`${base}/leaves`,     label:"الإجازات",   icon:CalendarDays },
-        { href:`${base}/payroll`,    label:"الرواتب",     icon:DollarSign },
-        { href:`${base}/logs`,       label:"السجل",        icon:Activity },
-      ]},
-    };
-    return { id, ...configs[p.type] };
-  }
-  return null;
-}
 
 /* ══════════════════════════════════════════════════════════════════════
    1. MOBILE BOTTOM NAV
@@ -672,10 +588,10 @@ export function MobileFAB() {
 ══════════════════════════════════════════════════════════════════════ */
 export function MobileEntityContextBar() {
   const [location] = useLocation();
-  const ctx = detectMobileEntity(location);
+  const ctx = detectEntityContext(location);
   if (!ctx) return null;
 
-  const HeaderIcon = ctx.icon;
+  const HeaderIcon = ctx.headerIcon;
 
   return (
     <div
@@ -699,7 +615,7 @@ export function MobileEntityContextBar() {
         aria-label={`روابط ${ctx.label}`}
       >
         {ctx.links.map(link => {
-          const isActive = location === link.href || location.startsWith(link.href + "/");
+          const isActive = isEntityLinkActive(location, link.href);
           const LIcon = link.icon;
           return (
             <Link

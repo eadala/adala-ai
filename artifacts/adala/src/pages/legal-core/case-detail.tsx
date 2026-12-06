@@ -1645,6 +1645,19 @@ export default function CaseDetail({ id }: { id: string }) {
   /* Unpaid-invoice warning state */
   const [closeWarning, setCloseWarning] = useState<{ message: string; unpaidCount: number; pendingStatus: string } | null>(null);
 
+  /* Hash anchors from shared entity-context nav (#case-documents, …) */
+  useEffect(() => {
+    const scrollToHash = () => {
+      const hash = window.location.hash.replace(/^#/, "");
+      if (!hash) return;
+      const el = document.getElementById(hash);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    scrollToHash();
+    window.addEventListener("hashchange", scrollToHash);
+    return () => window.removeEventListener("hashchange", scrollToHash);
+  }, [id, c]);
+
   const changeStatus = (status: string, force = false) => {
     updateCase.mutate(
       { id, data: { status, ...(force ? { force: true } : {}) } as any },
@@ -1780,22 +1793,28 @@ export default function CaseDetail({ id }: { id: string }) {
 
         {/* ── CENTER (Documents + Hearings + Timeline + Messages) ── */}
         <div className="lg:col-span-2 space-y-5">
-          <DocumentsSection
-            caseId={id}
-            addOpen={documentOpen}
-            setAddOpen={setDocumentOpen}
-          />
-          <HearingsSection
-            caseId={id}
-            addOpen={hearingOpen}
-            setAddOpen={setHearingOpen}
-          />
-          <TimelineFeed
-            caseId={id}
-            open={timelineOpen}
-            setOpen={setTimelineOpen}
-          />
-          <div ref={msgRef}>
+          <div id="case-documents" className="scroll-mt-24">
+            <DocumentsSection
+              caseId={id}
+              addOpen={documentOpen}
+              setAddOpen={setDocumentOpen}
+            />
+          </div>
+          <div id="case-hearings" className="scroll-mt-24">
+            <HearingsSection
+              caseId={id}
+              addOpen={hearingOpen}
+              setAddOpen={setHearingOpen}
+            />
+          </div>
+          <div id="case-timeline" className="scroll-mt-24">
+            <TimelineFeed
+              caseId={id}
+              open={timelineOpen}
+              setOpen={setTimelineOpen}
+            />
+          </div>
+          <div id="case-messages" className="scroll-mt-24" ref={msgRef}>
             <MessagesChat
               caseId={id}
               open={msgFocus}
@@ -1815,7 +1834,9 @@ export default function CaseDetail({ id }: { id: string }) {
           <AIHealthCard caseId={id} onAnalyze={() => {}} />
           <AutonomousAIPanel caseId={id} />
           <JLWMCaseIntelCard caseId={id} />
-          <TasksMini caseId={id} onAdd={() => setTaskOpen(true)} />
+          <div id="case-tasks" className="scroll-mt-24">
+            <TasksMini caseId={id} onAdd={() => setTaskOpen(true)} />
+          </div>
           <HubMini caseId={id} />
           <LinkedComms caseId={id} />
         </div>

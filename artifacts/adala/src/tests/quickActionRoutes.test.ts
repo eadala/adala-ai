@@ -11,6 +11,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const layout = readFileSync(resolve(__dirname, "../components/layout.tsx"), "utf8");
 const mobile = readFileSync(resolve(__dirname, "../components/mobile-nav.tsx"), "utf8");
 const commandBar = readFileSync(resolve(__dirname, "../components/command-bar.tsx"), "utf8");
+const createActions = readFileSync(resolve(__dirname, "../lib/create-actions.ts"), "utf8");
 const dashboard = readFileSync(resolve(__dirname, "../pages/dashboard.tsx"), "utf8");
 const tasks = readFileSync(resolve(__dirname, "../pages/operations/tasks.tsx"), "utf8");
 const hearings = readFileSync(resolve(__dirname, "../pages/legal-core/hearings-calendar.tsx"), "utf8");
@@ -31,10 +32,12 @@ for (const href of ["/cases/new", "/clients/new", "/contracts/new", "/documents/
   assert.match(layout, new RegExp(href.replace(/\//g, "\\/")), `layout retains ${href}`);
 }
 
-// Command bar + dashboard create labels must hit /resource/new, not bare lists.
-assert.match(commandBar, /label:\s*"قضية جديدة"[\s\S]*?href:\s*"\/cases\/new"/, "command-bar case create → /cases/new");
-assert.match(commandBar, /href:\s*"\/clients\/new"/, "command-bar client create → /clients/new");
-assert.match(commandBar, /href:\s*"\/invoices\/new"/, "command-bar invoice create → /invoices/new");
+// Shared create-actions + command-bar/mobile consumers.
+assert.match(createActions, /href:\s*"\/cases\/new"/, "create-actions case create → /cases/new");
+assert.match(createActions, /href:\s*"\/clients\/new"/, "create-actions client create → /clients/new");
+assert.match(createActions, /href:\s*"\/invoices\/new"/, "create-actions invoice create → /invoices/new");
+assert.match(commandBar, /COMMAND_CREATE_ACTIONS/, "command-bar uses shared COMMAND_CREATE_ACTIONS");
+assert.match(mobile, /CREATE_ACTIONS/, "mobile-nav uses shared CREATE_ACTIONS");
 assert.match(dashboard, /href:\s*"\/cases\/new"/, "dashboard case create → /cases/new");
 assert.match(dashboard, /href:\s*"\/clients\/new"/, "dashboard client create → /clients/new");
 assert.match(dashboard, /href:\s*"\/invoices\/new"/, "dashboard invoice create → /invoices/new");
