@@ -10,8 +10,9 @@
 |-----|-------|
 | PR | [#195](https://github.com/eadala/adala-ai/pull/195) |
 | Branch | `cursor/core-remediation-004-r1-da81` |
-| Final candidate HEAD | `03411bc05814e8cf870d90dea6c8411157114430` |
-| Tree SHA | `6cca1eecc0151a267ba773feb07a9776b2b9d41d` |
+| Code freeze HEAD | `03411bc05814e8cf870d90dea6c8411157114430` |
+| Evidence tip HEAD | `39b89c4a7215540d9679632a2d69a3a6d89faff6` (docs-only after freeze) |
+| Code tree SHA | `6cca1eecc0151a267ba773feb07a9776b2b9d41d` |
 | Base | `cursor/ci-gate5-cross-spawn-override-da81` @ `7e945961` (#193) |
 | Ancestry | Contains #193 (`7e945961`) and #192 foundation (`2149fc95`) |
 | Discovery | #194 @ `db969a89` (docs; consumed, not stacked) |
@@ -133,8 +134,8 @@ pnpm audit --audit-level=critical                               # 0 critical
 | G11 Dependency integrity | PASS | Gate 5 SUCCESS; 0 critical local |
 | G12 Gate 5 disposition | PASS | Pin + remote SUCCESS |
 | G13 Required remote CI | PENDING | DB Migrations still in progress; all other required checks SUCCESS |
-| G14 Independent review | PENDING | Bounded FINAL adversarial in flight |
-| G15 No unresolved in-scope P0/P1 | PASS* | *pending adversarial confirmation; prior R2 P0/P1 closed |
+| G14 Independent review | PASS | [Final bounded adversarial review](bc-233ee908-588f-554e-9b32-efcc4d6664ad) APPROVE_WITH_NOTES; no in-scope P0/P1 |
+| G15 No unresolved in-scope P0/P1 | PASS | Adversarial: none confirmed |
 | G16 Rollback readiness | PASS | Documented |
 | G17 Zero licensing | PASS | 0 SAR |
 
@@ -150,4 +151,11 @@ pnpm audit --audit-level=critical                               # 0 critical
 | UI MODERNIZATION READINESS | **NO-GO** — remediation freeze; AUXA not started |
 | PRODUCTION RELEASE READINESS | **NO-GO** — deploy not authorized |
 
-**Technical readiness ≠ human authorization.** Candidate frozen for human review pending DB Migrations terminal result and FINAL adversarial disposition.
+## Independent review disposition
+
+[Final bounded adversarial review](bc-233ee908-588f-554e-9b32-efcc4d6664ad): **APPROVE_WITH_NOTES**
+
+- No confirmed in-scope P0/P1.
+- Notes only: deferred reminders deep-link; live E2E/Clerk; DB Migrations terminal status on tip CI.
+
+**Technical readiness ≠ human authorization.** Code freeze held at `03411bc0`; no further remediation code unless required CI fails.
