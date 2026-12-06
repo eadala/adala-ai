@@ -2,7 +2,9 @@
 
 **Generated (UTC):** 2026-12-06T11:41:23Z  
 **Reference PR:** #195  
-**Reference HEAD (pre-R2):** `4b48f297`  
+**Reference HEAD (pre-R2):** `4b48f297`
+**Tip HEAD:** `dd877479b030d2d50e81ce1536090cd185424c7c`
+**Tree SHA:** `eecfe394e2e6ea2e197f4985de959a08ffa344a3`  
 **Branch:** `cursor/core-remediation-004-r1-da81`  
 **Base:** `cursor/ci-gate5-cross-spawn-override-da81` @ `7e945961` (#193 Gate 5)  
 **Stack:** #193 → #192 foundation; #194 discovery consumed
