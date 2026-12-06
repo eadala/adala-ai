@@ -74,7 +74,7 @@ Protected branches (`main`, `develop`, recovery, 002, ci-gate5) were **not** rew
 | Branch | `cursor/unified-baseline-convergence-ubc-001-da81` |
 | Code baseline HEAD | `31e27a866e01cc0e6d643ee8f0cb4a1790bda55a` |
 | Code baseline tree | `df4a1b27163181010fe1aa9ff53bff7b26328b41` |
-| Report tip HEAD | `0489c5b70fd8a2272c0be57096a54d8a7a650b7b` |
+| Report tip HEAD | `f6ca7fea59e1c6c280dd21d3eca4d2586d597407` |
 | PR | https://github.com/eadala/adala-ai/pull/196 |
 
 ## Local verification
