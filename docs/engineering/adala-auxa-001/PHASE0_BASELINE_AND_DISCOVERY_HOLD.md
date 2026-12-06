@@ -55,27 +55,35 @@ Create integrity already remediated: `/cases/new` before `/cases/:id`; `useCreat
 | `Layout` | Canonical workspace shell | Primary AUXA target |
 | `AdminLayout` | Admin routes only | Keep separate; do not merge blindly |
 | Nested `Layout` imports inside some platform pages | Double-wrap risk | Verify during pilot |
-| `NAV_SECTIONS` in `layout.tsx` + mobile nav lists | Duplicated IA | Consolidate carefully in AUXA-001/002 |
+| Nav IA defined **3×** | `NAV_SECTIONS` (layout) + `MOBILE_SECTIONS`/`MOBILE_QUICK_ACTIONS` + command-bar `NAV_ALL`/`QUICK_ACTIONS` | Drift risk — share one source in pilot |
+| Entity context **2×** | `detectEntity` vs `detectMobileEntity` | Some links (e.g. `/cases/:id/hearings`) lack App routes |
+| Unused kits | `ui/sidebar.tsx`, `ui/breadcrumb.tsx` unused by shell | Do not introduce competing systems |
 
 ### Design foundation to reuse (do not replace)
 
 | Asset | Location |
 |-------|----------|
 | Adaptive primitives | `artifacts/adala/src/components/adaptive/*` |
-| Component registry | `artifacts/adala/src/components/design-system/registry.ts` |
+| `@adala` registry package | `lib/adala-ui-registry/` (+ `components.json`) |
+| Component registry (governance page) | `artifacts/adala/src/components/design-system/registry.ts` |
+| Tokens | `artifacts/adala/src/index.css` (`:root` + `@theme inline`, Tajawal) |
 | shadcn/ui | `artifacts/adala/src/components/ui/*` |
-| Architecture Lock | shared matcher + AdaptiveDialog enforcement (preserved from 004/UBC) |
+| Architecture Lock | `scripts/governance/architecture-lock.mjs` (+ fixtures) |
+
+Independent discovery corroboration: explore agent `bc-94891169-3c2c-58c0-b669-4a21ca90cfde`.
 
 ### Preliminary findings (severity only — inform implementation)
 
 | ID | Severity | Finding | Impact |
 |----|----------|---------|--------|
 | D-01 | P2 | `layout.tsx` concentrates nav IA + chrome (~1.8k LOC) | Hard to evolve shell without regressions |
-| D-02 | P2 | Navigation duplicated across desktop layout and mobile-nav | Drift risk; AUXA shell/IA must share one source |
-| D-03 | P2 | Dashboard is large monolithic page (~1.3k LOC) | Pilot should extract page chrome contracts first |
-| D-04 | P2 | Case detail very large (~2k LOC) | Improve workspace chrome/context links; avoid rewrite |
-| D-05 | P1* | Dense NAV_SECTIONS with many modules | *IA clarity; do not invent modules; regroup only with evidence |
-| D-06 | Info | AdminLayout parallel shell | Out of pilot scope unless blocking |
+| D-02 | P2 | Navigation duplicated 3× (layout / mobile / command-bar) | Drift; unify source of truth |
+| D-03 | P2 | Dashboard monolithic (~1.3k LOC) | Page chrome contracts first; no rewrite |
+| D-04 | P2 | Case detail very large (~2k LOC); hand-rolled table/cards on list | Improve chrome/context; prefer adaptive list patterns |
+| D-05 | P1* | Dense NAV_SECTIONS | *IA clarity only; no invented modules |
+| D-06 | Info | AdminLayout / showcase AppShell parallel | Out of pilot scope |
+| D-07 | P2 | Entity deep-links without matching routes | Fix or remove misleading links in pilot shell |
+| D-08 | Info | No global breadcrumb trail in shell | Optional later; not required for pilot |
 
 ## Hold / next steps
 
