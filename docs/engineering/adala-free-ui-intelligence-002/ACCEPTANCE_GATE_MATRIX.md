@@ -3,7 +3,8 @@
 **Directive:** ADALA-FREE-UI-INTELLIGENCE-002 / 002-CLOSURE  
 **Generated (UTC):** 2026-12-06T11:00:00Z  
 **PR:** #192  
-**HEAD (baseline):** `43e0d30c00e854d52bf3bf7c9abf5852ee3504da`
+**HEAD (baseline):** `43e0d30c00e854d52bf3bf7c9abf5852ee3504da`  
+**HEAD (closure tip):** `2b3f0ff6283e96481d177809197b5b43abc04572`
 
 | Gate | Description | Status | Evidence |
 |------|-------------|--------|----------|
@@ -11,7 +12,7 @@
 | G2 | Free commercial licensing | **PASS** | No paid unlock; FREE_TIER_POLICY; License CI SUCCESS |
 | G3 | MCP connectivity & permissions | **NOT VERIFIED** | Config on disk; CLI OK; in-session MCP namespaces absent; ReUI MCP 401 |
 | G4 | Existing component reuse | **PASS** | Registry mirrors existing adaptive sources only |
-| G5 | Private registry validation | **PASS** | 6 items; `view @adala/adaptive-dialog` HTTP/CLI OK; search index fix in closure |
+| G5 | Private registry validation | **PASS** | 6 items; `view` + `search @adala` list all six; raw HTTP 200 |
 | G6 | Architecture Lock preservation | **PASS** | ui-audit Issues 0; Gate 7 Architecture SUCCESS |
 | G7 | RTL & a11y compatibility | **PASS** | Gate 6 Accessibility SUCCESS; no LTR-forcing imports |
 | G8 | No business logic regressions | **PASS** | No API/business logic diffs |

@@ -11,7 +11,8 @@
 | Check | Result |
 |-------|--------|
 | Local HEAD at start of closure | `43e0d30c` (matches REFERENCE_HEAD) |
-| Remote branch tip | identical to local (no external commits) |
+| Current full HEAD (closure tip) | `2b3f0ff6283e96481d177809197b5b43abc04572` |
+| Remote branch tip | tracks origin (closure commits pushed) |
 | Closure-only follow-up commits | lockfile importer for `lib/adala-ui-registry`; emit `r/registry.json` for CLI search; this report + updated gate matrix |
 
 No redesign, no UI source changes under `components/ui` or `components/adaptive`.
@@ -46,7 +47,7 @@ Cloud Agent sessions do not auto-load repo `.cursor/mcp.json` into the dynamic t
 | Canonical items | 6: adaptive-dialog, empty-state, skeleton-card, filter-sheet, mobile-data-table, responsive-form-grid |
 | Raw GitHub item fetch | HTTP 200 for `adaptive-dialog.json` |
 | `shadcn view @adala/adaptive-dialog` | **PASS** (returns registry item JSON from branch raw URL) |
-| `shadcn search @adala` | Required `r/registry.json` at item-template path; fixed in closure commit (verify after push) |
+| `shadcn search @adala` | **PASS** after `r/registry.json` publish — lists all **6** items; `-q adaptive` → 2 hits |
 | Unauthorized external UI imports | **None** — no `components/ui` / adaptive source files changed |
 
 ## 5. PR #192 review / CI
