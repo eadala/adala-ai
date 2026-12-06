@@ -1,0 +1,21 @@
+{
+  "measured": true,
+  "htmlLang": "present",
+  "dirRtl": {
+    "files": 148,
+    "matches": 291
+  },
+  "ariaAttrs": {
+    "files": 20,
+    "matches": 56
+  },
+  "roleAttrs": {
+    "files": 20,
+    "matches": 47
+  },
+  "cairoOrTajawal": {
+    "files": 41,
+    "matches": 66
+  },
+  "note": "rg heuristics only \u2014 not axe-core. Full a11y CI Gate 6 already PASS on #192."
+}
