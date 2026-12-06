@@ -911,12 +911,12 @@ export default function Dashboard() {
   ];
 
   const quickActions = [
-    { label: tx("قضية جديدة", "New Case"),     icon: Scale,        href: "/cases",     color: "border-primary/30 hover:bg-primary/10" },
-    { label: tx("عميل جديد", "New Client"),    icon: Users,        href: "/clients",   color: "border-blue-500/30 hover:bg-blue-500/10" },
-    { label: tx("فاتورة جديدة", "New Invoice"), icon: Receipt,      href: "/invoices",  color: "border-green-500/30 hover:bg-green-500/10" },
-    { label: tx("عقد جديد", "New Contract"),   icon: FileText,     href: "/contracts", color: "border-yellow-500/30 hover:bg-yellow-500/10" },
-    { label: tx("المساعد الذكي", "AI Assistant"), icon: Zap,        href: "/ai-chat",   color: "border-purple-500/30 hover:bg-purple-500/10" },
-    { label: tx("التقويم", "Calendar"),         icon: CalendarDays, href: "/calendar",  color: "border-orange-500/30 hover:bg-orange-500/10" },
+    { label: tx("قضية جديدة", "New Case"),     icon: Scale,        href: "/cases/new",     color: "border-primary/30 hover:bg-primary/10" },
+    { label: tx("عميل جديد", "New Client"),    icon: Users,        href: "/clients/new",   color: "border-blue-500/30 hover:bg-blue-500/10" },
+    { label: tx("فاتورة جديدة", "New Invoice"), icon: Receipt,      href: "/invoices/new",  color: "border-green-500/30 hover:bg-green-500/10" },
+    { label: tx("عقد جديد", "New Contract"),   icon: FileText,     href: "/contracts/new", color: "border-yellow-500/30 hover:bg-yellow-500/10" },
+    { label: tx("المساعد الذكي", "AI Assistant"), icon: Zap,        href: "/ai-chat",       color: "border-purple-500/30 hover:bg-purple-500/10" },
+    { label: tx("التقويم", "Calendar"),         icon: CalendarDays, href: "/calendar",      color: "border-orange-500/30 hover:bg-orange-500/10" },
   ];
 
   /* ── KPI card configs with gradient accents ── */

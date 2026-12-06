@@ -16,6 +16,7 @@
 
 import { readFileSync, readdirSync, statSync, writeFileSync, existsSync } from "fs";
 import { join, relative } from "path";
+import { flagsRawDialogShell } from "./architecture-lock.mjs";
 
 function resolveRepoRoot() {
   let dir = process.cwd();
@@ -88,16 +89,19 @@ for (const file of appPages) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Check 2 — Raw Dialog usage in pages/features
+// Check 2 — Raw Dialog usage in pages/features/components (Architecture Lock)
+// Companions DialogHeader/Title/Footer/Description from ui/dialog remain allowed.
 // ─────────────────────────────────────────────────────────────────────────────
-for (const file of appPages) {
+const COMPONENTS_DIR = join(FRONTEND_SRC, "components");
+const lockScanFiles = [
+  ...appPages,
+  ...walkDir(COMPONENTS_DIR).filter((f) => !f.includes(`${join("components", "ui")}`)),
+];
+for (const file of lockScanFiles) {
   const src = readFile(file);
   src.split("\n").forEach((line, i) => {
-    if (
-      /from ["']@\/components\/ui\/dialog["']/.test(line) &&
-      /\b(Dialog|DialogContent)\b/.test(line) &&
-      !/DialogHeader|DialogTitle|DialogFooter|DialogDescription/.test(line)
-    ) {
+    // Shared matcher: Dialog/DialogContent shells fail even with companions on the same line.
+    if (flagsRawDialogShell(line)) {
       issue("architecture-lock", file, i + 1,
         `Raw Dialog import — use AdaptiveDialog from @/components/adaptive`);
     }

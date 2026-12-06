@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars -- pre-existing lint debt; authFetch migration */
 import { useState, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { AdaptiveDialog, AdaptiveDialogContent } from "@/components/adaptive";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Upload, Download, CheckCircle2, AlertTriangle, Loader2, FileText, X } from "lucide-react";
@@ -98,8 +99,8 @@ export function ImportDialog({ open, onOpenChange, type, queryKey }: ImportDialo
   function close() { onOpenChange(false); setRows([]); setFileName(""); }
 
   return (
-    <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="bg-card border-border max-w-lg" dir="rtl">
+    <AdaptiveDialog open={open} onOpenChange={(v) => { if (!v) close(); }}>
+      <AdaptiveDialogContent className="bg-card border-border max-w-lg" dir="rtl" size="lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Upload className="h-5 w-5 text-primary" />
@@ -191,7 +192,7 @@ export function ImportDialog({ open, onOpenChange, type, queryKey }: ImportDialo
             استيراد {rows.length > 0 ? `(${rows.length})` : ""}
           </Button>
         </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      </AdaptiveDialogContent>
+    </AdaptiveDialog>
   );
 }
