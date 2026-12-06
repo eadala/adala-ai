@@ -1,0 +1,28 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "skeleton-card",
+  "type": "registry:component",
+  "title": "SkeletonCard",
+  "description": "Canonical loading skeletons (card / list / stats).",
+  "dependencies": [],
+  "registryDependencies": [],
+  "files": [
+    {
+      "path": "adaptive/skeleton-card.tsx",
+      "content": "/**\n * SkeletonCard — Loading placeholder cards for mobile list views\n */\nimport { Skeleton } from \"@/components/ui/skeleton\";\n\nexport function SkeletonCard({ lines = 3 }: { lines?: number }) {\n  return (\n    <div className=\"rounded-xl border border-border/50 p-4 space-y-3 animate-pulse\">\n      <div className=\"flex items-center gap-3\">\n        <Skeleton className=\"h-10 w-10 rounded-xl flex-shrink-0\" />\n        <div className=\"flex-1 space-y-1.5\">\n          <Skeleton className=\"h-3.5 w-1/2\" />\n          <Skeleton className=\"h-2.5 w-1/3\" />\n        </div>\n        <Skeleton className=\"h-5 w-14 rounded-full\" />\n      </div>\n      {Array.from({ length: lines - 1 }).map((_, i) => (\n        <Skeleton key={i} className={`h-2.5 ${i % 2 === 0 ? \"w-full\" : \"w-3/4\"}`} />\n      ))}\n      <div className=\"flex gap-2 pt-1\">\n        <Skeleton className=\"h-7 flex-1 rounded-lg\" />\n        <Skeleton className=\"h-7 flex-1 rounded-lg\" />\n      </div>\n    </div>\n  );\n}\n\nexport function SkeletonCardList({ count = 4 }: { count?: number }) {\n  return (\n    <div className=\"space-y-3 p-4\">\n      {Array.from({ length: count }).map((_, i) => (\n        <SkeletonCard key={i} lines={i % 2 === 0 ? 2 : 3} />\n      ))}\n    </div>\n  );\n}\n\nexport function SkeletonStats({ count = 4 }: { count?: number }) {\n  return (\n    <div className={`grid grid-cols-2 gap-3 p-4 sm:grid-cols-${Math.min(count, 4)}`}>\n      {Array.from({ length: count }).map((_, i) => (\n        <div key={i} className=\"rounded-xl border border-border/50 p-4 space-y-2 animate-pulse\">\n          <Skeleton className=\"h-8 w-8 rounded-lg\" />\n          <Skeleton className=\"h-6 w-16\" />\n          <Skeleton className=\"h-2.5 w-20\" />\n        </div>\n      ))}\n    </div>\n  );\n}\n",
+      "type": "registry:component",
+      "target": "components/adaptive/skeleton-card.tsx"
+    }
+  ],
+  "meta": {
+    "namespace": "@adala",
+    "canonicalImport": "@/components/adaptive",
+    "category": "feedback",
+    "architectureLock": false,
+    "rtl": "inherits-document-dir",
+    "accessibility": "consumer-must-preserve-aria",
+    "license": "UNLICENSED-internal",
+    "designSystemSource": "artifacts/adala/src/components/design-system/registry.ts",
+    "freeTierOnly": true
+  }
+}

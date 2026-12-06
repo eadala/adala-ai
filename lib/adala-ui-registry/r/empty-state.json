@@ -1,0 +1,28 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "empty-state",
+  "type": "registry:component",
+  "title": "EmptyState",
+  "description": "Canonical empty-list / empty-search feedback pattern.",
+  "dependencies": [],
+  "registryDependencies": [],
+  "files": [
+    {
+      "path": "adaptive/empty-state.tsx",
+      "content": "/**\n * EmptyState — Professional empty/zero-data display\n * Used across all list pages when there's no data to show\n */\nimport { ReactNode } from \"react\";\nimport { Button } from \"@/components/ui/button\";\n\ninterface EmptyStateProps {\n  icon?: ReactNode;\n  title: string;\n  description?: string;\n  action?: { label: string; onClick: () => void };\n  secondaryAction?: { label: string; onClick: () => void };\n  size?: \"sm\" | \"md\" | \"lg\";\n}\n\nexport function EmptyState({\n  icon, title, description, action, secondaryAction, size = \"md\",\n}: EmptyStateProps) {\n  const sizeClasses = {\n    sm: { wrapper: \"py-8\", iconBox: \"h-12 w-12\", iconSize: \"h-6 w-6\", title: \"text-sm font-semibold\", desc: \"text-xs\" },\n    md: { wrapper: \"py-12\", iconBox: \"h-16 w-16\", iconSize: \"h-8 w-8\", title: \"text-base font-semibold\", desc: \"text-sm\" },\n    lg: { wrapper: \"py-16\", iconBox: \"h-20 w-20\", iconSize: \"h-10 w-10\", title: \"text-lg font-bold\", desc: \"text-sm\" },\n  }[size];\n\n  return (\n    <div className={`flex flex-col items-center justify-center text-center ${sizeClasses.wrapper} px-6`}>\n      {icon && (\n        <div className={`${sizeClasses.iconBox} rounded-2xl bg-muted/50 flex items-center justify-center mb-4 text-muted-foreground/50`}>\n          <span className={sizeClasses.iconSize}>{icon}</span>\n        </div>\n      )}\n      <p className={`${sizeClasses.title} text-foreground/70 mb-1`}>{title}</p>\n      {description && (\n        <p className={`${sizeClasses.desc} text-muted-foreground max-w-xs leading-relaxed mb-4`}>{description}</p>\n      )}\n      {(action || secondaryAction) && (\n        <div className=\"flex flex-col sm:flex-row gap-2 w-full max-w-[200px]\">\n          {action && (\n            <Button onClick={action.onClick} className=\"w-full\">{action.label}</Button>\n          )}\n          {secondaryAction && (\n            <Button variant=\"outline\" onClick={secondaryAction.onClick} className=\"w-full\">{secondaryAction.label}</Button>\n          )}\n        </div>\n      )}\n    </div>\n  );\n}\n",
+      "type": "registry:component",
+      "target": "components/adaptive/empty-state.tsx"
+    }
+  ],
+  "meta": {
+    "namespace": "@adala",
+    "canonicalImport": "@/components/adaptive",
+    "category": "feedback",
+    "architectureLock": false,
+    "rtl": "inherits-document-dir",
+    "accessibility": "consumer-must-preserve-aria",
+    "license": "UNLICENSED-internal",
+    "designSystemSource": "artifacts/adala/src/components/design-system/registry.ts",
+    "freeTierOnly": true
+  }
+}

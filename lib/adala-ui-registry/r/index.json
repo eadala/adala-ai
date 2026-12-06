@@ -1,0 +1,24 @@
+{
+  "namespace": "@adala",
+  "generatedAt": "2026-12-06T10:51:50.070Z",
+  "itemCount": 6,
+  "items": [
+    "adaptive-dialog",
+    "empty-state",
+    "skeleton-card",
+    "filter-sheet",
+    "mobile-data-table",
+    "responsive-form-grid"
+  ],
+  "adaptiveSourceFiles": [
+    "adaptive-dialog.tsx",
+    "bottom-sheet.tsx",
+    "empty-state.tsx",
+    "filter-sheet.tsx",
+    "index.ts",
+    "mobile-data-table.tsx",
+    "responsive-form-grid.tsx",
+    "skeleton-card.tsx"
+  ],
+  "note": "Private registry. Prefer runtime imports from @/components/adaptive inside Adala app."
+}
