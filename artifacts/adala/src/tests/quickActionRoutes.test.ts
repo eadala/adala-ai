@@ -27,10 +27,11 @@ assert.match(hearings, /useCreateQueryIntent\("new"\)/, "hearings must strip leg
 // Tasks: ?new=1 must be consumed.
 assert.match(tasks, /useCreateQueryIntent\("new"\)/, "tasks must wire ?new=1");
 
-// Supported create path quick actions remain.
+// Supported create path quick actions remain (canonical shared create-actions + layout consumer).
 for (const href of ["/cases/new", "/clients/new", "/contracts/new", "/documents/new", "/invoices/new"]) {
-  assert.match(layout, new RegExp(href.replace(/\//g, "\\/")), `layout retains ${href}`);
+  assert.match(createActions, new RegExp(href.replace(/\//g, "\\/")), `create-actions retains ${href}`);
 }
+assert.match(layout, /CREATE_ACTIONS/, "layout consumes CREATE_ACTIONS");
 
 // Shared create-actions + command-bar/mobile consumers.
 assert.match(createActions, /href:\s*"\/cases\/new"/, "create-actions case create → /cases/new");

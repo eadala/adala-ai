@@ -912,104 +912,205 @@ export default function Dashboard() {
   ];
 
   const quickActions = [
-    { label: tx("قضية جديدة", "New Case"),     icon: Scale,        href: "/cases/new",     color: "border-primary/30 hover:bg-primary/10" },
-    { label: tx("عميل جديد", "New Client"),    icon: Users,        href: "/clients/new",   color: "border-blue-500/30 hover:bg-blue-500/10" },
-    { label: tx("فاتورة جديدة", "New Invoice"), icon: Receipt,      href: "/invoices/new",  color: "border-green-500/30 hover:bg-green-500/10" },
-    { label: tx("عقد جديد", "New Contract"),   icon: FileText,     href: "/contracts/new", color: "border-yellow-500/30 hover:bg-yellow-500/10" },
-    { label: tx("المساعد الذكي", "AI Assistant"), icon: Zap,        href: "/ai-chat",       color: "border-purple-500/30 hover:bg-purple-500/10" },
-    { label: tx("التقويم", "Calendar"),         icon: CalendarDays, href: "/calendar",      color: "border-orange-500/30 hover:bg-orange-500/10" },
+    { label: tx("قضية جديدة", "New Case"),     icon: Scale,        href: "/cases/new" },
+    { label: tx("عميل جديد", "New Client"),    icon: Users,        href: "/clients/new" },
+    { label: tx("فاتورة جديدة", "New Invoice"), icon: Receipt,      href: "/invoices/new" },
+    { label: tx("عقد جديد", "New Contract"),   icon: FileText,     href: "/contracts/new" },
+    { label: tx("المساعد الذكي", "AI Assistant"), icon: Zap,        href: "/ai-hub" },
+    { label: tx("الجلسات", "Hearings"),         icon: CalendarDays, href: "/hearings-calendar" },
   ];
 
-  /* ── KPI card configs with gradient accents ── */
-  const KPI_ACCENTS = [
-    { gradient: "from-blue-500/10 to-blue-600/5",   iconBg: "bg-blue-500/15",   iconColor: "text-blue-600",   valueCls: "text-blue-700"   },
-    { gradient: "from-violet-500/10 to-violet-600/5",iconBg: "bg-violet-500/15", iconColor: "text-violet-600", valueCls: "text-violet-700" },
-    { gradient: "from-emerald-500/10 to-emerald-600/5",iconBg:"bg-emerald-500/15",iconColor:"text-emerald-600",valueCls:"text-emerald-700"},
-    { gradient: "from-purple-500/10 to-purple-600/5", iconBg: "bg-purple-500/15", iconColor: "text-purple-600", valueCls: "text-purple-700" },
-  ];
+  const todayEvents = data?.todayEvents ?? [];
+  const recentCases = (data?.recentCases ?? []).slice(0, 5);
+  const alerts = data?.alerts ?? [];
 
   return (
-    <div className="space-y-6 max-w-7xl">
+    <div className="space-y-5">
 
       <TrialExpiredGuard />
 
       <PageChrome
         title={tx("لوحة التحكم", "Dashboard")}
-        description={tx("نظرة تشغيلية على عمل المكتب اليوم", "Operational overview of the firm today")}
+        description={tx("أولويات العمل القانوني اليوم", "Today's legal work priorities")}
         actions={
           <>
             <Link href="/cases/new">
-              <Button size="sm" className="h-8 text-xs gap-1.5 rounded-lg">
+              <Button size="sm" className="h-8 text-xs gap-1.5">
                 <Plus className="h-3.5 w-3.5" />
                 {tx("قضية جديدة", "New case")}
               </Button>
             </Link>
-            <Link href="/cases">
-              <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5 rounded-lg">
-                <Scale className="h-3.5 w-3.5" />
-                {tx("القضايا", "Cases")}
+            <Link href="/hearings-calendar">
+              <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5">
+                <CalendarDays className="h-3.5 w-3.5" />
+                {tx("الجلسات", "Hearings")}
+              </Button>
+            </Link>
+            <Link href="/tasks">
+              <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {tx("المهام", "Tasks")}
               </Button>
             </Link>
           </>
         }
       />
 
-      {/* ══════════════════════════════════════════════
-          HERO BRIEFING — same bold Arabic energy as landing
-      ══════════════════════════════════════════════ */}
-      <div className="app-fade app-fade-1 rounded-2xl border border-border/60 bg-card overflow-hidden shadow-sm">
-        {/* Blue accent top strip */}
-        <div className="h-1 w-full" style={{ background: "linear-gradient(90deg, #2563EB 0%, #0B1F3B 100%)" }} />
-        <div className="p-5 sm:p-6">
-          <SmartBriefing user={user} />
+      {/* Priority strip: schedule + alerts */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2 rounded-xl border border-border bg-card">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-border/60">
+            <div>
+              <p className="text-sm font-semibold">{tx("جدول اليوم", "Today's schedule")}</p>
+              <p className="text-[11px] text-muted-foreground">
+                {new Date().toLocaleDateString(dateLocale, { weekday: "long", day: "numeric", month: "long" })}
+              </p>
+            </div>
+            <Button variant="ghost" size="sm" className="h-7 text-xs" asChild>
+              <Link href="/hearings-calendar">{tx("عرض الكل", "View all")}</Link>
+            </Button>
+          </div>
+          <div className="p-3 space-y-2">
+            {isLoading ? (
+              Array(3).fill(0).map((_, i) => <Skeleton key={i} className="h-12 rounded-lg" />)
+            ) : todayEvents.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-6 text-center">
+                {tx("لا توجد جلسات أو مواعيد اليوم", "No hearings or events today")}
+              </p>
+            ) : (
+              todayEvents.slice(0, 5).map((ev: any) => {
+                const time = ev.all_day
+                  ? tx("طوال اليوم", "All day")
+                  : new Date(ev.start_at).toLocaleTimeString(dateLocale, { hour: "2-digit", minute: "2-digit" });
+                return (
+                  <div key={ev.id} className="flex items-start gap-3 rounded-lg border border-border/70 px-3 py-2.5">
+                    <div className="mt-0.5 h-8 w-8 rounded-md bg-muted flex items-center justify-center shrink-0">
+                      <Clock className="h-3.5 w-3.5 text-muted-foreground" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium truncate">{ev.title}</p>
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        {time}
+                        {ev.location ? ` · ${ev.location}` : ""}
+                        {ev.event_type ? ` · ${EVENT_TYPE_LABEL[ev.event_type] ?? ev.event_type}` : ""}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border bg-card">
+          <div className="px-4 py-3 border-b border-border/60">
+            <p className="text-sm font-semibold">{tx("تنبيهات تحتاج إجراء", "Action alerts")}</p>
+          </div>
+          <div className="p-3 space-y-2">
+            {alerts.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-6 text-center">
+                {tx("لا توجد تنبيهات عاجلة", "No urgent alerts")}
+              </p>
+            ) : (
+              alerts.slice(0, 4).map((alert: any, i: number) => (
+                <Link key={i} href={alert.action || "/dashboard"}>
+                  <div className="rounded-lg border border-border/70 px-3 py-2.5 hover:bg-muted/40 transition-colors">
+                    <p className="text-sm font-medium leading-snug">{alert.title}</p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">{alert.body}</p>
+                  </div>
+                </Link>
+              ))
+            )}
+          </div>
         </div>
       </div>
 
-      {/* ══════════════════════════════════════════════
-          PLAN SUBSCRIPTION STATUS
-      ══════════════════════════════════════════════ */}
-      <div className="app-fade app-fade-2">
-        <PlanSubscriptionBar />
+      <div className="app-fade app-fade-1 rounded-xl border border-border bg-card p-4 sm:p-5">
+        <SmartBriefing user={user} />
       </div>
 
-      {/* ══════════════════════════════════════════════
-          EXECUTIVE PULSE — 10 مؤشرات فورية
-      ══════════════════════════════════════════════ */}
-      <div className="app-fade app-fade-2">
-        <ExecutivePulseBar />
-      </div>
+      <PlanSubscriptionBar />
 
-      {/* ══════════════════════════════════════════════
-          KPI STAT CARDS — landing page stat style
-      ══════════════════════════════════════════════ */}
-      <div className="app-fade app-fade-3">
-        <div className="section-label">{tx("المؤشرات الرئيسية", "Key Metrics")}</div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Compact KPIs */}
+      <div>
+        <div className="section-label mb-2">{tx("مؤشرات التشغيل", "Operating metrics")}</div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {isLoading
-            ? Array(4).fill(0).map((_, i) => <Skeleton key={i} className="h-32 rounded-2xl" />)
-            : kpiCards.map((k, i) => {
+            ? Array(4).fill(0).map((_, i) => <Skeleton key={i} className="h-24 rounded-xl" />)
+            : kpiCards.map((k) => {
                 const Icon = k.icon;
-                const accent = KPI_ACCENTS[i % KPI_ACCENTS.length];
                 return (
                   <Link key={k.label} href={k.href}>
-                    <div className={`stat-card bg-gradient-to-br ${accent.gradient} cursor-pointer`}>
-                      {/* Icon top-left */}
-                      <div className={`stat-icon ${accent.iconBg}`}>
-                        <Icon className={`h-6 w-6 ${accent.iconColor}`} />
+                    <div className="rounded-xl border border-border bg-card p-4 hover:border-primary/40 transition-colors h-full">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs text-muted-foreground">{k.label}</p>
+                        <Icon className={`h-4 w-4 ${k.color}`} />
                       </div>
-                      {/* Value — large + bold */}
-                      <div className="mt-8">
-                        <div className={`stat-value ${accent.valueCls} font-mono`}>{k.value}</div>
-                        <div className="stat-label">{k.label}</div>
-                        <div className="text-[10px] text-muted-foreground/70 mt-1.5 leading-tight">{k.sub}</div>
-                      </div>
-                      {/* Hover arrow */}
-                      <ChevronRight className="absolute bottom-3 left-3 h-3.5 w-3.5 text-muted-foreground/30 group-hover:text-primary transition-colors" />
+                      <p className="text-xl font-bold mt-2 tracking-tight">{k.value}</p>
+                      <p className="text-[11px] text-muted-foreground mt-1 leading-snug">{k.sub}</p>
                     </div>
                   </Link>
                 );
               })}
         </div>
+      </div>
+
+      {/* Quick actions — lean */}
+      <div>
+        <div className="section-label mb-2">{tx("إجراءات سريعة", "Quick actions")}</div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+          {quickActions.map((a) => {
+            const Icon = a.icon;
+            return (
+              <Link key={a.href} href={a.href}>
+                <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5 hover:border-primary/40 transition-colors">
+                  <Icon className="h-4 w-4 text-primary shrink-0" />
+                  <span className="text-xs font-medium truncate">{a.label}</span>
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Recent cases */}
+      <div className="rounded-xl border border-border bg-card">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border/60">
+          <p className="text-sm font-semibold">{tx("قضايا نشطة", "Active cases")}</p>
+          <Button variant="ghost" size="sm" className="h-7 text-xs" asChild>
+            <Link href="/cases">{tx("كل القضايا", "All cases")}</Link>
+          </Button>
+        </div>
+        <div className="divide-y divide-border/60">
+          {isLoading ? (
+            Array(3).fill(0).map((_, i) => <Skeleton key={i} className="h-14 m-3 rounded-lg" />)
+          ) : recentCases.length === 0 ? (
+            <p className="text-xs text-muted-foreground py-8 text-center">
+              {tx("لا توجد قضايا حديثة", "No recent cases")}
+            </p>
+          ) : (
+            recentCases.map((c: any) => {
+              const st = STATUS_MAP[c.status] ?? STATUS_MAP.open;
+              return (
+                <Link key={c.id} href={`/cases/${c.id}`}>
+                  <div className="flex items-center gap-3 px-4 py-3 hover:bg-muted/30 transition-colors">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium truncate">{c.title}</p>
+                      <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                        {c.clientName || tx("بدون موكل", "No client")}
+                      </p>
+                    </div>
+                    <Badge variant="outline" className={`text-[10px] ${st.color}`}>{st.label}</Badge>
+                  </div>
+                </Link>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      <div className="app-fade app-fade-3">
+        <ExecutivePulseBar />
       </div>
 
       {/* ══════════════════════════════════════════════
@@ -1026,259 +1127,39 @@ export default function Dashboard() {
         <AiEventsPanel />
       </div>
 
-      {/* ══════════════════════════════════════════════
-          SMART ALERTS
-      ══════════════════════════════════════════════ */}
-      {(data?.alerts ?? []).length > 0 && (
-        <div className="app-fade app-fade-4">
-          <div className="section-label">{tx("تنبيهات ذكية", "Smart Alerts")}</div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {(data?.alerts ?? []).map((alert, i) => (
-              <Link key={i} href={alert.action}>
-                <div className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5 ${
-                  alert.type === "warning" ? "border-orange-500/30 bg-orange-500/5 hover:border-orange-500/50" :
-                  alert.type === "info"    ? "border-blue-500/30 bg-blue-500/5 hover:border-blue-500/50" :
-                  "border-primary/30 bg-primary/5 hover:border-primary/50"
-                }`}>
-                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                    alert.type === "warning" ? "bg-orange-500/15" : alert.type === "info" ? "bg-blue-500/15" : "bg-primary/15"
-                  }`}>
-                    <AlertCircle className={`h-4 w-4 ${
-                      alert.type === "warning" ? "text-orange-500" : alert.type === "info" ? "text-blue-500" : "text-primary"
-                    }`} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold leading-tight">{alert.title}</p>
-                    <p className="text-xs text-muted-foreground mt-0.5 leading-tight">{alert.body}</p>
-                  </div>
-                  <ChevronLeft className="h-3.5 w-3.5 text-muted-foreground/50 shrink-0 mt-0.5" />
-                </div>
-              </Link>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* ══════════════════════════════════════════════
-          EXECUTIVE ASSISTANT
-      ══════════════════════════════════════════════ */}
       <div className="app-fade app-fade-4">
         <ExecutiveAssistant />
       </div>
 
-      {/* ══════════════════════════════════════════════
-          REVENUE CHART + TODAY SCHEDULE
-      ══════════════════════════════════════════════ */}
-      <div className="app-fade app-fade-5">
-        <div className="section-label">{tx("التحليلات والجدول", "Analytics & Schedule")}</div>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          {/* Revenue Chart — 2/3 width */}
-          <div className="lg:col-span-2 bg-card rounded-2xl border border-border/60 shadow-sm overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-border/40">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
-                  <BarChart3 className="h-4 w-4 text-primary" />
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-foreground">{tx("الإيرادات", "Revenue")}</p>
-                  <p className="text-[11px] text-muted-foreground">{tx("آخر 6 أشهر", "Last 6 months")}</p>
-                </div>
-              </div>
-              <Button variant="outline" size="sm" className="text-xs h-7 gap-1 rounded-lg" asChild>
-                <Link href="/revenues"><ExternalLink className="h-3 w-3" />{tx("تفاصيل", "Details")}</Link>
-              </Button>
-            </div>
-            <div className="p-5">
-              {isLoading ? <Skeleton className="h-[220px] rounded-xl" /> : (
-                <div className="h-[220px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={data?.revenueChart ?? []} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%"   stopColor="#2563EB" stopOpacity={0.25} />
-                          <stop offset="100%" stopColor="#2563EB" stopOpacity={0.02} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
-                      <XAxis dataKey="month" stroke="hsl(var(--muted-foreground))" fontSize={11} tickLine={false} axisLine={false} />
-                      <YAxis stroke="hsl(var(--muted-foreground))" fontSize={10} tickLine={false} axisLine={false}
-                        tickFormatter={v => `${(v/1000).toFixed(0)}k`} width={40} />
-                      <Tooltip
-                        contentStyle={{ background: "white", border: "1px solid hsl(var(--border))", borderRadius: "10px", fontSize: "12px", boxShadow: "0 4px 12px rgba(0,0,0,0.08)" }}
-                        formatter={(v: any) => [`${Number(v).toLocaleString(dateLocale)} ${tx("ر.س","SAR")}`, tx("الإيرادات","Revenue")]}
-                      />
-                      <Area type="monotone" dataKey="revenue" stroke="#2563EB" strokeWidth={2.5} fill="url(#revGrad)" dot={false} />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </div>
+      {/* Revenue — secondary analytics, not competing with priority strip */}
+      <div className="rounded-xl border border-border bg-card overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border/60">
+          <div>
+            <p className="text-sm font-semibold">{tx("الإيرادات", "Revenue")}</p>
+            <p className="text-[11px] text-muted-foreground">{tx("آخر 6 أشهر", "Last 6 months")}</p>
           </div>
-
-          {/* Today Schedule — 1/3 width */}
-          <div className="bg-card rounded-2xl border border-border/60 shadow-sm overflow-hidden">
-            <div className="flex items-center justify-between px-4 py-4 border-b border-border/40">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-orange-500/10 flex items-center justify-center">
-                  <CalendarDays className="h-4 w-4 text-orange-500" />
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-foreground">{tx("جدول اليوم", "Today")}</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    {new Date().toLocaleDateString(dateLocale, { weekday: "long" })}
-                  </p>
-                </div>
-              </div>
-              <Button variant="ghost" size="sm" className="text-xs h-7 gap-1 rounded-lg" asChild>
-                <Link href="/calendar"><ExternalLink className="h-3 w-3" /></Link>
-              </Button>
-            </div>
-            <div className="p-4">
-              {isLoading ? (
-                <div className="space-y-2">{Array(3).fill(0).map((_, i) => <Skeleton key={i} className="h-14 rounded-xl" />)}</div>
-              ) : (data?.todayEvents ?? []).length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-10 gap-3">
-                  <div className="w-12 h-12 rounded-full bg-muted/40 flex items-center justify-center">
-                    <CalendarDays className="h-5 w-5 text-muted-foreground/40" />
-                  </div>
-                  <p className="text-xs text-muted-foreground text-center">{tx("يوم فارغ — أضف موعداً", "Free day — add an event")}</p>
-                  <Button size="sm" variant="outline" className="text-xs gap-1.5 h-8 rounded-lg" asChild>
-                    <Link href="/calendar"><Plus className="h-3 w-3" />{tx("إضافة موعد", "Add")}</Link>
-                  </Button>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {(data?.todayEvents ?? []).map((ev: any) => {
-                    const colorClass = EVENT_COLORS[ev.event_type] ?? EVENT_COLORS.other;
-                    const time = ev.all_day ? tx("طوال اليوم","All day") : new Date(ev.start_at).toLocaleTimeString(dateLocale, { hour: "2-digit", minute: "2-digit" });
-                    return (
-                      <div key={ev.id} className={`rounded-xl border p-3 ${colorClass}`}>
-                        <p className="text-xs font-semibold leading-tight truncate">{ev.title}</p>
-                        <div className="flex items-center gap-2 mt-1.5">
-                          <span className="text-[10px] flex items-center gap-1 opacity-80">
-                            <Clock className="h-2.5 w-2.5" />{time}
-                          </span>
-                          {ev.location && (
-                            <span className="text-[10px] flex items-center gap-1 truncate opacity-70">
-                              <MapPin className="h-2.5 w-2.5" />{ev.location}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
+          <Button variant="outline" size="sm" className="text-xs h-7 gap-1" asChild>
+            <Link href="/revenues"><ExternalLink className="h-3 w-3" />{tx("تفاصيل", "Details")}</Link>
+          </Button>
         </div>
-      </div>
-
-      {/* ══════════════════════════════════════════════
-          RECENT ACTIVITY — Cases + Invoices + Quick Actions
-      ══════════════════════════════════════════════ */}
-      <div className="app-fade app-fade-5">
-        <div className="section-label">{tx("النشاط الأخير والإجراءات السريعة", "Recent Activity & Quick Actions")}</div>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-
-          {/* Recent Cases */}
-          <div className="bg-card rounded-2xl border border-border/60 shadow-sm overflow-hidden">
-            <div className="flex items-center justify-between px-4 py-3.5 border-b border-border/40">
-              <div className="flex items-center gap-2">
-                <Scale className="h-4 w-4 text-primary" />
-                <span className="text-sm font-bold">{tx("آخر القضايا", "Recent Cases")}</span>
-              </div>
-              <Button variant="ghost" size="sm" className="text-xs h-7 gap-1 rounded-lg" asChild>
-                <Link href="/cases"><ArrowLeft className="h-3 w-3" />{tx("الكل", "All")}</Link>
-              </Button>
+        <div className="p-4">
+          {isLoading ? <Skeleton className="h-[200px] rounded-xl" /> : (
+            <div className="h-[200px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={data?.revenueChart ?? []} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
+                  <XAxis dataKey="month" stroke="hsl(var(--muted-foreground))" fontSize={11} tickLine={false} axisLine={false} />
+                  <YAxis stroke="hsl(var(--muted-foreground))" fontSize={10} tickLine={false} axisLine={false}
+                    tickFormatter={v => `${(v/1000).toFixed(0)}k`} width={40} />
+                  <Tooltip
+                    contentStyle={{ background: "white", border: "1px solid hsl(var(--border))", borderRadius: "8px", fontSize: "12px" }}
+                    formatter={(v: any) => [`${Number(v).toLocaleString(dateLocale)} ${tx("ر.س","SAR")}`, tx("الإيرادات","Revenue")]}
+                  />
+                  <Area type="monotone" dataKey="revenue" stroke="hsl(var(--primary))" strokeWidth={2} fill="hsl(var(--primary) / 0.08)" dot={false} />
+                </AreaChart>
+              </ResponsiveContainer>
             </div>
-            <div className="p-3 space-y-2">
-              {isLoading ? Array(3).fill(0).map((_, i) => <Skeleton key={i} className="h-12 rounded-xl" />) :
-                (data?.recentCases ?? []).length === 0 ? (
-                  <p className="text-xs text-muted-foreground text-center py-6">{tx("لا توجد قضايا بعد", "No cases yet")}</p>
-                ) : (
-                  (data?.recentCases ?? []).map((c: any) => {
-                    const st = STATUS_MAP[c.status] ?? STATUS_MAP.open;
-                    return (
-                      <Link key={c.id} href="/cases">
-                        <div className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-muted/40 transition-all cursor-pointer group">
-                          <div className="p-1.5 rounded-lg bg-primary/8 group-hover:bg-primary/15 transition-colors">
-                            <Scale className="h-3.5 w-3.5 text-primary" />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p className="text-xs font-medium truncate">{c.title}</p>
-                            <p className="text-[10px] text-muted-foreground">{new Date(c.createdAt).toLocaleDateString(dateLocale)}</p>
-                          </div>
-                          <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${st.color}`}>{st.label}</Badge>
-                        </div>
-                      </Link>
-                    );
-                  })
-                )
-              }
-            </div>
-          </div>
-
-          {/* Recent Invoices */}
-          <div className="bg-card rounded-2xl border border-border/60 shadow-sm overflow-hidden">
-            <div className="flex items-center justify-between px-4 py-3.5 border-b border-border/40">
-              <div className="flex items-center gap-2">
-                <Receipt className="h-4 w-4 text-emerald-600" />
-                <span className="text-sm font-bold">{tx("آخر الفواتير", "Recent Invoices")}</span>
-              </div>
-              <Button variant="ghost" size="sm" className="text-xs h-7 gap-1 rounded-lg" asChild>
-                <Link href="/invoices"><ArrowLeft className="h-3 w-3" />{tx("الكل", "All")}</Link>
-              </Button>
-            </div>
-            <div className="p-3 space-y-2">
-              {isLoading ? Array(3).fill(0).map((_, i) => <Skeleton key={i} className="h-12 rounded-xl" />) :
-                (data?.recentInvoices ?? []).length === 0 ? (
-                  <p className="text-xs text-muted-foreground text-center py-6">{tx("لا توجد فواتير بعد", "No invoices yet")}</p>
-                ) : (
-                  (data?.recentInvoices ?? []).map((inv: any) => {
-                    const st = INV_STATUS[inv.status] ?? INV_STATUS.draft;
-                    return (
-                      <Link key={inv.id} href="/invoices">
-                        <div className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-muted/40 transition-all cursor-pointer group">
-                          <div className="p-1.5 rounded-lg bg-emerald-500/8 group-hover:bg-emerald-500/15 transition-colors">
-                            <Banknote className="h-3.5 w-3.5 text-emerald-600" />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p className="text-xs font-medium truncate">{inv.title}</p>
-                            <p className={`text-[10px] font-mono font-semibold ${st.color}`}>{((inv.total ?? 0) / 100).toLocaleString(dateLocale)} {tx("ر.س","SAR")}</p>
-                          </div>
-                          <span className={`text-[10px] font-medium ${st.color}`}>{st.label}</span>
-                        </div>
-                      </Link>
-                    );
-                  })
-                )
-              }
-            </div>
-          </div>
-
-          {/* Quick Actions — landing page CTA style */}
-          <div className="bg-card rounded-2xl border border-border/60 shadow-sm overflow-hidden">
-            <div className="flex items-center gap-2 px-4 py-3.5 border-b border-border/40">
-              <Zap className="h-4 w-4 text-amber-500" />
-              <span className="text-sm font-bold">{tx("إجراءات سريعة", "Quick Actions")}</span>
-            </div>
-            <div className="p-3 grid grid-cols-2 gap-2">
-              {quickActions.map(a => {
-                const Icon = a.icon;
-                return (
-                  <Link key={a.label} href={a.href}>
-                    <div className="quick-action">
-                      <div className="w-9 h-9 rounded-xl bg-muted/50 flex items-center justify-center transition-colors group-hover:bg-primary/10">
-                        <Icon className="h-4 w-4 text-foreground/70" />
-                      </div>
-                      <span className="text-[11px] font-semibold text-foreground/80 leading-tight">{a.label}</span>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
+          )}
         </div>
       </div>
 

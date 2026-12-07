@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/command";
 import { authFetch } from "@/lib/authFetch";
 import { COMMAND_CREATE_ACTIONS } from "@/lib/create-actions";
+import { getCommandNavItems } from "@/lib/nav-sections";
 import {
   Scale, Users, Receipt, FileText, CalendarDays, Bot, Sparkles,
   Plus, BarChart3, Settings, Search, ArrowRight, Zap,
@@ -47,29 +48,7 @@ const AI_COMMANDS = [
   { label: "توقع الإيرادات",    desc: "تحليل التدفقات والتوقعات المالية", icon: TrendingUp, href: "/analytics",                 color: "#10B981" },
 ];
 
-const NAV_ALL = [
-  { label: "لوحة التحكم",        href: "/dashboard",          icon: BarChart3,    group: "القانوني" },
-  { label: "القضايا",             href: "/cases",              icon: Scale,        group: "القانوني" },
-  { label: "الموكلون",            href: "/clients",            icon: Users,        group: "القانوني" },
-  { label: "العقود",              href: "/contracts",          icon: Handshake,    group: "القانوني" },
-  { label: "الوثائق",             href: "/documents",          icon: BookOpen,     group: "القانوني" },
-  { label: "التقويم",             href: "/calendar",           icon: CalendarDays, group: "القانوني" },
-  { label: "المهام",              href: "/tasks",              icon: ClipboardList, group: "القانوني" },
-  { label: "التذكيرات",           href: "/reminders",          icon: Bell,         group: "القانوني" },
-  { label: "الفواتير",            href: "/invoices",           icon: Receipt,      group: "المالي"   },
-  { label: "الإيرادات",           href: "/revenues",           icon: TrendingUp,   group: "المالي"   },
-  { label: "المدفوعات",           href: "/payment-center",     icon: CreditCard,   group: "المالي"   },
-  { label: "التقرير المالي",      href: "/financial-reports",  icon: BarChart3,    group: "المالي"   },
-  { label: "مركز الذكاء",        href: "/ai-hub",             icon: Bot,          group: "الذكاء"   },
-  { label: "المساعد القانوني",    href: "/legal-ai",           icon: Scale,        group: "الذكاء"   },
-  { label: "البحث القانوني",      href: "/legal-research",     icon: Search,       group: "الذكاء"   },
-  { label: "التحليلات",           href: "/analytics",          icon: BarChart3,    group: "التحليل"  },
-  { label: "الرسائل",             href: "/messages",           icon: MessageCircle, group: "التواصل" },
-  { label: "بوابة الموكلين",     href: "/client-portal",      icon: Globe,        group: "التواصل"  },
-  { label: "إعدادات المكتب",     href: "/office-settings",    icon: Settings,     group: "الإعدادات"},
-  { label: "المستخدمون",         href: "/users",              icon: Users,        group: "الإعدادات"},
-  { label: "سجل المراجعة",       href: "/audit-logs",         icon: Shield,       group: "الإعدادات"},
-];
+const NAV_ALL = getCommandNavItems();
 
 const RESULT_ICONS: Record<string, any>    = { case: Scale, client: Users, invoice: Receipt };
 const RESULT_COLORS: Record<string, string> = { case: "#6366F1", client: "#10B981", invoice: "#F59E0B" };

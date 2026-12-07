@@ -35,6 +35,7 @@ import { authFetch } from "@/lib/authFetch";
 import { useQuery } from "@tanstack/react-query";
 import { detectEntityContext, isEntityLinkActive } from "@/lib/entity-context";
 import { CREATE_ACTIONS } from "@/lib/create-actions";
+import { getMobileNavHubs } from "@/lib/nav-sections";
 
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -45,29 +46,8 @@ const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
 type MobileQuickAction = (typeof CREATE_ACTIONS)[number];
 const MOBILE_QUICK_ACTIONS: MobileQuickAction[] = CREATE_ACTIONS;
 
-interface MobileNavSection {
-  id: string; label: string; icon: React.ComponentType<any>;
-  href: string; color: string; superAdminOnly?: boolean;
-  badge?: "reminders" | "messages";
-}
-const MOBILE_SECTIONS: MobileNavSection[] = [
-  { id: "dashboard",   label: "لوحة التحكم",    icon: LayoutDashboard, href: "/dashboard",          color: "#3B82F6" },
-  { id: "cases",       label: "القضايا",         icon: Scale,           href: "/cases",              color: "#6366F1" },
-  { id: "crm",         label: "إدارة العملاء",   icon: Users,           href: "/clients",            color: "#0EA5E9" },
-  { id: "docs",        label: "المستندات",        icon: BookOpen,        href: "/documents",          color: "#6B7280" },
-  { id: "contracts",   label: "العقود",           icon: FileSignature,   href: "/contracts",          color: "#8B5CF6" },
-  { id: "finance",     label: "المالية",          icon: DollarSign,      href: "/finance",            color: "#10B981" },
-  { id: "invoices",    label: "الفواتير",         icon: Receipt,         href: "/invoices",           color: "#EC4899" },
-  { id: "ai",          label: "مركز الذكاء",     icon: Sparkles,        href: "/ai-hub",             color: "#7C3AED" },
-  { id: "comms",       label: "التواصل",          icon: MessageCircle,   href: "/messages",           color: "#6366F1", badge: "messages" },
-  { id: "calendar",    label: "التقويم",          icon: CalendarDays,    href: "/hearings-calendar",  color: "#F59E0B" },
-  { id: "tasks",       label: "المهام",           icon: ClipboardList,   href: "/tasks",              color: "#EF4444" },
-  { id: "analytics",   label: "التحليلات",        icon: BarChart3,       href: "/analytics",          color: "#64748B" },
-  { id: "hr",          label: "الموارد البشرية",  icon: Award,           href: "/hr-center",          color: "#F59E0B" },
-  { id: "bankruptcy",  label: "الإفلاس",          icon: Briefcase,       href: "/bankruptcy",         color: "#EF4444" },
-  { id: "jlwm",        label: "مركز القيادة القانونية", icon: Brain,      href: "/jlwm",               color: "#8B5CF6" },
-  { id: "superadmin",  label: "إدارة المنصة",     icon: Shield,          href: "/super-admin",        color: "#EF4444", superAdminOnly: true },
-];
+type MobileNavSection = ReturnType<typeof getMobileNavHubs>[number];
+const MOBILE_SECTIONS: MobileNavSection[] = getMobileNavHubs();
 
 /* ══════════════════════════════════════════════════════════════════════
    ENTITY DETECTION (for context bar)

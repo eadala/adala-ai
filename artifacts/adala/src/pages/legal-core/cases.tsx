@@ -34,6 +34,7 @@ import { cn }              from "@/lib/utils";
 import { authFetch } from "@/lib/authFetch";
 import { LEGAL_LIST_PAGE_SIZE, ListPagination } from "@/components/list-pagination";
 import { PageChrome } from "@/components/page-chrome";
+import { EmptyState } from "@/components/adaptive";
 
 const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
 
@@ -71,17 +72,15 @@ const TYPE_COLOR: Record<string, string> = {
 /* ─── Stat card ─── */
 function StatCard({ label, value, icon: Icon, color }: { label: string; value: number; icon: any; color: string }) {
   return (
-    <Card className="border shadow-sm hover:shadow-md transition-shadow">
-      <CardContent className="p-4 flex items-center gap-4">
-        <div className={cn("p-3 rounded-xl", color.replace("text-", "bg-").replace("-600", "-100").replace("-500", "-100"))}>
-          <Icon className={cn("h-5 w-5", color)} />
-        </div>
-        <div>
-          <p className="text-2xl font-bold text-foreground">{value}</p>
-          <p className="text-sm text-muted-foreground">{label}</p>
-        </div>
-      </CardContent>
-    </Card>
+    <div className="rounded-xl border border-border bg-card p-3.5 flex items-center gap-3">
+      <div className={cn("p-2.5 rounded-lg bg-muted/60")}>
+        <Icon className={cn("h-4 w-4", color)} />
+      </div>
+      <div className="min-w-0">
+        <p className="text-xl font-bold tracking-tight text-foreground">{value}</p>
+        <p className="text-xs text-muted-foreground truncate">{label}</p>
+      </div>
+    </div>
   );
 }
 
@@ -315,12 +314,14 @@ export default function Cases() {
 
       {/* ── Empty state ── */}
       {!isLoading && filtered.length === 0 && (
-        <div className="text-center py-20 space-y-3">
-          <Scale className="h-12 w-12 text-muted-foreground/30 mx-auto" />
-          <p className="text-muted-foreground">لا توجد قضايا مطابقة</p>
-          <Button size="sm" onClick={() => setNewOpen(true)}>
-            <Plus className="h-4 w-4 me-2" />إضافة أول قضية
-          </Button>
+        <div className="rounded-xl border border-border bg-card">
+          <EmptyState
+            icon={<Scale className="h-8 w-8" />}
+            title="لا توجد قضايا مطابقة"
+            description="عدّل عوامل التصفية أو أنشئ قضية جديدة لبدء مساحة العمل."
+            action={{ label: "قضية جديدة", onClick: () => setNewOpen(true) }}
+            size="md"
+          />
         </div>
       )}
 
@@ -328,18 +329,18 @@ export default function Cases() {
       {!isLoading && filtered.length > 0 && view === "table" && (
         <>
           {/* ─── Desktop Table (md+) ─── */}
-          <Card className="border shadow-sm overflow-hidden hidden md:block">
+          <Card className="border border-border overflow-hidden hidden md:block shadow-none">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b bg-muted/30">
-                    <th className="text-right px-4 py-3 font-medium text-muted-foreground">القضية</th>
-                    <th className="text-right px-4 py-3 font-medium text-muted-foreground">الموكل</th>
-                    <th className="text-right px-4 py-3 font-medium text-muted-foreground">النوع</th>
-                    <th className="text-right px-4 py-3 font-medium text-muted-foreground">المحامي</th>
-                    <th className="text-right px-4 py-3 font-medium text-muted-foreground">الحالة</th>
-                    <th className="text-right px-4 py-3 font-medium text-muted-foreground">تاريخ الإنشاء</th>
-                    <th className="px-4 py-3" />
+                  <tr className="border-b bg-muted/40">
+                    <th className="text-right px-4 py-2.5 text-xs font-semibold text-muted-foreground">القضية</th>
+                    <th className="text-right px-4 py-2.5 text-xs font-semibold text-muted-foreground">الموكل</th>
+                    <th className="text-right px-4 py-2.5 text-xs font-semibold text-muted-foreground">النوع</th>
+                    <th className="text-right px-4 py-2.5 text-xs font-semibold text-muted-foreground">المحامي</th>
+                    <th className="text-right px-4 py-2.5 text-xs font-semibold text-muted-foreground">الحالة</th>
+                    <th className="text-right px-4 py-2.5 text-xs font-semibold text-muted-foreground">تاريخ الإنشاء</th>
+                    <th className="px-4 py-2.5" />
                   </tr>
                 </thead>
                 <tbody>
