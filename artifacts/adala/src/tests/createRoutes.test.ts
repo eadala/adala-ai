@@ -42,12 +42,32 @@ assertRendersPageNotNotFound("/invoices/new", "Invoices");
 assertRendersPageNotNotFound("/contracts", "Contracts");
 assertRendersPageNotNotFound("/invoices", "Invoices");
 
+// Cases/clients create deep-links must not fall through to :id detail routes
+assert.ok(routeSet.has("/cases/new"), "expected registered route /cases/new");
+assert.ok(routeSet.has("/clients/new"), "expected registered route /clients/new");
+assert.match(routeLine("/cases/new"), /<Cases\s*\/>/, "/cases/new should render Cases list (create dialog)");
+assert.match(routeLine("/clients/new"), /<Clients\s*\/>/, "/clients/new should render Clients list (create dialog)");
+assert.doesNotMatch(routeLine("/cases/new"), /CaseDetail/, "/cases/new must not render CaseDetail");
+assert.doesNotMatch(routeLine("/clients/new"), /ClientDetail/, "/clients/new must not render ClientDetail");
+
 // Specific /new routes must be declared before list siblings so they win in Switch
 const contractsNewIdx = appTsx.indexOf('path="/contracts/new"');
 const contractsIdx = appTsx.indexOf('path="/contracts"');
 const invoicesNewIdx = appTsx.indexOf('path="/invoices/new"');
 const invoicesIdx = appTsx.indexOf('path="/invoices"');
+const casesNewIdx = appTsx.indexOf('path="/cases/new"');
+const casesIdIdx = appTsx.indexOf('path="/cases/:id"');
+const clientsNewIdx = appTsx.indexOf('path="/clients/new"');
+const clientsIdIdx = appTsx.indexOf('path="/clients/:id"');
 assert.ok(contractsNewIdx > -1 && contractsNewIdx < contractsIdx, "/contracts/new before /contracts");
 assert.ok(invoicesNewIdx > -1 && invoicesNewIdx < invoicesIdx, "/invoices/new before /invoices");
+assert.ok(casesNewIdx > -1 && casesNewIdx < casesIdIdx, "/cases/new before /cases/:id");
+assert.ok(clientsNewIdx > -1 && clientsNewIdx < clientsIdIdx, "/clients/new before /clients/:id");
+
+// Related create surfaces must consume path intent (Phase J same-root-cause)
+const contractsSrc = readFileSync(resolve(__dirname, "../pages/legal-core/contracts.tsx"), "utf8");
+const documentsSrc = readFileSync(resolve(__dirname, "../pages/legal-core/documents.tsx"), "utf8");
+assert.match(contractsSrc, /useCreatePathIntent\("\/contracts"\)/, "contracts must wire /contracts/new intent");
+assert.match(documentsSrc, /useCreatePathIntent\("\/documents"\)/, "documents must wire /documents/new intent");
 
 console.log("createRoutes.test.ts: all assertions passed");

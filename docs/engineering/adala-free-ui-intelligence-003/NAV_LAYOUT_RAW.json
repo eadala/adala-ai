@@ -1,0 +1,185 @@
+{
+  "layoutBytes": 92211,
+  "layoutLines": 1848,
+  "hrefCount": 121,
+  "uniqueHrefs": [
+    "/activity-stream",
+    "/advances",
+    "/ai-command-center",
+    "/ai-coo",
+    "/ai-copilot",
+    "/ai-hub",
+    "/ai-workflow-builder",
+    "/alerts",
+    "/analytics",
+    "/attendance",
+    "/audit-center",
+    "/audit-logs",
+    "/backup",
+    "/bank-accounts",
+    "/bankruptcy",
+    "/bankruptcy/assets",
+    "/bankruptcy/cases",
+    "/bankruptcy/creditors",
+    "/bankruptcy/reports",
+    "/billing",
+    "/branches",
+    "/calendar",
+    "/cases",
+    "/cases/new",
+    "/cashflow",
+    "/client-portal",
+    "/clients",
+    "/clients/new",
+    "/collections",
+    "/compliance",
+    "/contracts",
+    "/contracts/new",
+    "/dashboard",
+    "/document-center",
+    "/document-templates",
+    "/documents",
+    "/documents/new",
+    "/email-notifications",
+    "/employees",
+    "/engineering-center",
+    "/enterprise-finance",
+    "/executive-dashboard",
+    "/expenses",
+    "/finance",
+    "/finance-dashboard",
+    "/financial-core",
+    "/financial-engine",
+    "/financial-intelligence",
+    "/financial-reports",
+    "/financial-statements",
+    "/firm-admin",
+    "/hardening",
+    "/hearings-calendar",
+    "/hearings-calendar?new=1",
+    "/hr-center",
+    "/hr-enterprise",
+    "/hr-systems",
+    "/integrations",
+    "/invoices",
+    "/invoices/new",
+    "/isolation",
+    "/jlwm",
+    "/jlwm/command",
+    "/jlwm/enterprise",
+    "/jlwm/executive-intelligence",
+    "/jlwm/future-explorer",
+    "/jlwm/legal-coo",
+    "/jlwm/litigation-intelligence",
+    "/jlwm/memory-graph",
+    "/jlwm/prediction-accuracy",
+    "/jlwm/predictions",
+    "/jlwm/reliability",
+    "/jlwm/simulation",
+    "/jlwm/world-state",
+    "/judge-prep",
+    "/launch-gate",
+    "/leaves",
+    "/legal-ai",
+    "/legal-os",
+    "/letters",
+    "/login-tracking",
+    "/marketplace",
+    "/mediators",
+    "/messages",
+    "/messages?new=1",
+    "/monitoring",
+    "/notification-settings",
+    "/office-management",
+    "/office-settings",
+    "/org-structure",
+    "/payment-center",
+    "/payroll",
+    "/prevention",
+    "/production-launch",
+    "/profile",
+    "/reminders",
+    "/revenues",
+    "/risk-management",
+    "/self-healing",
+    "/soc",
+    "/storage-settings",
+    "/studio",
+    "/super-admin",
+    "/support",
+    "/tasks",
+    "/tasks?new=1",
+    "/tax-settings",
+    "/team",
+    "/telegram-settings",
+    "/theme-builder",
+    "/users",
+    "/warnings",
+    "/website-builder",
+    "/whatsapp-settings",
+    "/zero-trust"
+  ],
+  "labelCount": 183,
+  "largestPages": [
+    {
+      "bytes": 181836,
+      "path": "artifacts/adala/src/pages/bankruptcy/index.tsx"
+    },
+    {
+      "bytes": 110581,
+      "path": "artifacts/adala/src/pages/financial/billing.tsx"
+    },
+    {
+      "bytes": 102795,
+      "path": "artifacts/adala/src/pages/demo.tsx"
+    },
+    {
+      "bytes": 101085,
+      "path": "artifacts/adala/src/pages/platform/office-management.tsx"
+    },
+    {
+      "bytes": 90565,
+      "path": "artifacts/adala/src/pages/financial/invoices.tsx"
+    },
+    {
+      "bytes": 90006,
+      "path": "artifacts/adala/src/pages/legal-core/case-detail.tsx"
+    },
+    {
+      "bytes": 87948,
+      "path": "artifacts/adala/src/pages/financial/payment-center.tsx"
+    },
+    {
+      "bytes": 86374,
+      "path": "artifacts/adala/src/pages/live-demo.tsx"
+    },
+    {
+      "bytes": 84907,
+      "path": "artifacts/adala/src/pages/landing.tsx"
+    },
+    {
+      "bytes": 84013,
+      "path": "artifacts/adala/src/pages/marketplace/office-public.tsx"
+    },
+    {
+      "bytes": 75466,
+      "path": "artifacts/adala/src/pages/platform/engineering-center.tsx"
+    },
+    {
+      "bytes": 71634,
+      "path": "artifacts/adala/src/pages/operations/messages.tsx"
+    },
+    {
+      "bytes": 71261,
+      "path": "artifacts/adala/src/pages/dashboard.tsx"
+    },
+    {
+      "bytes": 71183,
+      "path": "artifacts/adala/src/pages/platform/firm-admin.tsx"
+    },
+    {
+      "bytes": 63588,
+      "path": "artifacts/adala/src/pages/platform/document-center.tsx"
+    }
+  ]
+}

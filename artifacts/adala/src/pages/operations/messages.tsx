@@ -24,6 +24,7 @@ import {
 import { useAuth } from "@clerk/react";
 import { authFetch } from "@/lib/authFetch";
 import { LEGAL_LIST_PAGE_SIZE, ListPagination } from "@/components/list-pagination";
+import { useCreateQueryIntent } from "@/hooks/use-create-intent";
 
 const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
 
@@ -361,7 +362,7 @@ function MailPanel() {
   const [folder, setFolder]       = useState<Folder>("inbox");
   const [search, setSearch]       = useState("");
   const [selected, setSelected]   = useState<Message | null>(null);
-  const [composeOpen, setComposeOpen] = useState(false);
+  const [composeOpen, setComposeOpen] = useCreateQueryIntent("new");
   const [mobileView, setMobileView]   = useState<MobileView>("list");
   const qc = useQueryClient();
   const { toast } = useToast();

@@ -1,0 +1,87 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "adala",
+  "homepage": "https://adalahai.com",
+  "items": [
+    {
+      "name": "adaptive-dialog",
+      "type": "registry:component",
+      "title": "AdaptiveDialog",
+      "description": "Dialog on desktop, BottomSheet on mobile. Architecture Lock: prefer over raw @/components/ui/dialog.",
+      "files": [
+        {
+          "path": "src/components/adaptive/adaptive-dialog.tsx",
+          "type": "registry:component"
+        },
+        {
+          "path": "src/components/adaptive/bottom-sheet.tsx",
+          "type": "registry:component"
+        },
+        {
+          "path": "src/components/adaptive/index.ts",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "empty-state",
+      "type": "registry:component",
+      "title": "EmptyState",
+      "description": "Canonical empty-list / empty-search feedback pattern.",
+      "files": [
+        {
+          "path": "src/components/adaptive/empty-state.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "skeleton-card",
+      "type": "registry:component",
+      "title": "SkeletonCard",
+      "description": "Canonical loading skeletons (card / list / stats).",
+      "files": [
+        {
+          "path": "src/components/adaptive/skeleton-card.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "filter-sheet",
+      "type": "registry:component",
+      "title": "FilterSheet",
+      "description": "Mobile filter sheet pattern for list pages.",
+      "files": [
+        {
+          "path": "src/components/adaptive/filter-sheet.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "mobile-data-table",
+      "type": "registry:component",
+      "title": "MobileDataTable",
+      "description": "Desktop table + mobile card list adaptive data pattern.",
+      "files": [
+        {
+          "path": "src/components/adaptive/mobile-data-table.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "responsive-form-grid",
+      "type": "registry:component",
+      "title": "ResponsiveFormGrid",
+      "description": "Responsive form grid (1 col mobile / N cols desktop).",
+      "files": [
+        {
+          "path": "src/components/adaptive/responsive-form-grid.tsx",
+          "type": "registry:component"
+        }
+      ]
+    }
+  ]
+}

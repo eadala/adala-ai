@@ -80,6 +80,26 @@ export default tseslint.config(
     },
   },
 
+  /* Architecture Lock for shared app components (exclude ui primitives + AdaptiveDialog adapter). */
+  {
+    files: ["src/components/**/*.{ts,tsx}"],
+    ignores: ["src/components/ui/**", "src/components/adaptive/**"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        paths: [
+          {
+            name: "@/components/ui/dialog",
+            importNames: ["Dialog", "DialogContent"],
+            message:
+              "⛔ Architecture Lock: use AdaptiveDialog + AdaptiveDialogContent from " +
+              "'@/components/adaptive' in shared components. " +
+              "DialogHeader/Title/Footer/Description remain allowed.",
+          },
+        ],
+      }],
+    },
+  },
+
   /* ══════════════════════════════════════════════════════════════════════════
    * EXCEPTION: main.tsx and service-worker files may use console.log
    * (SW registration log, dev error overlays)

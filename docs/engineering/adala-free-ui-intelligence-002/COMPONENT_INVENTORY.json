@@ -1,0 +1,1623 @@
+{
+  "uiCount": 57,
+  "adaptiveCount": 7,
+  "uiPrimitives": [
+    {
+      "name": "accordion",
+      "path": "artifacts/adala/src/components/ui/accordion.tsx",
+      "bytes": 2001,
+      "hash": "dcbfb3243a26096f",
+      "exports": [
+        "Accordion",
+        "AccordionItem",
+        "AccordionTrigger",
+        "AccordionContent"
+      ],
+      "dependencies": [
+        "@radix-ui/react-accordion",
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "alert-dialog",
+      "path": "artifacts/adala/src/components/ui/alert-dialog.tsx",
+      "bytes": 4419,
+      "hash": "311bede35f785d7b",
+      "exports": [
+        "AlertDialog",
+        "AlertDialogPortal",
+        "AlertDialogOverlay",
+        "AlertDialogTrigger",
+        "AlertDialogContent",
+        "AlertDialogHeader",
+        "AlertDialogFooter",
+        "AlertDialogTitle",
+        "AlertDialogDescription",
+        "AlertDialogAction",
+        "AlertDialogCancel"
+      ],
+      "dependencies": [
+        "@radix-ui/react-alert-dialog",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "alert",
+      "path": "artifacts/adala/src/components/ui/alert.tsx",
+      "bytes": 1598,
+      "hash": "48d3852731d51167",
+      "exports": [
+        "Alert",
+        "AlertTitle",
+        "AlertDescription"
+      ],
+      "dependencies": [
+        "class-variance-authority",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "aspect-ratio",
+      "path": "artifacts/adala/src/components/ui/aspect-ratio.tsx",
+      "bytes": 140,
+      "hash": "08b0aa0b05efc573",
+      "exports": [
+        "AspectRatio"
+      ],
+      "dependencies": [
+        "@radix-ui/react-aspect-ratio"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "avatar",
+      "path": "artifacts/adala/src/components/ui/avatar.tsx",
+      "bytes": 1419,
+      "hash": "e78b35ed76c67d8f",
+      "exports": [
+        "Avatar",
+        "AvatarImage",
+        "AvatarFallback"
+      ],
+      "dependencies": [
+        "@radix-ui/react-avatar",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "badge",
+      "path": "artifacts/adala/src/components/ui/badge.tsx",
+      "bytes": 1213,
+      "hash": "0f5c195d3993de4c",
+      "exports": [
+        "Badge",
+        "badgeVariants"
+      ],
+      "dependencies": [
+        "class-variance-authority",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "breadcrumb",
+      "path": "artifacts/adala/src/components/ui/breadcrumb.tsx",
+      "bytes": 2712,
+      "hash": "c3d3dcb0d82fc5e9",
+      "exports": [
+        "Breadcrumb",
+        "BreadcrumbList",
+        "BreadcrumbItem",
+        "BreadcrumbLink",
+        "BreadcrumbPage",
+        "BreadcrumbSeparator",
+        "BreadcrumbEllipsis"
+      ],
+      "dependencies": [
+        "@radix-ui/react-slot",
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "button-group",
+      "path": "artifacts/adala/src/components/ui/button-group.tsx",
+      "bytes": 2209,
+      "hash": "e3716d270e9ef645",
+      "exports": [
+        "ButtonGroup",
+        "ButtonGroupSeparator",
+        "ButtonGroupText",
+        "buttonGroupVariants"
+      ],
+      "dependencies": [
+        "@radix-ui/react-slot",
+        "class-variance-authority",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "button",
+      "path": "artifacts/adala/src/components/ui/button.tsx",
+      "bytes": 2039,
+      "hash": "404887aa1e3158ac",
+      "exports": [
+        "Button",
+        "buttonVariants"
+      ],
+      "dependencies": [
+        "@radix-ui/react-slot",
+        "class-variance-authority",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "calendar",
+      "path": "artifacts/adala/src/components/ui/calendar.tsx",
+      "bytes": 7569,
+      "hash": "dd9c88d22263dffd",
+      "exports": [
+        "Calendar",
+        "CalendarDayButton"
+      ],
+      "dependencies": [
+        "lucide-react",
+        "react-day-picker",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "card",
+      "path": "artifacts/adala/src/components/ui/card.tsx",
+      "bytes": 1828,
+      "hash": "525c4bb2c051987b",
+      "exports": [
+        "Card",
+        "CardHeader",
+        "CardFooter",
+        "CardTitle",
+        "CardDescription",
+        "CardContent"
+      ],
+      "dependencies": [
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "carousel",
+      "path": "artifacts/adala/src/components/ui/carousel.tsx",
+      "bytes": 6210,
+      "hash": "8f83c3eababdd586",
+      "exports": [
+        "type CarouselApi",
+        "Carousel",
+        "CarouselContent",
+        "CarouselItem",
+        "CarouselPrevious",
+        "CarouselNext"
+      ],
+      "dependencies": [
+        "embla-carousel-react",
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "chart",
+      "path": "artifacts/adala/src/components/ui/chart.tsx",
+      "bytes": 10763,
+      "hash": "b40d1236f168c746",
+      "exports": [
+        "ChartContainer",
+        "ChartTooltip",
+        "ChartTooltipContent",
+        "ChartLegend",
+        "ChartLegendContent",
+        "ChartStyle"
+      ],
+      "dependencies": [
+        "recharts",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "checkbox",
+      "path": "artifacts/adala/src/components/ui/checkbox.tsx",
+      "bytes": 1031,
+      "hash": "ac389a574651c8be",
+      "exports": [
+        "Checkbox"
+      ],
+      "dependencies": [
+        "@radix-ui/react-checkbox",
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "collapsible",
+      "path": "artifacts/adala/src/components/ui/collapsible.tsx",
+      "bytes": 329,
+      "hash": "f4cdd104de29928b",
+      "exports": [
+        "Collapsible",
+        "CollapsibleTrigger",
+        "CollapsibleContent"
+      ],
+      "dependencies": [
+        "@radix-ui/react-collapsible"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "command",
+      "path": "artifacts/adala/src/components/ui/command.tsx",
+      "bytes": 4887,
+      "hash": "3ecb66d1bda5ac72",
+      "exports": [
+        "Command",
+        "CommandDialog",
+        "CommandInput",
+        "CommandList",
+        "CommandEmpty",
+        "CommandGroup",
+        "CommandItem",
+        "CommandShortcut",
+        "CommandSeparator"
+      ],
+      "dependencies": [
+        "@radix-ui/react-dialog",
+        "cmdk",
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "context-menu",
+      "path": "artifacts/adala/src/components/ui/context-menu.tsx",
+      "bytes": 7406,
+      "hash": "650c1bc500397fb5",
+      "exports": [
+        "ContextMenu",
+        "ContextMenuTrigger",
+        "ContextMenuContent",
+        "ContextMenuItem",
+        "ContextMenuCheckboxItem",
+        "ContextMenuRadioItem",
+        "ContextMenuLabel",
+        "ContextMenuSeparator",
+        "ContextMenuShortcut",
+        "ContextMenuGroup",
+        "ContextMenuPortal",
+        "ContextMenuSub",
+        "ContextMenuSubContent",
+        "ContextMenuSubTrigger",
+        "ContextMenuRadioGroup"
+      ],
+      "dependencies": [
+        "@radix-ui/react-context-menu",
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "dialog",
+      "path": "artifacts/adala/src/components/ui/dialog.tsx",
+      "bytes": 3835,
+      "hash": "f9c982ed8114c253",
+      "exports": [
+        "Dialog",
+        "DialogPortal",
+        "DialogOverlay",
+        "DialogTrigger",
+        "DialogClose",
+        "DialogContent",
+        "DialogHeader",
+        "DialogFooter",
+        "DialogTitle",
+        "DialogDescription"
+      ],
+      "dependencies": [
+        "@radix-ui/react-dialog",
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "drawer",
+      "path": "artifacts/adala/src/components/ui/drawer.tsx",
+      "bytes": 3007,
+      "hash": "47ff6248307a4ac0",
+      "exports": [
+        "Drawer",
+        "DrawerPortal",
+        "DrawerOverlay",
+        "DrawerTrigger",
+        "DrawerClose",
+        "DrawerContent",
+        "DrawerHeader",
+        "DrawerFooter",
+        "DrawerTitle",
+        "DrawerDescription"
+      ],
+      "dependencies": [
+        "vaul",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "dropdown-menu",
+      "path": "artifacts/adala/src/components/ui/dropdown-menu.tsx",
+      "bytes": 7606,
+      "hash": "2819fe9fccb00a8b",
+      "exports": [
+        "DropdownMenu",
+        "DropdownMenuTrigger",
+        "DropdownMenuContent",
+        "DropdownMenuItem",
+        "DropdownMenuCheckboxItem",
+        "DropdownMenuRadioItem",
+        "DropdownMenuLabel",
+        "DropdownMenuSeparator",
+        "DropdownMenuShortcut",
+        "DropdownMenuGroup",
+        "DropdownMenuPortal",
+        "DropdownMenuSub",
+        "DropdownMenuSubContent",
+        "DropdownMenuSubTrigger",
+        "DropdownMenuRadioGroup"
+      ],
+      "dependencies": [
+        "@radix-ui/react-dropdown-menu",
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "empty",
+      "path": "artifacts/adala/src/components/ui/empty.tsx",
+      "bytes": 2396,
+      "hash": "9f975582a0290dbc",
+      "exports": [
+        "Empty",
+        "EmptyHeader",
+        "EmptyTitle",
+        "EmptyDescription",
+        "EmptyContent",
+        "EmptyMedia"
+      ],
+      "dependencies": [
+        "class-variance-authority",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "field",
+      "path": "artifacts/adala/src/components/ui/field.tsx",
+      "bytes": 6044,
+      "hash": "5aca58ceedaa2f74",
+      "exports": [
+        "Field",
+        "FieldLabel",
+        "FieldDescription",
+        "FieldError",
+        "FieldGroup",
+        "FieldLegend",
+        "FieldSeparator",
+        "FieldSet",
+        "FieldContent",
+        "FieldTitle"
+      ],
+      "dependencies": [
+        "class-variance-authority",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "form",
+      "path": "artifacts/adala/src/components/ui/form.tsx",
+      "bytes": 4175,
+      "hash": "d50adf86568f7624",
+      "exports": [
+        "useFormField",
+        "Form",
+        "FormItem",
+        "FormLabel",
+        "FormControl",
+        "FormDescription",
+        "FormMessage",
+        "FormField"
+      ],
+      "dependencies": [
+        "@radix-ui/react-label",
+        "@radix-ui/react-slot",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "hover-card",
+      "path": "artifacts/adala/src/components/ui/hover-card.tsx",
+      "bytes": 1237,
+      "hash": "00f9086b1412843e",
+      "exports": [
+        "HoverCard",
+        "HoverCardTrigger",
+        "HoverCardContent"
+      ],
+      "dependencies": [
+        "@radix-ui/react-hover-card",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "image-viewer",
+      "path": "artifacts/adala/src/components/ui/image-viewer.tsx",
+      "bytes": 9623,
+      "hash": "e95ebea47faf768e",
+      "exports": [
+        "ImageViewer",
+        "useImageViewer"
+      ],
+      "dependencies": [
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "adala-specific",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "input-group",
+      "path": "artifacts/adala/src/components/ui/input-group.tsx",
+      "bytes": 4971,
+      "hash": "1c080ee23b91ed38",
+      "exports": [
+        "InputGroup",
+        "InputGroupAddon",
+        "InputGroupButton",
+        "InputGroupText",
+        "InputGroupInput",
+        "InputGroupTextarea"
+      ],
+      "dependencies": [
+        "class-variance-authority",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "input-otp",
+      "path": "artifacts/adala/src/components/ui/input-otp.tsx",
+      "bytes": 2143,
+      "hash": "7c4799e3597f2780",
+      "exports": [
+        "InputOTP",
+        "InputOTPGroup",
+        "InputOTPSlot",
+        "InputOTPSeparator"
+      ],
+      "dependencies": [
+        "input-otp",
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "input",
+      "path": "artifacts/adala/src/components/ui/input.tsx",
+      "bytes": 768,
+      "hash": "6299a6a387dc55e5",
+      "exports": [
+        "Input"
+      ],
+      "dependencies": [
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "item",
+      "path": "artifacts/adala/src/components/ui/item.tsx",
+      "bytes": 4494,
+      "hash": "90983640aa7cfef8",
+      "exports": [
+        "Item",
+        "ItemMedia",
+        "ItemContent",
+        "ItemActions",
+        "ItemGroup",
+        "ItemSeparator",
+        "ItemTitle",
+        "ItemDescription",
+        "ItemHeader",
+        "ItemFooter"
+      ],
+      "dependencies": [
+        "@radix-ui/react-slot",
+        "class-variance-authority",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "kbd",
+      "path": "artifacts/adala/src/components/ui/kbd.tsx",
+      "bytes": 862,
+      "hash": "0c025e7736d435f5",
+      "exports": [
+        "Kbd",
+        "KbdGroup"
+      ],
+      "dependencies": [
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "label",
+      "path": "artifacts/adala/src/components/ui/label.tsx",
+      "bytes": 724,
+      "hash": "2eac8fbb04002c42",
+      "exports": [
+        "Label"
+      ],
+      "dependencies": [
+        "@radix-ui/react-label",
+        "class-variance-authority",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "menubar",
+      "path": "artifacts/adala/src/components/ui/menubar.tsx",
+      "bytes": 8608,
+      "hash": "db6d156bc69a4fab",
+      "exports": [
+        "Menubar",
+        "MenubarMenu",
+        "MenubarTrigger",
+        "MenubarContent",
+        "MenubarItem",
+        "MenubarSeparator",
+        "MenubarLabel",
+        "MenubarCheckboxItem",
+        "MenubarRadioGroup",
+        "MenubarRadioItem",
+        "MenubarPortal",
+        "MenubarSubContent",
+        "MenubarSubTrigger",
+        "MenubarGroup",
+        "MenubarSub",
+        "MenubarShortcut"
+      ],
+      "dependencies": [
+        "@radix-ui/react-menubar",
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "mobile-data-card",
+      "path": "artifacts/adala/src/components/ui/mobile-data-card.tsx",
+      "bytes": 7679,
+      "hash": "e40a2422f17d35e8",
+      "exports": [
+        "ResponsiveTable",
+        "MobileCard"
+      ],
+      "dependencies": [
+        "@/lib/utils",
+        "lucide-react"
+      ],
+      "registryEligibility": "adala-specific",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "navigation-menu",
+      "path": "artifacts/adala/src/components/ui/navigation-menu.tsx",
+      "bytes": 5124,
+      "hash": "d170da3c14307fea",
+      "exports": [
+        "navigationMenuTriggerStyle",
+        "NavigationMenu",
+        "NavigationMenuList",
+        "NavigationMenuItem",
+        "NavigationMenuContent",
+        "NavigationMenuTrigger",
+        "NavigationMenuLink",
+        "NavigationMenuIndicator",
+        "NavigationMenuViewport"
+      ],
+      "dependencies": [
+        "@radix-ui/react-navigation-menu",
+        "class-variance-authority",
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "pagination",
+      "path": "artifacts/adala/src/components/ui/pagination.tsx",
+      "bytes": 2751,
+      "hash": "c2634d3660d45c84",
+      "exports": [
+        "Pagination",
+        "PaginationContent",
+        "PaginationLink",
+        "PaginationItem",
+        "PaginationPrevious",
+        "PaginationNext",
+        "PaginationEllipsis"
+      ],
+      "dependencies": [
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "popover",
+      "path": "artifacts/adala/src/components/ui/popover.tsx",
+      "bytes": 1342,
+      "hash": "04cf38bf94abd3fe",
+      "exports": [
+        "Popover",
+        "PopoverTrigger",
+        "PopoverContent",
+        "PopoverAnchor"
+      ],
+      "dependencies": [
+        "@radix-ui/react-popover",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "progress",
+      "path": "artifacts/adala/src/components/ui/progress.tsx",
+      "bytes": 792,
+      "hash": "6b3b4b69a1cb3610",
+      "exports": [
+        "Progress"
+      ],
+      "dependencies": [
+        "@radix-ui/react-progress",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "radio-group",
+      "path": "artifacts/adala/src/components/ui/radio-group.tsx",
+      "bytes": 1410,
+      "hash": "9ba7808b7404cdf2",
+      "exports": [
+        "RadioGroup",
+        "RadioGroupItem"
+      ],
+      "dependencies": [
+        "@radix-ui/react-radio-group",
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "resizable",
+      "path": "artifacts/adala/src/components/ui/resizable.tsx",
+      "bytes": 1723,
+      "hash": "70d1e35a5fb0897a",
+      "exports": [
+        "ResizablePanelGroup",
+        "ResizablePanel",
+        "ResizableHandle"
+      ],
+      "dependencies": [
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "scroll-area",
+      "path": "artifacts/adala/src/components/ui/scroll-area.tsx",
+      "bytes": 1642,
+      "hash": "d7d02600effca55d",
+      "exports": [
+        "ScrollArea",
+        "ScrollBar"
+      ],
+      "dependencies": [
+        "@radix-ui/react-scroll-area",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "select",
+      "path": "artifacts/adala/src/components/ui/select.tsx",
+      "bytes": 5745,
+      "hash": "6a2ffdfaaf62e296",
+      "exports": [
+        "Select",
+        "SelectGroup",
+        "SelectValue",
+        "SelectTrigger",
+        "SelectContent",
+        "SelectLabel",
+        "SelectItem",
+        "SelectSeparator",
+        "SelectScrollUpButton",
+        "SelectScrollDownButton"
+      ],
+      "dependencies": [
+        "@radix-ui/react-select",
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "separator",
+      "path": "artifacts/adala/src/components/ui/separator.tsx",
+      "bytes": 756,
+      "hash": "c956c4cca4b8442f",
+      "exports": [
+        "Separator"
+      ],
+      "dependencies": [
+        "@radix-ui/react-separator",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "sheet",
+      "path": "artifacts/adala/src/components/ui/sheet.tsx",
+      "bytes": 4280,
+      "hash": "363f8e06aa5b53c6",
+      "exports": [
+        "Sheet",
+        "SheetPortal",
+        "SheetOverlay",
+        "SheetTrigger",
+        "SheetClose",
+        "SheetContent",
+        "SheetHeader",
+        "SheetFooter",
+        "SheetTitle",
+        "SheetDescription"
+      ],
+      "dependencies": [
+        "@radix-ui/react-dialog",
+        "class-variance-authority",
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "sidebar",
+      "path": "artifacts/adala/src/components/ui/sidebar.tsx",
+      "bytes": 21846,
+      "hash": "adbe7f1afe207c44",
+      "exports": [
+        "Sidebar",
+        "SidebarContent",
+        "SidebarFooter",
+        "SidebarGroup",
+        "SidebarGroupAction",
+        "SidebarGroupContent",
+        "SidebarGroupLabel",
+        "SidebarHeader",
+        "SidebarInput",
+        "SidebarInset",
+        "SidebarMenu",
+        "SidebarMenuAction",
+        "SidebarMenuBadge",
+        "SidebarMenuButton",
+        "SidebarMenuItem",
+        "SidebarMenuSkeleton",
+        "SidebarMenuSub",
+        "SidebarMenuSubButton",
+        "SidebarMenuSubItem",
+        "SidebarProvider",
+        "SidebarRail",
+        "SidebarSeparator",
+        "SidebarTrigger",
+        "useSidebar"
+      ],
+      "dependencies": [
+        "@radix-ui/react-slot",
+        "class-variance-authority",
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "skeleton",
+      "path": "artifacts/adala/src/components/ui/skeleton.tsx",
+      "bytes": 266,
+      "hash": "87608e7cc815ad3d",
+      "exports": [
+        "Skeleton"
+      ],
+      "dependencies": [
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "slider",
+      "path": "artifacts/adala/src/components/ui/slider.tsx",
+      "bytes": 1037,
+      "hash": "234e38fef59169bd",
+      "exports": [
+        "Slider"
+      ],
+      "dependencies": [
+        "@radix-ui/react-slider",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "sonner",
+      "path": "artifacts/adala/src/components/ui/sonner.tsx",
+      "bytes": 894,
+      "hash": "771ab8637d27384c",
+      "exports": [
+        "Toaster"
+      ],
+      "dependencies": [
+        "sonner"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "spinner",
+      "path": "artifacts/adala/src/components/ui/spinner.tsx",
+      "bytes": 331,
+      "hash": "3e6e6e8d37fb4069",
+      "exports": [
+        "Spinner"
+      ],
+      "dependencies": [
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "switch",
+      "path": "artifacts/adala/src/components/ui/switch.tsx",
+      "bytes": 1148,
+      "hash": "ba5867cd3145af12",
+      "exports": [
+        "Switch"
+      ],
+      "dependencies": [
+        "@radix-ui/react-switch",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "table",
+      "path": "artifacts/adala/src/components/ui/table.tsx",
+      "bytes": 2859,
+      "hash": "ca97144b410bc0f9",
+      "exports": [
+        "Table",
+        "TableHeader",
+        "TableBody",
+        "TableFooter",
+        "TableHead",
+        "TableRow",
+        "TableCell",
+        "TableCaption"
+      ],
+      "dependencies": [
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "tabs",
+      "path": "artifacts/adala/src/components/ui/tabs.tsx",
+      "bytes": 1877,
+      "hash": "6f74706bc6b53f9e",
+      "exports": [
+        "Tabs",
+        "TabsList",
+        "TabsTrigger",
+        "TabsContent"
+      ],
+      "dependencies": [
+        "@radix-ui/react-tabs",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "textarea",
+      "path": "artifacts/adala/src/components/ui/textarea.tsx",
+      "bytes": 649,
+      "hash": "ec7c92aaed80f692",
+      "exports": [
+        "Textarea"
+      ],
+      "dependencies": [
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "toast",
+      "path": "artifacts/adala/src/components/ui/toast.tsx",
+      "bytes": 4845,
+      "hash": "6c848764a7858983",
+      "exports": [
+        "type ToastProps",
+        "type ToastActionElement",
+        "ToastProvider",
+        "ToastViewport",
+        "Toast",
+        "ToastTitle",
+        "ToastDescription",
+        "ToastClose",
+        "ToastAction"
+      ],
+      "dependencies": [
+        "@radix-ui/react-toast",
+        "class-variance-authority",
+        "lucide-react",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "toaster",
+      "path": "artifacts/adala/src/components/ui/toaster.tsx",
+      "bytes": 772,
+      "hash": "1348f1a1f9820e2f",
+      "exports": [
+        "Toaster"
+      ],
+      "dependencies": [],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "toggle-group",
+      "path": "artifacts/adala/src/components/ui/toggle-group.tsx",
+      "bytes": 1753,
+      "hash": "dba95ead40d163af",
+      "exports": [
+        "ToggleGroup",
+        "ToggleGroupItem"
+      ],
+      "dependencies": [
+        "@radix-ui/react-toggle-group",
+        "class-variance-authority",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "toggle",
+      "path": "artifacts/adala/src/components/ui/toggle.tsx",
+      "bytes": 1486,
+      "hash": "955fa1bb97505b7a",
+      "exports": [
+        "Toggle",
+        "toggleVariants"
+      ],
+      "dependencies": [
+        "@radix-ui/react-toggle",
+        "class-variance-authority",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    },
+    {
+      "name": "tooltip",
+      "path": "artifacts/adala/src/components/ui/tooltip.tsx",
+      "bytes": 1267,
+      "hash": "ce6afa34fb9dae51",
+      "exports": [
+        "Tooltip",
+        "TooltipTrigger",
+        "TooltipContent",
+        "TooltipProvider"
+      ],
+      "dependencies": [
+        "@radix-ui/react-tooltip",
+        "@/lib/utils"
+      ],
+      "registryEligibility": "shadcn-primitive",
+      "canonicalSource": "artifacts/adala/src/components/ui",
+      "rtl": "inherits-document-dir",
+      "accessibility": "radix-or-manual-review",
+      "testCoverage": "NOT VERIFIED (no per-component unit suite mapped)"
+    }
+  ],
+  "adaptiveComponents": [
+    {
+      "name": "adaptive-dialog",
+      "path": "artifacts/adala/src/components/adaptive/adaptive-dialog.tsx",
+      "bytes": 4265,
+      "hash": "9bf870f880f595a4",
+      "exports": [
+        "AdaptiveDialog",
+        "AdaptiveDialogContent",
+        "AdaptiveDialogHeader",
+        "AdaptiveDialogTitle",
+        "AdaptiveDialogFooter"
+      ],
+      "canonicalImport": "@/components/adaptive",
+      "designSystemRegistry": true,
+      "architectureLock": true,
+      "consumersSample": {
+        "count": 69,
+        "consumers": [
+          "artifacts/adala/src/pages/ai/ai-tasks.tsx",
+          "artifacts/adala/src/pages/financial/advances.tsx",
+          "artifacts/adala/src/pages/financial/bank-accounts.tsx",
+          "artifacts/adala/src/pages/financial/billing.tsx",
+          "artifacts/adala/src/pages/financial/collections.tsx",
+          "artifacts/adala/src/pages/financial/expenses.tsx",
+          "artifacts/adala/src/pages/financial/financial-core.tsx",
+          "artifacts/adala/src/pages/financial/invoices.tsx",
+          "artifacts/adala/src/pages/financial/payment-center.tsx",
+          "artifacts/adala/src/pages/financial/revenues.tsx",
+          "artifacts/adala/src/pages/hr/attendance.tsx",
+          "artifacts/adala/src/pages/hr/employees.tsx",
+          "artifacts/adala/src/pages/hr/hr-center.tsx",
+          "artifacts/adala/src/pages/hr/hr-enterprise.tsx",
+          "artifacts/adala/src/pages/hr/hr-systems.tsx",
+          "artifacts/adala/src/pages/hr/leaves.tsx",
+          "artifacts/adala/src/pages/hr/org-structure.tsx",
+          "artifacts/adala/src/pages/hr/payroll.tsx",
+          "artifacts/adala/src/pages/jlwm/legal-coo.tsx",
+          "artifacts/adala/src/pages/jlwm/prediction-accuracy.tsx",
+          "artifacts/adala/src/pages/legal-core/arbitration.tsx",
+          "artifacts/adala/src/pages/legal-core/case-detail.tsx",
+          "artifacts/adala/src/pages/legal-core/cases.tsx",
+          "artifacts/adala/src/pages/legal-core/clients.tsx",
+          "artifacts/adala/src/pages/legal-core/contracts.tsx"
+        ]
+      },
+      "registryEligibility": "eligible-@adala",
+      "rtl": "inherits-document-dir",
+      "responsive": true,
+      "testCoverage": "NOT VERIFIED"
+    },
+    {
+      "name": "bottom-sheet",
+      "path": "artifacts/adala/src/components/adaptive/bottom-sheet.tsx",
+      "bytes": 4539,
+      "hash": "dc529b2766131541",
+      "exports": [
+        "BottomSheet"
+      ],
+      "canonicalImport": "@/components/adaptive",
+      "designSystemRegistry": true,
+      "architectureLock": false,
+      "consumersSample": {
+        "count": 69,
+        "consumers": [
+          "artifacts/adala/src/pages/ai/ai-tasks.tsx",
+          "artifacts/adala/src/pages/financial/advances.tsx",
+          "artifacts/adala/src/pages/financial/bank-accounts.tsx",
+          "artifacts/adala/src/pages/financial/billing.tsx",
+          "artifacts/adala/src/pages/financial/collections.tsx",
+          "artifacts/adala/src/pages/financial/expenses.tsx",
+          "artifacts/adala/src/pages/financial/financial-core.tsx",
+          "artifacts/adala/src/pages/financial/invoices.tsx",
+          "artifacts/adala/src/pages/financial/payment-center.tsx",
+          "artifacts/adala/src/pages/financial/revenues.tsx",
+          "artifacts/adala/src/pages/hr/attendance.tsx",
+          "artifacts/adala/src/pages/hr/employees.tsx",
+          "artifacts/adala/src/pages/hr/hr-center.tsx",
+          "artifacts/adala/src/pages/hr/hr-enterprise.tsx",
+          "artifacts/adala/src/pages/hr/hr-systems.tsx",
+          "artifacts/adala/src/pages/hr/leaves.tsx",
+          "artifacts/adala/src/pages/hr/org-structure.tsx",
+          "artifacts/adala/src/pages/hr/payroll.tsx",
+          "artifacts/adala/src/pages/jlwm/legal-coo.tsx",
+          "artifacts/adala/src/pages/jlwm/prediction-accuracy.tsx",
+          "artifacts/adala/src/pages/legal-core/arbitration.tsx",
+          "artifacts/adala/src/pages/legal-core/case-detail.tsx",
+          "artifacts/adala/src/pages/legal-core/cases.tsx",
+          "artifacts/adala/src/pages/legal-core/clients.tsx",
+          "artifacts/adala/src/pages/legal-core/contracts.tsx"
+        ]
+      },
+      "registryEligibility": "eligible-@adala",
+      "rtl": "inherits-document-dir",
+      "responsive": true,
+      "testCoverage": "NOT VERIFIED"
+    },
+    {
+      "name": "empty-state",
+      "path": "artifacts/adala/src/components/adaptive/empty-state.tsx",
+      "bytes": 1998,
+      "hash": "ae848da310ee524e",
+      "exports": [
+        "EmptyState"
+      ],
+      "canonicalImport": "@/components/adaptive",
+      "designSystemRegistry": true,
+      "architectureLock": false,
+      "consumersSample": {
+        "count": 69,
+        "consumers": [
+          "artifacts/adala/src/pages/ai/ai-tasks.tsx",
+          "artifacts/adala/src/pages/financial/advances.tsx",
+          "artifacts/adala/src/pages/financial/bank-accounts.tsx",
+          "artifacts/adala/src/pages/financial/billing.tsx",
+          "artifacts/adala/src/pages/financial/collections.tsx",
+          "artifacts/adala/src/pages/financial/expenses.tsx",
+          "artifacts/adala/src/pages/financial/financial-core.tsx",
+          "artifacts/adala/src/pages/financial/invoices.tsx",
+          "artifacts/adala/src/pages/financial/payment-center.tsx",
+          "artifacts/adala/src/pages/financial/revenues.tsx",
+          "artifacts/adala/src/pages/hr/attendance.tsx",
+          "artifacts/adala/src/pages/hr/employees.tsx",
+          "artifacts/adala/src/pages/hr/hr-center.tsx",
+          "artifacts/adala/src/pages/hr/hr-enterprise.tsx",
+          "artifacts/adala/src/pages/hr/hr-systems.tsx",
+          "artifacts/adala/src/pages/hr/leaves.tsx",
+          "artifacts/adala/src/pages/hr/org-structure.tsx",
+          "artifacts/adala/src/pages/hr/payroll.tsx",
+          "artifacts/adala/src/pages/jlwm/legal-coo.tsx",
+          "artifacts/adala/src/pages/jlwm/prediction-accuracy.tsx",
+          "artifacts/adala/src/pages/legal-core/arbitration.tsx",
+          "artifacts/adala/src/pages/legal-core/case-detail.tsx",
+          "artifacts/adala/src/pages/legal-core/cases.tsx",
+          "artifacts/adala/src/pages/legal-core/clients.tsx",
+          "artifacts/adala/src/pages/legal-core/contracts.tsx"
+        ]
+      },
+      "registryEligibility": "eligible-@adala",
+      "rtl": "inherits-document-dir",
+      "responsive": true,
+      "testCoverage": "NOT VERIFIED"
+    },
+    {
+      "name": "filter-sheet",
+      "path": "artifacts/adala/src/components/adaptive/filter-sheet.tsx",
+      "bytes": 2986,
+      "hash": "55fc076eb9e31828",
+      "exports": [
+        "FilterSheet"
+      ],
+      "canonicalImport": "@/components/adaptive",
+      "designSystemRegistry": true,
+      "architectureLock": false,
+      "consumersSample": {
+        "count": 69,
+        "consumers": [
+          "artifacts/adala/src/pages/ai/ai-tasks.tsx",
+          "artifacts/adala/src/pages/financial/advances.tsx",
+          "artifacts/adala/src/pages/financial/bank-accounts.tsx",
+          "artifacts/adala/src/pages/financial/billing.tsx",
+          "artifacts/adala/src/pages/financial/collections.tsx",
+          "artifacts/adala/src/pages/financial/expenses.tsx",
+          "artifacts/adala/src/pages/financial/financial-core.tsx",
+          "artifacts/adala/src/pages/financial/invoices.tsx",
+          "artifacts/adala/src/pages/financial/payment-center.tsx",
+          "artifacts/adala/src/pages/financial/revenues.tsx",
+          "artifacts/adala/src/pages/hr/attendance.tsx",
+          "artifacts/adala/src/pages/hr/employees.tsx",
+          "artifacts/adala/src/pages/hr/hr-center.tsx",
+          "artifacts/adala/src/pages/hr/hr-enterprise.tsx",
+          "artifacts/adala/src/pages/hr/hr-systems.tsx",
+          "artifacts/adala/src/pages/hr/leaves.tsx",
+          "artifacts/adala/src/pages/hr/org-structure.tsx",
+          "artifacts/adala/src/pages/hr/payroll.tsx",
+          "artifacts/adala/src/pages/jlwm/legal-coo.tsx",
+          "artifacts/adala/src/pages/jlwm/prediction-accuracy.tsx",
+          "artifacts/adala/src/pages/legal-core/arbitration.tsx",
+          "artifacts/adala/src/pages/legal-core/case-detail.tsx",
+          "artifacts/adala/src/pages/legal-core/cases.tsx",
+          "artifacts/adala/src/pages/legal-core/clients.tsx",
+          "artifacts/adala/src/pages/legal-core/contracts.tsx"
+        ]
+      },
+      "registryEligibility": "eligible-@adala",
+      "rtl": "inherits-document-dir",
+      "responsive": true,
+      "testCoverage": "NOT VERIFIED"
+    },
+    {
+      "name": "mobile-data-table",
+      "path": "artifacts/adala/src/components/adaptive/mobile-data-table.tsx",
+      "bytes": 1651,
+      "hash": "3b7a81d72815fb1f",
+      "exports": [
+        "MobileDataTable"
+      ],
+      "canonicalImport": "@/components/adaptive",
+      "designSystemRegistry": true,
+      "architectureLock": false,
+      "consumersSample": {
+        "count": 69,
+        "consumers": [
+          "artifacts/adala/src/pages/ai/ai-tasks.tsx",
+          "artifacts/adala/src/pages/financial/advances.tsx",
+          "artifacts/adala/src/pages/financial/bank-accounts.tsx",
+          "artifacts/adala/src/pages/financial/billing.tsx",
+          "artifacts/adala/src/pages/financial/collections.tsx",
+          "artifacts/adala/src/pages/financial/expenses.tsx",
+          "artifacts/adala/src/pages/financial/financial-core.tsx",
+          "artifacts/adala/src/pages/financial/invoices.tsx",
+          "artifacts/adala/src/pages/financial/payment-center.tsx",
+          "artifacts/adala/src/pages/financial/revenues.tsx",
+          "artifacts/adala/src/pages/hr/attendance.tsx",
+          "artifacts/adala/src/pages/hr/employees.tsx",
+          "artifacts/adala/src/pages/hr/hr-center.tsx",
+          "artifacts/adala/src/pages/hr/hr-enterprise.tsx",
+          "artifacts/adala/src/pages/hr/hr-systems.tsx",
+          "artifacts/adala/src/pages/hr/leaves.tsx",
+          "artifacts/adala/src/pages/hr/org-structure.tsx",
+          "artifacts/adala/src/pages/hr/payroll.tsx",
+          "artifacts/adala/src/pages/jlwm/legal-coo.tsx",
+          "artifacts/adala/src/pages/jlwm/prediction-accuracy.tsx",
+          "artifacts/adala/src/pages/legal-core/arbitration.tsx",
+          "artifacts/adala/src/pages/legal-core/case-detail.tsx",
+          "artifacts/adala/src/pages/legal-core/cases.tsx",
+          "artifacts/adala/src/pages/legal-core/clients.tsx",
+          "artifacts/adala/src/pages/legal-core/contracts.tsx"
+        ]
+      },
+      "registryEligibility": "eligible-@adala",
+      "rtl": "inherits-document-dir",
+      "responsive": true,
+      "testCoverage": "NOT VERIFIED"
+    },
+    {
+      "name": "responsive-form-grid",
+      "path": "artifacts/adala/src/components/adaptive/responsive-form-grid.tsx",
+      "bytes": 980,
+      "hash": "cdc322b2ac32abf1",
+      "exports": [
+        "ResponsiveFormGrid"
+      ],
+      "canonicalImport": "@/components/adaptive",
+      "designSystemRegistry": true,
+      "architectureLock": false,
+      "consumersSample": {
+        "count": 69,
+        "consumers": [
+          "artifacts/adala/src/pages/ai/ai-tasks.tsx",
+          "artifacts/adala/src/pages/financial/advances.tsx",
+          "artifacts/adala/src/pages/financial/bank-accounts.tsx",
+          "artifacts/adala/src/pages/financial/billing.tsx",
+          "artifacts/adala/src/pages/financial/collections.tsx",
+          "artifacts/adala/src/pages/financial/expenses.tsx",
+          "artifacts/adala/src/pages/financial/financial-core.tsx",
+          "artifacts/adala/src/pages/financial/invoices.tsx",
+          "artifacts/adala/src/pages/financial/payment-center.tsx",
+          "artifacts/adala/src/pages/financial/revenues.tsx",
+          "artifacts/adala/src/pages/hr/attendance.tsx",
+          "artifacts/adala/src/pages/hr/employees.tsx",
+          "artifacts/adala/src/pages/hr/hr-center.tsx",
+          "artifacts/adala/src/pages/hr/hr-enterprise.tsx",
+          "artifacts/adala/src/pages/hr/hr-systems.tsx",
+          "artifacts/adala/src/pages/hr/leaves.tsx",
+          "artifacts/adala/src/pages/hr/org-structure.tsx",
+          "artifacts/adala/src/pages/hr/payroll.tsx",
+          "artifacts/adala/src/pages/jlwm/legal-coo.tsx",
+          "artifacts/adala/src/pages/jlwm/prediction-accuracy.tsx",
+          "artifacts/adala/src/pages/legal-core/arbitration.tsx",
+          "artifacts/adala/src/pages/legal-core/case-detail.tsx",
+          "artifacts/adala/src/pages/legal-core/cases.tsx",
+          "artifacts/adala/src/pages/legal-core/clients.tsx",
+          "artifacts/adala/src/pages/legal-core/contracts.tsx"
+        ]
+      },
+      "registryEligibility": "eligible-@adala",
+      "rtl": "inherits-document-dir",
+      "responsive": true,
+      "testCoverage": "NOT VERIFIED"
+    },
+    {
+      "name": "skeleton-card",
+      "path": "artifacts/adala/src/components/adaptive/skeleton-card.tsx",
+      "bytes": 1725,
+      "hash": "3d206088601764ea",
+      "exports": [
+        "SkeletonCard",
+        "SkeletonCardList",
+        "SkeletonStats"
+      ],
+      "canonicalImport": "@/components/adaptive",
+      "designSystemRegistry": true,
+      "architectureLock": false,
+      "consumersSample": {
+        "count": 69,
+        "consumers": [
+          "artifacts/adala/src/pages/ai/ai-tasks.tsx",
+          "artifacts/adala/src/pages/financial/advances.tsx",
+          "artifacts/adala/src/pages/financial/bank-accounts.tsx",
+          "artifacts/adala/src/pages/financial/billing.tsx",
+          "artifacts/adala/src/pages/financial/collections.tsx",
+          "artifacts/adala/src/pages/financial/expenses.tsx",
+          "artifacts/adala/src/pages/financial/financial-core.tsx",
+          "artifacts/adala/src/pages/financial/invoices.tsx",
+          "artifacts/adala/src/pages/financial/payment-center.tsx",
+          "artifacts/adala/src/pages/financial/revenues.tsx",
+          "artifacts/adala/src/pages/hr/attendance.tsx",
+          "artifacts/adala/src/pages/hr/employees.tsx",
+          "artifacts/adala/src/pages/hr/hr-center.tsx",
+          "artifacts/adala/src/pages/hr/hr-enterprise.tsx",
+          "artifacts/adala/src/pages/hr/hr-systems.tsx",
+          "artifacts/adala/src/pages/hr/leaves.tsx",
+          "artifacts/adala/src/pages/hr/org-structure.tsx",
+          "artifacts/adala/src/pages/hr/payroll.tsx",
+          "artifacts/adala/src/pages/jlwm/legal-coo.tsx",
+          "artifacts/adala/src/pages/jlwm/prediction-accuracy.tsx",
+          "artifacts/adala/src/pages/legal-core/arbitration.tsx",
+          "artifacts/adala/src/pages/legal-core/case-detail.tsx",
+          "artifacts/adala/src/pages/legal-core/cases.tsx",
+          "artifacts/adala/src/pages/legal-core/clients.tsx",
+          "artifacts/adala/src/pages/legal-core/contracts.tsx"
+        ]
+      },
+      "registryEligibility": "eligible-@adala",
+      "rtl": "inherits-document-dir",
+      "responsive": true,
+      "testCoverage": "NOT VERIFIED"
+    }
+  ],
+  "designSystemRegistryPath": "artifacts/adala/src/components/design-system/registry.ts"
+}

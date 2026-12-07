@@ -1,0 +1,15 @@
+{
+  "status": "PASS",
+  "issues": [],
+  "notes": [
+    "artifacts/adala/components.json: @reui configured",
+    "artifacts/adala/components.json: @adala configured",
+    "artifacts/mockup-sandbox/components.json: @reui configured",
+    "artifacts/mockup-sandbox/components.json: @adala configured",
+    "shadcn MCP configured (npx shadcn@latest mcp)",
+    "reui MCP configured (https://mcp.reui.io)",
+    "@adala registry items on disk: 8",
+    "Architecture Lock check present in ui-audit",
+    "No paid ReUI license keys in MCP config"
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "mobile-data-table",
+  "type": "registry:component",
+  "title": "MobileDataTable",
+  "description": "Desktop table + mobile card list adaptive data pattern.",
+  "dependencies": [],
+  "registryDependencies": [],
+  "files": [
+    {
+      "path": "adaptive/mobile-data-table.tsx",
+      "content": "/**\n * MobileDataTable — Adaptive table→cards component\n *\n * Desktop/Tablet: renders children (pass your existing <table> or any JSX)\n * Mobile: renders each row as a card using a provided `renderCard` function\n *\n * Usage:\n *   <MobileDataTable\n *     rows={data}\n *     renderCard={(row) => <MyCard row={row} />}\n *     loading={isLoading}\n *     empty={<EmptyState ... />}\n *   >\n *     existing desktop table or grid JSX goes here\n *   </MobileDataTable>\n */\nimport { ReactNode } from \"react\";\nimport { useBreakpoint } from \"@/hooks/use-breakpoint\";\nimport { SkeletonCardList } from \"./skeleton-card\";\n\ninterface MobileDataTableProps<T> {\n  /** Desktop: render this content (any table/grid JSX) */\n  children: ReactNode;\n  /** Mobile: render each row using this function */\n  renderCard: (row: T, index: number) => ReactNode;\n  rows: T[];\n  loading?: boolean;\n  /** Shown when rows.length === 0 and not loading */\n  empty?: ReactNode;\n  /** Number of skeleton cards to show during loading on mobile */\n  skeletonCount?: number;\n  className?: string;\n}\n\nexport function MobileDataTable<T>({\n  children,\n  renderCard,\n  rows,\n  loading = false,\n  empty,\n  skeletonCount = 4,\n  className = \"\",\n}: MobileDataTableProps<T>) {\n  const { isMobile } = useBreakpoint();\n\n  if (!isMobile) {\n    return <>{children}</>;\n  }\n\n  // Mobile view\n  if (loading) {\n    return <SkeletonCardList count={skeletonCount} />;\n  }\n\n  if (rows.length === 0 && empty) {\n    return <>{empty}</>;\n  }\n\n  return (\n    <div className={`space-y-3 p-4 ${className}`}>\n      {rows.map((row, i) => (\n        <div key={i}>{renderCard(row, i)}</div>\n      ))}\n    </div>\n  );\n}\n",
+      "type": "registry:component",
+      "target": "components/adaptive/mobile-data-table.tsx"
+    }
+  ],
+  "meta": {
+    "namespace": "@adala",
+    "canonicalImport": "@/components/adaptive",
+    "category": "data",
+    "architectureLock": false,
+    "rtl": "inherits-document-dir",
+    "accessibility": "consumer-must-preserve-aria",
+    "license": "UNLICENSED-internal",
+    "designSystemSource": "artifacts/adala/src/components/design-system/registry.ts",
+    "freeTierOnly": true
+  }
+}

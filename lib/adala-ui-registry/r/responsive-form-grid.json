@@ -1,0 +1,28 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "responsive-form-grid",
+  "type": "registry:component",
+  "title": "ResponsiveFormGrid",
+  "description": "Responsive form grid (1 col mobile / N cols desktop).",
+  "dependencies": [],
+  "registryDependencies": [],
+  "files": [
+    {
+      "path": "adaptive/responsive-form-grid.tsx",
+      "content": "/**\n * ResponsiveFormGrid — Adaptive form layout\n *\n * Desktop: multi-column (grid-cols-2 / grid-cols-3)\n * Tablet: two columns\n * Mobile: single column, larger touch targets\n *\n * Usage:\n *   <ResponsiveFormGrid cols={2} className=\"gap-4\">\n *     <FormField />\n *     <FormField />\n *   </ResponsiveFormGrid>\n */\nimport { ReactNode } from \"react\";\nimport { cn } from \"@/lib/utils\";\nimport { useBreakpoint } from \"@/hooks/use-breakpoint\";\n\ninterface ResponsiveFormGridProps {\n  children: ReactNode;\n  /** Desktop columns: 2 or 3 */\n  cols?: 2 | 3;\n  className?: string;\n}\n\nexport function ResponsiveFormGrid({\n  children,\n  cols = 2,\n  className,\n}: ResponsiveFormGridProps) {\n  const { isMobile, isTablet } = useBreakpoint();\n\n  const gridClass = isMobile\n    ? \"grid-cols-1\"\n    : isTablet\n    ? \"grid-cols-2\"\n    : cols === 3\n    ? \"grid-cols-3\"\n    : \"grid-cols-2\";\n\n  return (\n    <div className={cn(\"grid gap-3\", gridClass, className)}>\n      {children}\n    </div>\n  );\n}\n",
+      "type": "registry:component",
+      "target": "components/adaptive/responsive-form-grid.tsx"
+    }
+  ],
+  "meta": {
+    "namespace": "@adala",
+    "canonicalImport": "@/components/adaptive",
+    "category": "form",
+    "architectureLock": false,
+    "rtl": "inherits-document-dir",
+    "accessibility": "consumer-must-preserve-aria",
+    "license": "UNLICENSED-internal",
+    "designSystemSource": "artifacts/adala/src/components/design-system/registry.ts",
+    "freeTierOnly": true
+  }
+}

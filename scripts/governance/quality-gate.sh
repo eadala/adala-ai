@@ -71,22 +71,29 @@ cd - > /dev/null
 echo -e "\n${BOLD}[3/8] Architecture Lock — Banned Components${RESET}"
 # grep for import lines that contain Dialog or DialogContent as standalone names
 # (not DialogHeader / DialogTitle / DialogFooter / DialogDescription / DialogTrigger)
+# pages + features + shared components (exclude ui primitives and AdaptiveDialog adapter)
 RAW_DIALOGS=$(grep -rn "from \"@/components/ui/dialog\"\|from '@/components/ui/dialog'" \
-  "$FRONTEND_DIR/src/pages" "$FRONTEND_DIR/src/features" \
-  --include="*.tsx" 2>/dev/null \
+  "$FRONTEND_DIR/src/pages" "$FRONTEND_DIR/src/features" "$FRONTEND_DIR/src/components" \
+  --include="*.tsx" --exclude-dir=ui --exclude-dir=adaptive \
+  2>/dev/null \
   | grep -oP "import \{[^}]+\}" \
   | grep -cE "\bDialog[^A-Za-z]|\bDialogContent\b" || true)
 RAW_DIALOGS="${RAW_DIALOGS:-0}"
 if [ "$RAW_DIALOGS" -eq 0 ] 2>/dev/null || [ -z "$RAW_DIALOGS" ]; then
-  gate_pass "No raw Dialog/DialogContent imports in pages or features"
+  gate_pass "No raw Dialog/DialogContent imports in pages, features, or shared components"
 else
-  gate_fail "$RAW_DIALOGS raw Dialog/DialogContent import(s) found in pages/features — use AdaptiveDialog"
-  grep -rn "from \"@/components/ui/dialog\"" \
-    "$FRONTEND_DIR/src/pages" "$FRONTEND_DIR/src/features" \
-    --include="*.tsx" \
+  gate_fail "$RAW_DIALOGS raw Dialog/DialogContent import(s) found — use AdaptiveDialog"
+  grep -rn "from \"@/components/ui/dialog\"\|from '@/components/ui/dialog'" \
+    "$FRONTEND_DIR/src/pages" "$FRONTEND_DIR/src/features" "$FRONTEND_DIR/src/components" \
+    --include="*.tsx" --exclude-dir=ui --exclude-dir=adaptive \
   | grep -oP "import \{[^}]+\}" \
   | grep -E "\bDialog[^A-Za-z]|\bDialogContent\b" \
   | head -5
+fi
+if node "$(dirname "$0")/architecture-lock-fixtures.mjs" >/dev/null; then
+  gate_pass "Architecture Lock fixtures (shared matcher)"
+else
+  gate_fail "Architecture Lock fixtures failed"
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────

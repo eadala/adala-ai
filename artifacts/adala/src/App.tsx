@@ -836,12 +836,14 @@ function AppRoutes() {
             {/* ── Workspace (law firm users only) ── */}
             <Route path="/dashboard"><WorkspaceRoute><Dashboard /></WorkspaceRoute></Route>
 
-            {/* Cases */}
+            {/* Cases — /cases/new before /cases/:id so create deep-links do not hit CaseDetail */}
+            <Route path="/cases/new"><WorkspaceRoute><Cases /></WorkspaceRoute></Route>
             <Route path="/cases"><WorkspaceRoute><Cases /></WorkspaceRoute></Route>
             <Route path="/cases/:id">{p => <WorkspaceRoute><CaseDetail id={p.id} /></WorkspaceRoute>}</Route>
             <Route path="/hearings-calendar"><WorkspaceRoute><HearingsCalendar /></WorkspaceRoute></Route>
 
-            {/* Clients */}
+            {/* Clients — /clients/new before /clients/:id */}
+            <Route path="/clients/new"><WorkspaceRoute><Clients /></WorkspaceRoute></Route>
             <Route path="/clients"><WorkspaceRoute><Clients /></WorkspaceRoute></Route>
             <Route path="/clients/:id"><WorkspaceRoute><ClientDetail /></WorkspaceRoute></Route>
 

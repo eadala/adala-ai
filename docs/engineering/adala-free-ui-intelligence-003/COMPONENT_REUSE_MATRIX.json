@@ -1,0 +1,263 @@
+{
+  "uiPrimitiveCount": 57,
+  "top15": [
+    {
+      "primitive": "button",
+      "consumerFiles": 189
+    },
+    {
+      "primitive": "badge",
+      "consumerFiles": 174
+    },
+    {
+      "primitive": "card",
+      "consumerFiles": 145
+    },
+    {
+      "primitive": "input",
+      "consumerFiles": 119
+    },
+    {
+      "primitive": "label",
+      "consumerFiles": 99
+    },
+    {
+      "primitive": "textarea",
+      "consumerFiles": 91
+    },
+    {
+      "primitive": "dialog",
+      "consumerFiles": 90
+    },
+    {
+      "primitive": "tabs",
+      "consumerFiles": 89
+    },
+    {
+      "primitive": "select",
+      "consumerFiles": 84
+    },
+    {
+      "primitive": "skeleton",
+      "consumerFiles": 55
+    },
+    {
+      "primitive": "switch",
+      "consumerFiles": 50
+    },
+    {
+      "primitive": "table",
+      "consumerFiles": 47
+    },
+    {
+      "primitive": "progress",
+      "consumerFiles": 27
+    },
+    {
+      "primitive": "separator",
+      "consumerFiles": 24
+    },
+    {
+      "primitive": "scroll-area",
+      "consumerFiles": 20
+    }
+  ],
+  "bottom15": [
+    {
+      "primitive": "hover-card",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "input-group",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "input-otp",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "item",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "kbd",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "menubar",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "mobile-data-card",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "navigation-menu",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "pagination",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "radio-group",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "resizable",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "sidebar",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "sonner",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "spinner",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "toggle-group",
+      "consumerFiles": 0
+    }
+  ],
+  "zeroConsumers": [
+    {
+      "primitive": "accordion",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "alert-dialog",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "aspect-ratio",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "breadcrumb",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "button-group",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "calendar",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "carousel",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "chart",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "collapsible",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "context-menu",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "drawer",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "empty",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "field",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "form",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "hover-card",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "input-group",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "input-otp",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "item",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "kbd",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "menubar",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "mobile-data-card",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "navigation-menu",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "pagination",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "radio-group",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "resizable",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "sidebar",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "sonner",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "spinner",
+      "consumerFiles": 0
+    },
+    {
+      "primitive": "toggle-group",
+      "consumerFiles": 0
+    }
+  ],
+  "special": {
+    "AdaptiveDialog_files": 71,
+    "EmptyState_files": 7,
+    "raw_ui_dialog_import_files": 89,
+    "SkeletonCard_files": 5
+  },
+  "duplicateCandidates": [
+    {
+      "label": "custom-dialog/modal",
+      "files": [],
+      "count": 0
+    },
+    {
+      "label": "portal-dialog",
+      "files": [],
+      "count": 0
+    }
+  ]
+}

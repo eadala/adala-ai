@@ -17,5 +17,9 @@
     "ui": "@/components/ui",
     "lib": "@/lib",
     "hooks": "@/hooks"
+  },
+  "registries": {
+    "@reui": "https://reui.io/r/{style}/{name}.json",
+    "@adala": "https://raw.githubusercontent.com/eadala/adala-ai/cursor/adala-free-ui-intelligence-002-da81/lib/adala-ui-registry/r/{name}.json"
   }
 }

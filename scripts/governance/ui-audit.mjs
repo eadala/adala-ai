@@ -14,12 +14,25 @@
  * Usage:  node scripts/governance/ui-audit.mjs [--json] [--fail-on-issues]
  */
 
-import { readFileSync, readdirSync, statSync, writeFileSync } from "fs";
+import { readFileSync, readdirSync, statSync, writeFileSync, existsSync } from "fs";
 import { join, relative } from "path";
+import { flagsRawDialogShell } from "./architecture-lock.mjs";
 
-const FRONTEND_SRC = "artifacts/adala/src";
-const PAGES_DIR    = `${FRONTEND_SRC}/pages`;
-const FEATURES_DIR = `${FRONTEND_SRC}/features`;
+function resolveRepoRoot() {
+  let dir = process.cwd();
+  for (let i = 0; i < 8; i++) {
+    if (existsSync(join(dir, "pnpm-workspace.yaml"))) return dir;
+    const parent = join(dir, "..");
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return process.cwd();
+}
+
+const REPO_ROOT = resolveRepoRoot();
+const FRONTEND_SRC = join(REPO_ROOT, "artifacts/adala/src");
+const PAGES_DIR    = join(FRONTEND_SRC, "pages");
+const FEATURES_DIR = join(FRONTEND_SRC, "features");
 const ARGS         = process.argv.slice(2);
 const JSON_MODE    = ARGS.includes("--json");
 const FAIL_ON      = ARGS.includes("--fail-on-issues");
@@ -76,16 +89,19 @@ for (const file of appPages) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Check 2 — Raw Dialog usage in pages/features
+// Check 2 — Raw Dialog usage in pages/features/components (Architecture Lock)
+// Companions DialogHeader/Title/Footer/Description from ui/dialog remain allowed.
 // ─────────────────────────────────────────────────────────────────────────────
-for (const file of appPages) {
+const COMPONENTS_DIR = join(FRONTEND_SRC, "components");
+const lockScanFiles = [
+  ...appPages,
+  ...walkDir(COMPONENTS_DIR).filter((f) => !f.includes(`${join("components", "ui")}`)),
+];
+for (const file of lockScanFiles) {
   const src = readFile(file);
   src.split("\n").forEach((line, i) => {
-    if (
-      /from ["']@\/components\/ui\/dialog["']/.test(line) &&
-      /\b(Dialog|DialogContent)\b/.test(line) &&
-      !/DialogHeader|DialogTitle|DialogFooter|DialogDescription/.test(line)
-    ) {
+    // Shared matcher: Dialog/DialogContent shells fail even with companions on the same line.
+    if (flagsRawDialogShell(line)) {
       issue("architecture-lock", file, i + 1,
         `Raw Dialog import — use AdaptiveDialog from @/components/adaptive`);
     }
@@ -189,6 +205,50 @@ for (const [name, files] of exportMap) {
   if (files.length > 1) {
     warn("duplicate-component", files[0], 0,
       `Component '${name}' exported from ${files.length} files: ${files.join(", ")}`);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Check 9 — Registry / free-tier policy (ADALA-FREE-UI-INTELLIGENCE-002)
+// Lightweight fitness: paid unlock markers + required free registries.
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const componentsJsonPaths = [
+    "artifacts/adala/components.json",
+    "artifacts/mockup-sandbox/components.json",
+  ];
+  for (const rel of componentsJsonPaths) {
+    const abs = join(REPO_ROOT, rel);
+    try {
+      const cfg = JSON.parse(readFileSync(abs, "utf8"));
+      const regs = cfg.registries || {};
+      if (!regs["@adala"]) {
+        warn("registry-policy", rel, 0, "Missing @adala private registry mapping");
+      } else {
+        note("registry-policy", `${rel}: @adala registry configured`);
+      }
+      if (!regs["@reui"]) {
+        warn("registry-policy", rel, 0, "Missing @reui free registry mapping");
+      } else {
+        note("registry-policy", `${rel}: @reui free registry configured`);
+      }
+      const blob = JSON.stringify(cfg);
+      if (/reui\.io\/.*pro|ultimate|licenseKey|REUI_LICENSE|shadcnstore.*pro/i.test(blob)) {
+        issue("registry-policy", rel, 0, "Paid registry / license marker detected — forbidden under 0 SAR policy");
+      }
+    } catch {
+      warn("registry-policy", rel, 0, "Unable to read components.json for registry policy check");
+    }
+  }
+
+  // Flag unexpected direct registry-namespace imports in app source
+  for (const file of allSource) {
+    const rel = relative(process.cwd(), file);
+    const src = readFile(file);
+    if (/from ["']@reui\//.test(src) || /from ["']@shadcn\//.test(src)) {
+      warn("registry-policy", rel, 0,
+        "Direct @reui/@shadcn package import — prefer @/components/ui or @/components/adaptive after review");
+    }
   }
 }
 
