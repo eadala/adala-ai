@@ -15,6 +15,7 @@
     "test:create-intent": "pnpm --dir ../api-server exec tsx ../adala/src/tests/createIntent.test.ts",
     "test:quick-action-routes": "pnpm --dir ../api-server exec tsx ../adala/src/tests/quickActionRoutes.test.ts",
     "test:entity-context": "pnpm --dir ../api-server exec tsx ../adala/src/tests/entity-context.test.ts",
+    "test:nav-sections": "pnpm --dir ../api-server exec tsx ../adala/src/tests/nav-sections.test.ts",
     "test:architecture-lock-fixtures": "node ../../scripts/governance/architecture-lock-fixtures.mjs",
     "test:documents-create-folder": "pnpm --dir ../api-server exec tsx ../adala/src/tests/documentsCreateFolder.test.ts",
     "test:storage-signed-open": "pnpm --dir ../api-server exec tsx ../adala/src/tests/storageSignedOpen.test.ts",

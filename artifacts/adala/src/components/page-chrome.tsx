@@ -21,12 +21,12 @@ export function PageChrome({
   return (
     <header
       className={cn(
-        "flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between pb-1",
+        "flex flex-col gap-2.5 sm:flex-row sm:items-end sm:justify-between pb-1 border-b border-border/60 mb-1",
         className,
       )}
     >
-      <div className="min-w-0 space-y-1">
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground truncate">
+      <div className="min-w-0 space-y-1 pb-2">
+        <h1 className="text-lg sm:text-xl font-bold tracking-tight text-foreground truncate">
           {title}
         </h1>
         {description ? (
@@ -37,7 +37,7 @@ export function PageChrome({
         {children}
       </div>
       {actions ? (
-        <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0 pb-2">{actions}</div>
       ) : null}
     </header>
   );
