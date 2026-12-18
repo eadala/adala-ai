@@ -1,0 +1,14 @@
+---
+description: Adala durable engineering & staging operations (AO-007)
+alwaysApply: true
+---
+
+# Adala operations
+
+- Production remains **NO-GO** without explicit owner authorization.
+- Land work on **develop**; follow branch protection and independent review.
+- Staging auto-deploy: CI job `CD — Staging Coolify` (develop push after gates). Requires `ADALA_STAGING_CD_ACTIVE` + staging webhook secret.
+- If Coolify credentials are unavailable in-agent: **one** owner action — Coolify → `adala-ai-staging-isolated` → Redeploy. Do not re-ask for tokens.
+- Agent TLS failure to staging (`198.18.x`) is egress limitation, not site proof.
+- Prefer focused PRs, executable labs, and selective recovery — never wholesale recovery merge.
+- Full policy: `docs/engineering/ADALA_AUTONOMOUS_OPERATIONS_007.md` and `AGENTS.md`.

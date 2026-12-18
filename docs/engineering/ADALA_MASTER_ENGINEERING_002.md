@@ -8,7 +8,9 @@
 | Track | Owner | Work |
 |-------|-------|------|
 | Engineering | Cursor | Reconcile, tests, integration PRs → `develop` |
-| Operations | Owner / Coolify | Manual redeploy of verified SHAs to staging |
+| Operations | Cursor + Coolify | CI-gated staging CD (`ADALA_STAGING_CD_ACTIVE`); owner Redeploy fallback |
+
+Superseding ops delegation: `docs/engineering/ADALA_AUTONOMOUS_OPERATIONS_007.md`.
 
 Do **not** block engineering on Coolify credentials or agent TLS to staging.
 

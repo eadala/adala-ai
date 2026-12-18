@@ -1,12 +1,16 @@
 name: CD — Coolify Staging (CI-controlled)
 
-# Automatic staging after CI succeeds on develop.
+# AO-007: Authoritative staging deploy is the "CD — Staging Coolify" job inside
+# ci.yml (push to develop after all gates). This workflow remains for:
+#   - workflow_dispatch simulate | live (manual / owner-assisted)
+#   - optional workflow_run registration IF/WHEN this file exists on default branch
+#
 # Inactive until:
 #   vars.ADALA_STAGING_CD_ACTIVE=true
 #   secrets.COOLIFY_STAGING_DEPLOY_WEBHOOK_URL
-#   vars.STAGING_BASE_URL
+#   vars.STAGING_BASE_URL (smoke only)
 # Does NOT touch production Coolify apps, webhooks, or branches.
-# workflow_run only fires once this file exists on the repository default branch.
+# Production CD remains cd-coolify.yml → deploy/production only.
 
 on:
   workflow_run:
@@ -83,11 +87,10 @@ jobs:
       - name: Trigger Coolify staging webhook
         env:
           ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
-          ADALA_CREDENTIAL_INCIDENT_CLEARED: ${{ vars.ADALA_CREDENTIAL_INCIDENT_CLEARED }}
-          ADALA_CD_ACTIVE: ${{ vars.ADALA_STAGING_CD_ACTIVE }}
-          COOLIFY_DEPLOY_WEBHOOK_URL: ${{ secrets.COOLIFY_STAGING_DEPLOY_WEBHOOK_URL }}
+          ADALA_STAGING_CD_ACTIVE: ${{ vars.ADALA_STAGING_CD_ACTIVE }}
+          COOLIFY_STAGING_DEPLOY_WEBHOOK_URL: ${{ secrets.COOLIFY_STAGING_DEPLOY_WEBHOOK_URL }}
           CD_SIMULATION: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'simulate' && '1' || '' }}
-        run: bash scripts/cd/trigger-coolify.sh
+        run: bash scripts/cd/trigger-coolify-staging.sh
       - name: Staging smoke
         if: ${{ vars.STAGING_BASE_URL != '' }}
         env:
@@ -100,6 +103,6 @@ jobs:
             --commit "${{ steps.sha.outputs.sha }}" \
             --digest "staging:${{ steps.sha.outputs.sha }}" \
             --status success \
-            --note "cd-coolify-staging"
+            --note "cd-coolify-staging-workflow"
       - if: failure()
         run: bash scripts/cd/emergency-stop.sh
