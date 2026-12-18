@@ -1,0 +1,141 @@
+{
+  "directive": "ADALA-ENGINEERING-LAB-004",
+  "capability": "case_management",
+  "golden_path_lab": {
+    "result": "VERIFIED PASS",
+    "detail": "golden-path persistence+RLS lab"
+  },
+  "gates": {
+    "G02": "PARTIAL",
+    "G03": "PARTIAL",
+    "G05": "VERIFIED PASS",
+    "G06": "NOT VERIFIED",
+    "G07": "NOT VERIFIED",
+    "G10": "NOT VERIFIED",
+    "G11": "NOT VERIFIED",
+    "G12": "NOT VERIFIED"
+  },
+  "note": "Sandbox success is not real-system evidence. HTTP auth journeys remain NOT VERIFIED without test-auth harness.",
+  "steps": [
+    {
+      "id": "C1",
+      "step": "Create/select client",
+      "structural": "VERIFIED PASS",
+      "functional": "PARTIAL",
+      "integration": "VERIFIED PASS",
+      "security": "VERIFIED PASS",
+      "operational": "NOT VERIFIED",
+      "note": "Covered in golden-path lab SQL when lab runs"
+    },
+    {
+      "id": "C2",
+      "step": "Create case",
+      "structural": "VERIFIED PASS",
+      "functional": "PARTIAL",
+      "integration": "VERIFIED PASS",
+      "security": "VERIFIED PASS",
+      "operational": "NOT VERIFIED",
+      "note": "HTTP create still needs authenticated integration harness"
+    },
+    {
+      "id": "C3",
+      "step": "Assign lawyer",
+      "structural": "VERIFIED PASS",
+      "functional": "PARTIAL",
+      "integration": "VERIFIED PASS",
+      "security": "VERIFIED PASS",
+      "operational": "NOT VERIFIED",
+      "note": "Field exists; role authorization depth NOT VERIFIED"
+    },
+    {
+      "id": "C4",
+      "step": "Update case / status transition",
+      "structural": "VERIFIED PASS",
+      "functional": "PARTIAL",
+      "integration": "VERIFIED PASS",
+      "security": "VERIFIED PASS",
+      "operational": "NOT VERIFIED",
+      "note": "Service emits events; invalid transition matrix not fully specified"
+    },
+    {
+      "id": "C5",
+      "step": "Hearings & deadlines",
+      "structural": "VERIFIED PASS",
+      "functional": "PARTIAL",
+      "integration": "VERIFIED PASS",
+      "security": "VERIFIED PASS",
+      "operational": "NOT VERIFIED",
+      "note": "Calendar sync side-effects exist; live verify pending"
+    },
+    {
+      "id": "C6",
+      "step": "Related tasks",
+      "structural": "VERIFIED PASS",
+      "functional": "PARTIAL",
+      "integration": "VERIFIED PASS",
+      "security": "VERIFIED PASS",
+      "operational": "NOT VERIFIED",
+      "note": ""
+    },
+    {
+      "id": "C7",
+      "step": "Attach documents",
+      "structural": "VERIFIED PASS",
+      "functional": "PARTIAL",
+      "integration": "VERIFIED PASS",
+      "security": "VERIFIED PASS",
+      "operational": "NOT VERIFIED",
+      "note": "Storage provider path NOT VERIFIED in this contract"
+    },
+    {
+      "id": "C8",
+      "step": "Case activities / timeline",
+      "structural": "VERIFIED PASS",
+      "functional": "PARTIAL",
+      "integration": "PARTIAL",
+      "security": "PARTIAL",
+      "operational": "NOT VERIFIED",
+      "note": ""
+    },
+    {
+      "id": "C9",
+      "step": "Financial records linked to case",
+      "structural": "VERIFIED PASS",
+      "functional": "PARTIAL",
+      "integration": "VERIFIED PASS",
+      "security": "VERIFIED PASS",
+      "operational": "NOT VERIFIED",
+      "note": "Collection revenue office_id stamp covered in ME-002/003 tests"
+    },
+    {
+      "id": "C10",
+      "step": "Case summaries / AI / Autopilot",
+      "structural": "VERIFIED PASS",
+      "functional": "PARTIAL",
+      "integration": "PARTIAL",
+      "security": "PARTIAL",
+      "operational": "NOT VERIFIED",
+      "note": "AI provider calls are side-effectful; lab marks NOT VERIFIED for live AI"
+    },
+    {
+      "id": "C11",
+      "step": "Close / archive case",
+      "structural": "VERIFIED PASS",
+      "functional": "PARTIAL",
+      "integration": "VERIFIED PASS",
+      "security": "VERIFIED PASS",
+      "operational": "NOT VERIFIED",
+      "note": ""
+    },
+    {
+      "id": "C12",
+      "step": "UI cases workspace",
+      "structural": "VERIFIED PASS",
+      "functional": "PARTIAL",
+      "integration": "PARTIAL",
+      "security": "NOT APPLICABLE",
+      "operational": "NOT VERIFIED",
+      "note": "Sandbox UI ≠ real authz evidence"
+    }
+  ]
+}
