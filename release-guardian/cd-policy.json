@@ -1,6 +1,10 @@
 {
-  "version": 2,
-  "directive_id": "ADALA-ZERO-TOUCH-DEPLOYMENT-009",
+  "version": 3,
+  "directive_id": "ADALA-PRODUCTION-CD-013",
+  "parent_directives": [
+    "ADALA-ZERO-TOUCH-DEPLOYMENT-009",
+    "ADALA-CD-ACTIVATION-008"
+  ],
   "deployment_branch": "deploy/production",
   "staging_branch": "develop",
   "forbidden_deploy_branch_prefixes": [
@@ -15,6 +19,12 @@
   "staging_cd_job_name": "CD — Staging Coolify",
   "staging_activation_var": "ADALA_STAGING_CD_ACTIVE",
   "staging_webhook_secret_name": "COOLIFY_STAGING_DEPLOY_WEBHOOK_URL",
+  "production_cd_mechanism": "ci_embedded_job_on_deploy_production_push",
+  "production_cd_job_name": "CD — Production Coolify",
+  "production_promote_job_name": "CD — Promote deploy/production",
+  "production_activation_var": "ADALA_CD_ACTIVE",
+  "production_webhook_secret_name": "COOLIFY_DEPLOY_WEBHOOK_URL",
+  "circuit_breaker_file": "release-guardian/circuit-breaker.json",
   "staging_required": true,
   "owner_waived_independent_staging": false,
   "production_domain": "https://adalahai.com",
@@ -23,6 +33,9 @@
   "coolify_deploys_branch_head_not_arbitrary_sha": true,
   "coolify_production_source_branch_observed": "main",
   "coolify_production_mode_observed": "deploy_on_push",
+  "coolify_production_required_mode": "ci_controlled_webhook_only",
+  "coolify_production_required_branch": "deploy/production",
+  "agent_must_not_push_main_for_coolify_deploy": true,
   "agent_must_not_change_coolify_production_until_activation_gates_pass": true,
   "require_credential_incident_cleared": true,
   "require_clean_history": true,

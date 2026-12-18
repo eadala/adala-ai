@@ -14,9 +14,9 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # develop must not cancel mid-flight: long db-migrations + staging-cd were
-  # cancelled by tip pushes, leaving false "All Gates Passed" and no CD evidence.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
+  # develop / deploy/production must not cancel mid-flight: long db-migrations
+  # + CD jobs were cancelled by tip pushes, leaving false "All Gates Passed".
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/deploy/production' }}
 
 jobs:
   # ─────────────────────────────────────────
@@ -676,3 +676,154 @@ jobs:
             --digest "staging:${{ github.sha }}" \
             --status success \
             --note "ci-embedded-staging-cd"
+
+  # ─────────────────────────────────────────
+  # Production promote — develop tip → deploy/production (CD-013)
+  # Soft-skips unless activation gates + policy + owner vars all allow.
+  # Never pushes main. Never calls Coolify (production-cd does).
+  # ─────────────────────────────────────────
+  production-promote:
+    name: "CD — Promote deploy/production"
+    runs-on: ubuntu-latest
+    needs: [ci-summary]
+    if: >-
+      ${{
+        github.event_name == 'push' &&
+        github.ref == 'refs/heads/develop' &&
+        needs.ci-summary.result == 'success'
+      }}
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: cd-promote-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: Circuit breaker + eligibility (soft)
+        env:
+          ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
+          ADALA_CD_ACTIVE: ${{ vars.ADALA_CD_ACTIVE }}
+          ADALA_CREDENTIAL_INCIDENT_CLEARED: ${{ vars.ADALA_CREDENTIAL_INCIDENT_CLEARED }}
+          ADALA_DB_BACKUP_VERIFIED: ${{ vars.ADALA_DB_BACKUP_VERIFIED }}
+          COOLIFY_DEPLOY_WEBHOOK_URL: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK_URL }}
+        run: |
+          node scripts/cd/assert-production-eligibility.mjs --soft | tee /tmp/prod-elig.json
+          python3 - <<'PY'
+          import json
+          d=json.load(open("/tmp/prod-elig.json"))
+          print("eligible=", d["eligible"])
+          print("blockers=", ",".join(d["blockers"]))
+          open("/tmp/prod-eligible.txt","w").write("1" if d["eligible"] else "0")
+          PY
+      - name: Promote orphan deploy/production
+        env:
+          ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
+          ADALA_CD_ACTIVE: ${{ vars.ADALA_CD_ACTIVE }}
+          ADALA_CREDENTIAL_INCIDENT_CLEARED: ${{ vars.ADALA_CREDENTIAL_INCIDENT_CLEARED }}
+          ADALA_DB_BACKUP_VERIFIED: ${{ vars.ADALA_DB_BACKUP_VERIFIED }}
+          COOLIFY_DEPLOY_WEBHOOK_URL: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK_URL }}
+          PRODUCTION_PROMOTE_SOFT: "1"
+          # Push only when eligibility file says 1 (set after soft assert)
+          ALLOW_PUBLIC_CLEAN_DEPLOY_PUSH: ${{ vars.ADALA_CD_ACTIVE == 'true' && vars.ADALA_CREDENTIAL_INCIDENT_CLEARED == 'true' && '1' || '0' }}
+        run: |
+          if [ "$(cat /tmp/prod-eligible.txt)" != "1" ]; then
+            echo "RESULT=SKIPPED reason=not_eligible"
+            exit 0
+          fi
+          # Double-check hard eligibility before any public push
+          node scripts/cd/assert-production-eligibility.mjs
+          export ALLOW_PUBLIC_CLEAN_DEPLOY_PUSH=1
+          bash scripts/cd/promote-to-deploy-production.sh "${{ github.sha }}"
+
+  # ─────────────────────────────────────────
+  # Production CD — deploy/production only (CD-013)
+  # Authoritative production Coolify trigger (CI-embedded; does not require
+  # workflow_run registration on default-branch main).
+  # ─────────────────────────────────────────
+  production-cd:
+    name: "CD — Production Coolify"
+    runs-on: ubuntu-latest
+    needs: [ci-summary]
+    if: >-
+      ${{
+        github.event_name == 'push' &&
+        github.ref == 'refs/heads/deploy/production' &&
+        needs.ci-summary.result == 'success' &&
+        (vars.ADALA_CD_ACTIVE == 'true' || vars.ADALA_CD_ACTIVE == '1')
+      }}
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: cd-coolify-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: Contaminated ancestry hard stop
+        run: |
+          CONTAM=3f1a3e36c8b6ace9e1bf1b6c072951f8a8f6f925
+          if git rev-list --objects HEAD | grep -q "$CONTAM"; then
+            echo "Contaminated history reachable — refusing production CD"
+            node scripts/cd/circuit-breaker.mjs open --reason contaminated_history --by production-cd || true
+            exit 1
+          fi
+      - name: Assert identity + circuit breaker
+        run: |
+          echo "deploy_sha=${{ github.sha }}"
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+          node scripts/cd/circuit-breaker.mjs assert-closed
+      - name: Preflight
+        env:
+          ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
+          ADALA_CREDENTIAL_INCIDENT_CLEARED: ${{ vars.ADALA_CREDENTIAL_INCIDENT_CLEARED }}
+          ADALA_DB_BACKUP_VERIFIED: ${{ vars.ADALA_DB_BACKUP_VERIFIED }}
+          GITHUB_REF_NAME: deploy/production
+        run: bash scripts/cd/preflight.sh HEAD
+      - name: Trigger Coolify production webhook
+        env:
+          ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
+          ADALA_CREDENTIAL_INCIDENT_CLEARED: ${{ vars.ADALA_CREDENTIAL_INCIDENT_CLEARED }}
+          ADALA_CD_ACTIVE: ${{ vars.ADALA_CD_ACTIVE }}
+          COOLIFY_DEPLOY_WEBHOOK_URL: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK_URL }}
+        run: bash scripts/cd/trigger-coolify.sh
+      - name: Post-deploy health verification
+        if: ${{ vars.PRODUCTION_BASE_URL != '' }}
+        env:
+          APP_BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
+          EXPECT_COMMIT: ${{ github.sha }}
+        run: bash scripts/cd/post-deploy-verify.sh
+      - name: Record successful production release
+        if: success()
+        run: |
+          node scripts/cd/release-registry.mjs record \
+            --commit "${{ github.sha }}" \
+            --digest "production:${{ github.sha }}" \
+            --status success \
+            --note "ci-embedded-production-cd"
+      - name: Open circuit breaker on failure
+        if: failure()
+        run: |
+          node scripts/cd/circuit-breaker.mjs open --reason production_cd_failed --by production-cd || true
+          bash scripts/cd/emergency-stop.sh
+      - name: Application rollback on health failure
+        if: failure() && vars.ADALA_PRODUCTION_AUTO_ROLLBACK == 'true'
+        env:
+          ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
+          ADALA_CD_ACTIVE: ${{ vars.ADALA_CD_ACTIVE }}
+          ADALA_CREDENTIAL_INCIDENT_CLEARED: ${{ vars.ADALA_CREDENTIAL_INCIDENT_CLEARED }}
+          COOLIFY_DEPLOY_WEBHOOK_URL: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK_URL }}
+          PRODUCTION_BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
+          ROLLBACK_CONFIRM: "YES"
+          ALLOW_PUBLIC_CLEAN_DEPLOY_PUSH: "1"
+        run: bash scripts/cd/rollback-production.sh || true

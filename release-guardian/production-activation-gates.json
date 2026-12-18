@@ -1,18 +1,32 @@
 {
-  "directive_id": "ADALA-ZERO-TOUCH-DEPLOYMENT-009",
-  "execution_directive": "ADALA-RELEASE-INTEGRITY-011",
-  "develop_sha": "f93c5bbbbb223311662d24dce5555a945b107304",
+  "directive_id": "ADALA-PRODUCTION-CD-013",
+  "execution_directive": "ADALA-PRODUCTION-CD-013",
+  "parent_directives": [
+    "ADALA-ZERO-TOUCH-DEPLOYMENT-009",
+    "ADALA-RELEASE-INTEGRITY-011"
+  ],
+  "develop_sha": "0bff67140a09190f5673c7f535a6d539cb8cb858",
   "production_auto_promote_allowed_only_when": "all_gates_VERIFIED_PASS",
   "current_decision": "NO-GO",
-  "updated_at": "2026-12-18T23:05:00Z",
+  "updated_at": "2026-12-18T23:15:00Z",
+  "executable_pipeline": {
+    "implemented": true,
+    "mechanism": "ci_embedded_promote_and_production_cd",
+    "jobs": [
+      "CD — Promote deploy/production",
+      "CD — Production Coolify"
+    ],
+    "activated": false,
+    "note": "Implementation present; activation remain fail-closed until all gates PASS + owner vars"
+  },
   "gates": [
     {
       "id": "G_CI",
       "name": "Required repository quality gates",
       "status": "PARTIAL",
       "method": "Fail-closed aggregate-gates.mjs wired into ci-summary + develop no-cancel",
-      "evidence": "aggregate-gates.test.mjs 15/15 PASS; cancelled migrations REJECT; #208 in flight",
-      "blocker": "Await #208 merge + clean develop tip CI QUALIFIED (non-cancelled migrations)"
+      "evidence": "Tip 0bff6714 Quality Gates run 50407505990 pending behind in_progress f93c5bbb migrations",
+      "blocker": "Await tip CI QUALIFIED (non-cancelled migrations + All Gates Passed)"
     },
     {
       "id": "G_PROD_INV",
@@ -103,8 +117,8 @@
       "name": "Database migration compatibility",
       "status": "PARTIAL",
       "method": "CI db-migrations + LAB-004 persistence lab",
-      "evidence": "case-golden-path 16/16 PASS locally; tip CI migrations historically cancelled \u2014 awaiting no-cancel fix",
-      "blocker": "Successful non-cancelled db-migrations on develop tip after #208"
+      "evidence": "case-golden-path 16/16 PASS locally; tip 0bff6714 CI still queued; prior tip f93c5bbb migrations still in_progress",
+      "blocker": "Successful non-cancelled db-migrations on develop tip 0bff6714"
     },
     {
       "id": "G_BACKUP",
@@ -152,9 +166,9 @@
       "id": "G_AUTHZ_DEPLOY",
       "name": "Deployment authorization (prod webhook scoped)",
       "status": "EXTERNALLY BLOCKED",
-      "method": "Separate COOLIFY_DEPLOY_WEBHOOK_URL vs staging secret",
-      "evidence": "cd-policy names separate secrets; values not set/verifiable from agent",
-      "blocker": "Owner one-session: staging + production webhooks separated"
+      "method": "Separate COOLIFY_DEPLOY_WEBHOOK_URL vs staging secret + CI-embedded production CD",
+      "evidence": "CD-013 jobs/scripts implemented; Coolify webhook values not set/verifiable from agent; prod still observed deploy_on_push/main",
+      "blocker": "Owner: B1 disable deploy-on-push; B2 set production webhook + ADALA_CD_ACTIVE after gates PASS"
     },
     {
       "id": "G_MONITOR",
