@@ -14,7 +14,9 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # develop must not cancel mid-flight: long db-migrations + staging-cd were
+  # cancelled by tip pushes, leaving false "All Gates Passed" and no CD evidence.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
 
 jobs:
   # ─────────────────────────────────────────
@@ -579,29 +581,31 @@ jobs:
           echo "Commit Convention:  ${{ needs.commit-lint.result }}"
 
           FAILED=0
-          for result in \
-            "${{ needs.test.result }}" \
-            "${{ needs.db-migrations.result }}" \
-            "${{ needs.typescript.result }}" \
-            "${{ needs.lint.result }}" \
-            "${{ needs.build.result }}" \
-            "${{ needs.security.result }}" \
-            "${{ needs.audit.result }}" \
-            "${{ needs.accessibility.result }}" \
-            "${{ needs.architecture.result }}" \
-            "${{ needs.tenant-isolation.result }}" \
-            "${{ needs.license.result }}" \
-            "${{ needs.commit-lint.result }}"; do
-            if [ "$result" = "failure" ]; then
+          # Required gates must be success. cancelled/skipped/failure all block
+          # (except commit-lint may be skipped on non-PR pushes).
+          require_success() {
+            local name="$1" result="$2"
+            if [ "$result" != "success" ]; then
+              echo "❌ $name not successful (result=$result)"
               FAILED=$((FAILED + 1))
             fi
-          done
+          }
+          require_success "Tests" "${{ needs.test.result }}"
+          require_success "DB Migrations" "${{ needs.db-migrations.result }}"
+          require_success "TypeScript" "${{ needs.typescript.result }}"
+          require_success "ESLint" "${{ needs.lint.result }}"
+          require_success "Build+Bundle" "${{ needs.build.result }}"
+          require_success "Security" "${{ needs.security.result }}"
+          require_success "Dependency Audit" "${{ needs.audit.result }}"
+          require_success "Accessibility" "${{ needs.accessibility.result }}"
+          require_success "Architecture" "${{ needs.architecture.result }}"
+          require_success "Tenant Isolation" "${{ needs.tenant-isolation.result }}"
+          require_success "License" "${{ needs.license.result }}"
+          require_success "Docker production" "${{ needs.docker-production.result }}"
 
-          # Docker production is a hard requirement: must be success.
-          # failure / cancelled / skipped / anything else blocks merge.
-          DOCKER_RESULT="${{ needs.docker-production.result }}"
-          if [ "$DOCKER_RESULT" != "success" ]; then
-            echo "❌ Docker production gate not successful (result=$DOCKER_RESULT) — merge blocked"
+          COMMIT_RESULT="${{ needs.commit-lint.result }}"
+          if [ "$COMMIT_RESULT" != "success" ] && [ "$COMMIT_RESULT" != "skipped" ]; then
+            echo "❌ Commit Convention not successful (result=$COMMIT_RESULT)"
             FAILED=$((FAILED + 1))
           fi
 

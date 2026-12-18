@@ -1,18 +1,18 @@
 {
   "directive_id": "ADALA-ZERO-TOUCH-DEPLOYMENT-009",
   "execution_directive": "ADALA-EXECUTION-CLOSURE-010",
-  "develop_sha": "ab125f80db5a86c851340118fd728180dcf7ff9c",
+  "develop_sha": "f93c5bbbbb223311662d24dce5555a945b107304",
   "production_auto_promote_allowed_only_when": "all_gates_VERIFIED_PASS",
   "current_decision": "NO-GO",
-  "updated_at": "2026-12-18T22:55:00Z",
+  "updated_at": "2026-12-18T22:58:00Z",
   "gates": [
     {
       "id": "G_CI",
       "name": "Required repository quality gates",
       "status": "PARTIAL",
-      "method": "GitHub Actions CI — Quality Gates on develop tip",
-      "evidence": "ab125f80 run 50405333325: most gates SUCCESS; DB Migrations + Build still in_progress; staging-cd not terminal",
-      "blocker": "Await tip CI completion (migrations/build/summary/staging-cd)"
+      "method": "GitHub Actions CI \u2014 Quality Gates on develop tip",
+      "evidence": "ab125f80: All Gates Passed while DB Migrations cancelled; CD Staging Coolify cancelled by concurrency. Fix: develop cancel-in-progress=false + require_success including migrations.",
+      "blocker": "Land CI concurrency/summary fix; await clean tip CI green"
     },
     {
       "id": "G_PROD_INV",
@@ -44,7 +44,7 @@
       "name": "RLS fail-closed enforcement",
       "status": "VERIFIED PASS",
       "method": "test:rls-fail-closed-059 + case-golden-path-lab FORCE RLS negatives",
-      "evidence": "rlsFailClosed059 PASS; LAB-004 N1–N5 PASS (missing tenant / cross-tenant / switch)",
+      "evidence": "rlsFailClosed059 PASS; LAB-004 N1\u2013N5 PASS (missing tenant / cross-tenant / switch)",
       "blocker": null,
       "scope_note": "Lab/CI. Live prod GUC/role check is G_DB_ROLES/G_PROD_INV."
     },
@@ -102,8 +102,8 @@
       "name": "Database migration compatibility",
       "status": "PARTIAL",
       "method": "CI DB Migrations job + migration scripts",
-      "evidence": "DB Migrations in_progress on tip 50405333325; prior develop runs often cancelled by concurrency",
-      "blocker": "Await successful tip db-migrations conclusion"
+      "evidence": "Tip migrations repeatedly cancelled by develop concurrency before completion",
+      "blocker": "Await successful non-cancelled db-migrations on develop tip after CI fix"
     },
     {
       "id": "G_BACKUP",
@@ -142,7 +142,7 @@
       "id": "G_ARTIFACT",
       "name": "Production artifact integrity",
       "status": "VERIFIED PASS",
-      "method": "CI Docker — production Dockerfile on tip",
+      "method": "CI Docker \u2014 production Dockerfile on tip",
       "evidence": "Docker production Dockerfile SUCCESS on run 50405333325 (ab125f80)",
       "blocker": null,
       "scope_note": "Build succeeds. Immutable digest promotion to prod Coolify still EXTERNALLY BLOCKED under G_AUTHZ_DEPLOY."
