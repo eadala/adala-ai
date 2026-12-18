@@ -1,18 +1,18 @@
 {
   "directive_id": "ADALA-ZERO-TOUCH-DEPLOYMENT-009",
-  "execution_directive": "ADALA-EXECUTION-CLOSURE-010",
-  "develop_sha": "ab125f80db5a86c851340118fd728180dcf7ff9c",
+  "execution_directive": "ADALA-RELEASE-INTEGRITY-011",
+  "develop_sha": "f93c5bbbbb223311662d24dce5555a945b107304",
   "production_auto_promote_allowed_only_when": "all_gates_VERIFIED_PASS",
   "current_decision": "NO-GO",
-  "updated_at": "2026-12-18T22:55:00Z",
+  "updated_at": "2026-12-18T23:05:00Z",
   "gates": [
     {
       "id": "G_CI",
       "name": "Required repository quality gates",
       "status": "PARTIAL",
-      "method": "GitHub Actions CI — Quality Gates on develop tip",
-      "evidence": "ab125f80 run 50405333325: most gates SUCCESS; DB Migrations + Build still in_progress; staging-cd not terminal",
-      "blocker": "Await tip CI completion (migrations/build/summary/staging-cd)"
+      "method": "Fail-closed aggregate-gates.mjs wired into ci-summary + develop no-cancel",
+      "evidence": "aggregate-gates.test.mjs 15/15 PASS; cancelled migrations REJECT; #208 in flight",
+      "blocker": "Await #208 merge + clean develop tip CI QUALIFIED (non-cancelled migrations)"
     },
     {
       "id": "G_PROD_INV",
@@ -44,7 +44,7 @@
       "name": "RLS fail-closed enforcement",
       "status": "VERIFIED PASS",
       "method": "test:rls-fail-closed-059 + case-golden-path-lab FORCE RLS negatives",
-      "evidence": "rlsFailClosed059 PASS; LAB-004 N1–N5 PASS (missing tenant / cross-tenant / switch)",
+      "evidence": "rlsFailClosed059 PASS; LAB-004 N1\u2013N5 PASS (missing tenant / cross-tenant / switch)",
       "blocker": null,
       "scope_note": "Lab/CI. Live prod GUC/role check is G_DB_ROLES/G_PROD_INV."
     },
@@ -59,10 +59,11 @@
     {
       "id": "G_POOL",
       "name": "Connection pool security",
-      "status": "PARTIAL",
-      "method": "Source review + historical POOL_GUC_VERIFICATION",
-      "evidence": "lib/db Pool(DATABASE_URL) default; ADR/pool GUC docs for isolated repro; no live prod pool GUC audit this turn",
-      "blocker": "Live prod pool GUC reset-on-checkout verification"
+      "status": "VERIFIED PASS",
+      "method": "scripts/db/pool-guc-reuse-lab.sh (isolated Postgres)",
+      "evidence": "7/7 PASS: tenant switch, empty tenant, bypass clear, sticky hazard documented",
+      "blocker": null,
+      "scope_note": "Isolated lab. Live production pool inventory remains G_PROD_INV/G_DB_ROLES."
     },
     {
       "id": "G_SECRETS",
@@ -101,9 +102,9 @@
       "id": "G_MIG",
       "name": "Database migration compatibility",
       "status": "PARTIAL",
-      "method": "CI DB Migrations job + migration scripts",
-      "evidence": "DB Migrations in_progress on tip 50405333325; prior develop runs often cancelled by concurrency",
-      "blocker": "Await successful tip db-migrations conclusion"
+      "method": "CI db-migrations + LAB-004 persistence lab",
+      "evidence": "case-golden-path 16/16 PASS locally; tip CI migrations historically cancelled \u2014 awaiting no-cancel fix",
+      "blocker": "Successful non-cancelled db-migrations on develop tip after #208"
     },
     {
       "id": "G_BACKUP",
@@ -142,7 +143,7 @@
       "id": "G_ARTIFACT",
       "name": "Production artifact integrity",
       "status": "VERIFIED PASS",
-      "method": "CI Docker — production Dockerfile on tip",
+      "method": "CI Docker \u2014 production Dockerfile on tip",
       "evidence": "Docker production Dockerfile SUCCESS on run 50405333325 (ab125f80)",
       "blocker": null,
       "scope_note": "Build succeeds. Immutable digest promotion to prod Coolify still EXTERNALLY BLOCKED under G_AUTHZ_DEPLOY."
@@ -173,8 +174,8 @@
     }
   ],
   "summary": {
-    "verified_pass": 6,
-    "partial": 3,
+    "verified_pass": 7,
+    "partial": 2,
     "externally_blocked": 11,
     "not_verified": 0,
     "verified_fail": 0

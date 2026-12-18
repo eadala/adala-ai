@@ -14,7 +14,9 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # develop must not cancel mid-flight: long db-migrations + staging-cd were
+  # cancelled by tip pushes, leaving false "All Gates Passed" and no CD evidence.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
 
 jobs:
   # ─────────────────────────────────────────
@@ -561,55 +563,52 @@ jobs:
       - commit-lint
     if: always()
     steps:
-      - name: Check all gates
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: Check all gates (fail-closed aggregator)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SOURCE_SHA: ${{ github.sha }}
         run: |
-          echo "=== CI Summary ==="
-          echo "Tests:              ${{ needs.test.result }}"
-          echo "DB Migrations:      ${{ needs.db-migrations.result }}"
-          echo "Docker Production:  ${{ needs.docker-production.result }}"
-          echo "TypeScript:         ${{ needs.typescript.result }}"
-          echo "ESLint:             ${{ needs.lint.result }}"
-          echo "Build+Bundle:       ${{ needs.build.result }}"
-          echo "Security:           ${{ needs.security.result }}"
-          echo "Dependency Audit:   ${{ needs.audit.result }}"
-          echo "Accessibility:      ${{ needs.accessibility.result }}"
-          echo "Architecture:       ${{ needs.architecture.result }}"
-          echo "Tenant Isolation:   ${{ needs.tenant-isolation.result }}"
-          echo "License:            ${{ needs.license.result }}"
-          echo "Commit Convention:  ${{ needs.commit-lint.result }}"
-
-          FAILED=0
-          for result in \
-            "${{ needs.test.result }}" \
-            "${{ needs.db-migrations.result }}" \
-            "${{ needs.typescript.result }}" \
-            "${{ needs.lint.result }}" \
-            "${{ needs.build.result }}" \
-            "${{ needs.security.result }}" \
-            "${{ needs.audit.result }}" \
-            "${{ needs.accessibility.result }}" \
-            "${{ needs.architecture.result }}" \
-            "${{ needs.tenant-isolation.result }}" \
-            "${{ needs.license.result }}" \
-            "${{ needs.commit-lint.result }}"; do
-            if [ "$result" = "failure" ]; then
-              FAILED=$((FAILED + 1))
-            fi
-          done
-
-          # Docker production is a hard requirement: must be success.
-          # failure / cancelled / skipped / anything else blocks merge.
-          DOCKER_RESULT="${{ needs.docker-production.result }}"
-          if [ "$DOCKER_RESULT" != "success" ]; then
-            echo "❌ Docker production gate not successful (result=$DOCKER_RESULT) — merge blocked"
-            FAILED=$((FAILED + 1))
-          fi
-
-          if [ "$FAILED" -gt 0 ]; then
-            echo "❌ $FAILED gate(s) failed — merge blocked"
-            exit 1
-          fi
-          echo "✅ All gates passed — merge allowed"
+          echo "=== CI Summary (RI-011 fail-closed) ==="
+          JOBS=$(jq -n \
+            --arg t "${{ needs.test.result }}" \
+            --arg m "${{ needs.db-migrations.result }}" \
+            --arg d "${{ needs.docker-production.result }}" \
+            --arg ts "${{ needs.typescript.result }}" \
+            --arg l "${{ needs.lint.result }}" \
+            --arg b "${{ needs.build.result }}" \
+            --arg s "${{ needs.security.result }}" \
+            --arg a "${{ needs.audit.result }}" \
+            --arg ac "${{ needs.accessibility.result }}" \
+            --arg ar "${{ needs.architecture.result }}" \
+            --arg ti "${{ needs.tenant-isolation.result }}" \
+            --arg li "${{ needs.license.result }}" \
+            --arg cl "${{ needs.commit-lint.result }}" \
+            '{
+              "Tests": $t,
+              "DB Migrations": $m,
+              "Docker production": $d,
+              "TypeScript": $ts,
+              "ESLint": $l,
+              "Build+Bundle": $b,
+              "Security": $s,
+              "Dependency Audit": $a,
+              "Accessibility": $ac,
+              "Architecture": $ar,
+              "Tenant Isolation": $ti,
+              "License": $li,
+              "Commit Convention": $cl
+            }')
+          echo "$JOBS" | jq .
+          # Commit Convention may skip on push — pass as optional via event
+          node scripts/release-guardian/aggregate-gates.mjs \
+            --event "$EVENT_NAME" \
+            --jobs "$JOBS" \
+            --source-sha "$SOURCE_SHA" \
+            --expected-sha "$SOURCE_SHA"
+          echo "✅ All mandatory gates QUALIFIED — merge/deploy eligibility preserved"
 
   # ─────────────────────────────────────────
   # Staging CD — develop push only (AO-007)
