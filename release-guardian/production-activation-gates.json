@@ -1,0 +1,27 @@
+{
+  "directive_id": "ADALA-ZERO-TOUCH-DEPLOYMENT-009",
+  "production_auto_promote_allowed_only_when": "all_gates_VERIFIED_PASS",
+  "current_decision": "NO-GO",
+  "gates": [
+    { "id": "G_CI", "name": "Required repository quality gates", "status": "PARTIAL", "evidence": "develop CI green historically; tip 1526bac in progress" },
+    { "id": "G_PROD_INV", "name": "Production configuration inventory", "status": "NOT VERIFIED", "evidence": null },
+    { "id": "G_PROD_BASELINE", "name": "Production runtime health baseline", "status": "NOT VERIFIED", "evidence": null },
+    { "id": "G_TENANT", "name": "Tenant isolation and authorization", "status": "PARTIAL", "evidence": "Gate 8 + lab negatives; live prod NOT VERIFIED" },
+    { "id": "G_RLS", "name": "RLS fail-closed enforcement", "status": "PARTIAL", "evidence": "lab/contracts; live prod NOT VERIFIED" },
+    { "id": "G_DB_ROLES", "name": "Database role and privilege separation", "status": "NOT VERIFIED", "evidence": null },
+    { "id": "G_POOL", "name": "Connection pool security", "status": "NOT VERIFIED", "evidence": null },
+    { "id": "G_SECRETS", "name": "Production secret management", "status": "NOT VERIFIED", "evidence": null },
+    { "id": "G_CRED_REMED", "name": "Previously exposed credential remediation", "status": "NOT VERIFIED", "evidence": "owner checklist item" },
+    { "id": "G_DEMO_BAN", "name": "Production demo prohibition", "status": "PARTIAL", "evidence": "JLWM hardban in #204; live NOT VERIFIED" },
+    { "id": "G_TEST_AUTH", "name": "Test authentication containment", "status": "PARTIAL", "evidence": "ADALA_HTTP_SECURITY_TEST gated; prod env check pending" },
+    { "id": "G_MIG", "name": "Database migration compatibility", "status": "PARTIAL", "evidence": "CI db-migrations; expand-contract policy pending live" },
+    { "id": "G_BACKUP", "name": "Backup integrity", "status": "NOT VERIFIED", "evidence": null },
+    { "id": "G_RESTORE", "name": "Verified backup restoration exercise", "status": "NOT VERIFIED", "evidence": null },
+    { "id": "G_ROLLBACK", "name": "Recovery and rollback feasibility", "status": "PARTIAL", "evidence": "image-only rollback policy documented" },
+    { "id": "G_STAGING_ACC", "name": "Staging operational acceptance", "status": "NOT VERIFIED", "evidence": "await deploy + browser" },
+    { "id": "G_ARTIFACT", "name": "Production artifact integrity", "status": "NOT VERIFIED", "evidence": null },
+    { "id": "G_AUTHZ_DEPLOY", "name": "Deployment authorization (prod webhook scoped)", "status": "NOT VERIFIED", "evidence": null },
+    { "id": "G_MONITOR", "name": "Production monitoring and alerting", "status": "NOT VERIFIED", "evidence": null },
+    { "id": "G_ISOLATION", "name": "Staging/production resource separation", "status": "NOT VERIFIED", "evidence": null }
+  ]
+}
