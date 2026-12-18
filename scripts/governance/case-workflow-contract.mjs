@@ -168,21 +168,67 @@ if (existsSync(labScript)) {
   }
 }
 
+const httpHarness = resolve(
+  root,
+  "artifacts/api-server/src/tests/runtime/lab004CaseGoldenPathHttp.ts",
+);
+let httpLab = { result: "NOT VERIFIED", detail: "HTTP harness not present" };
+if (existsSync(httpHarness) && lab.result === "VERIFIED PASS") {
+  const runHttp = spawnSync(
+    "pnpm",
+    ["--filter", "@workspace/api-server", "run", "test:lab004-case-http"],
+    { encoding: "utf8", cwd: root, env: process.env, timeout: 120_000 },
+  );
+  if (runHttp.status === 0) {
+    httpLab = {
+      result: "VERIFIED PASS",
+      detail: "cases router + test-auth + dual-tenant HTTP golden path",
+    };
+    for (const s of steps) {
+      if (["C2", "C3", "C4", "C5", "C6", "C11"].includes(s.id)) {
+        s.functional = "VERIFIED PASS";
+        s.integration = "VERIFIED PASS";
+        s.security = "VERIFIED PASS";
+      }
+      if (s.id === "C8") {
+        s.functional = "PARTIAL";
+        s.note = "Document HTTP multipart upload not exercised in this harness";
+      }
+      if (s.id === "C10") {
+        s.functional = "NOT APPLICABLE";
+        s.note = "No case-scoped finance create endpoint in cases router; SQL coherence only";
+      }
+    }
+  } else if (runHttp.status === 2) {
+    httpLab = { result: "BLOCKED", detail: (runHttp.stderr || runHttp.stdout || "").slice(0, 200) };
+  } else {
+    httpLab = {
+      result: "VERIFIED FAIL",
+      detail: (runHttp.stdout || runHttp.stderr || `exit ${runHttp.status}`).slice(-400),
+    };
+  }
+}
+
+const bothPass = lab.result === "VERIFIED PASS" && httpLab.result === "VERIFIED PASS";
 const report = {
   directive: "ADALA-ENGINEERING-LAB-004",
   capability: "case_management",
   golden_path_lab: lab,
+  http_golden_path_lab: httpLab,
   gates: {
-    G02: lab.result === "VERIFIED PASS" ? "PARTIAL" : lab.result,
-    G03: lab.result === "VERIFIED PASS" ? "PARTIAL" : "NOT VERIFIED",
-    G05: lab.result === "VERIFIED PASS" ? "VERIFIED PASS" : "NOT VERIFIED",
+    G02: bothPass ? "PARTIAL" : lab.result === "VERIFIED PASS" ? "PARTIAL" : lab.result,
+    G03: bothPass ? "PARTIAL" : lab.result === "VERIFIED PASS" ? "PARTIAL" : "NOT VERIFIED",
+    G05: lab.result === "VERIFIED PASS" || httpLab.result === "VERIFIED PASS" ? "VERIFIED PASS" : "NOT VERIFIED",
     G06: "NOT VERIFIED",
-    G07: "NOT VERIFIED",
+    G07: bothPass ? "PARTIAL" : "NOT VERIFIED",
     G10: "NOT VERIFIED",
     G11: "NOT VERIFIED",
     G12: "NOT VERIFIED",
   },
-  note: "Sandbox success is not real-system evidence. HTTP auth journeys remain NOT VERIFIED without test-auth harness.",
+  note:
+    "SQL lab + HTTP test-auth harness verify CaseService path. Clerk live auth, browser UX, and staging deploy remain NOT VERIFIED. Sandbox ≠ real system.",
+  classification_note:
+    "G02/G03 stay PARTIAL until full migration schema side-effects (system_events/case_timeline) and browser journey are verified.",
   steps,
 };
 

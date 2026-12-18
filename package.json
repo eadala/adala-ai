@@ -27,7 +27,8 @@
     "test:capability-fitness-cases": "node scripts/governance/capability-fitness-cases.mjs",
     "test:me003-security-negatives": "pnpm --filter @workspace/api-server run test:me003-security-negatives",
     "test:case-golden-path": "bash scripts/db/case-golden-path-lab.sh",
-    "test:case-workflow-contract": "node scripts/governance/case-workflow-contract.mjs"
+    "test:case-workflow-contract": "node scripts/governance/case-workflow-contract.mjs",
+    "test:lab004-case-http": "pnpm --filter @workspace/api-server run test:lab004-case-http"
   },
   "lint-staged": {
     "artifacts/adala/src/**/*.{ts,tsx}": [
