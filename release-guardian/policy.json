@@ -1,11 +1,37 @@
 {
-  "version": 1,
-  "directive_id": "ADALA-AUTONOMOUS-RELEASE-GUARDIAN-001",
+  "version": 2,
+  "directive_id": "ADALA-ZERO-TOUCH-DEPLOYMENT-009",
+  "parent_directives": [
+    "ADALA-AUTONOMOUS-RELEASE-GUARDIAN-001",
+    "ADALA-AUTONOMOUS-OPERATIONS-007",
+    "ADALA-CD-ACTIVATION-008"
+  ],
   "production_auto_promote": false,
-  "staging_auto_deploy": false,
+  "staging_auto_deploy": true,
   "owner_activation_required": true,
+  "zero_touch_note": "staging_auto_deploy=true means CI may trigger staging when vars.ADALA_STAGING_CD_ACTIVE is set; production remains fail-closed until activation gates PASS",
+  "risk_class_map": {
+    "LOW": "A_STANDARD",
+    "MEDIUM": "B_CONTROLLED",
+    "HIGH": "C_RESTRICTED",
+    "UNKNOWN": "C_RESTRICTED"
+  },
   "allowed_auto_prod_risk": ["LOW"],
   "block_auto_prod_risk": ["MEDIUM", "HIGH", "UNKNOWN"],
+  "circuit_breaker": {
+    "suspend_on": [
+      "critical_security_fail",
+      "tenant_isolation_fail",
+      "backup_restore_unverified",
+      "production_health_degraded",
+      "migration_incompatible",
+      "deploy_auth_invalid",
+      "artifact_integrity_fail",
+      "repeated_deploy_failures",
+      "unclassified_risk"
+    ],
+    "resume_requires": "explicit_gate_remediation"
+  },
   "require_clean_history": true,
   "contaminated_blob_oid": "3f1a3e36c8b6ace9e1bf1b6c072951f8a8f6f925",
   "forbid_public_contaminated_promote": true,

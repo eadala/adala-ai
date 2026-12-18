@@ -28,7 +28,8 @@
     "test:me003-security-negatives": "pnpm --filter @workspace/api-server run test:me003-security-negatives",
     "test:case-golden-path": "bash scripts/db/case-golden-path-lab.sh",
     "test:case-workflow-contract": "node scripts/governance/case-workflow-contract.mjs",
-    "test:lab004-case-http": "pnpm --filter @workspace/api-server run test:lab004-case-http"
+    "test:lab004-case-http": "pnpm --filter @workspace/api-server run test:lab004-case-http",
+    "test:production-activation-gates": "node scripts/governance/production-activation-gates.mjs"
   },
   "lint-staged": {
     "artifacts/adala/src/**/*.{ts,tsx}": [
