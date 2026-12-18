@@ -92,12 +92,14 @@ ensureCOOTable().catch(e => logger.error({ e }, "ensureCOOTable failed"));
 ensureReliabilitySchema().catch(e => logger.error({ e }, "ensureReliabilitySchema failed"));
 
 /* Auto-seed JLWM demo data for North & South offices (idempotent — skips if already seeded).
- * Production remains fail-closed: require explicit JLWM_DEMO_ALLOW_PROD=true to seed. */
+ * Production: unconditional prohibition — no env override (MASTER-ENGINEERING-002). */
 setTimeout(() => {
-  const isProd = process.env["NODE_ENV"] === "production";
-  const allowProd = process.env["JLWM_DEMO_ALLOW_PROD"] === "true";
-  if (isProd && !allowProd) {
-    logger.info("[JLWM Seed] Skipped in production (set JLWM_DEMO_ALLOW_PROD=true to override).");
+  const isProd =
+    process.env["NODE_ENV"] === "production" ||
+    process.env["COOLIFY_ENVIRONMENT"] === "production" ||
+    process.env["ADALA_ENV"] === "production";
+  if (isProd) {
+    logger.info("[JLWM Seed] Skipped — synthetic demo seeding is prohibited in production.");
     return;
   }
   const forceReseed = process.env["JLWM_DEMO_FORCE_SEED"] === "true";

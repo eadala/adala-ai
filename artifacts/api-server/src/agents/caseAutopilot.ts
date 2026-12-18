@@ -108,6 +108,12 @@ async function fetchCaseContext(caseId: string, tenantId: string): Promise<CaseC
   const caseRow = caseRows[0];
   if (!caseRow) return null;
 
+  /* Ownership invariant: tenant filter alone is not enough if a row slips through.
+     Fail closed when case.office_id does not match the authenticated tenant. */
+  if (String((caseRow as { office_id?: unknown }).office_id ?? "") !== String(tenantId)) {
+    return null;
+  }
+
   return { case: caseRow, documents: docs, events, contracts, invoices, tasks };
 }
 

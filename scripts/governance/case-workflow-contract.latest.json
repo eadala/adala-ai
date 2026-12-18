@@ -1,0 +1,30 @@
+{
+  "directive": "ADALA-ENGINEERING-LAB-004",
+  "capability": "case_management",
+  "head": "475aab3f",
+  "golden_path_lab": {
+    "result": "VERIFIED PASS",
+    "detail": "SQL dual-tenant persistence+RLS 16/16"
+  },
+  "http_golden_path_lab": {
+    "result": "VERIFIED PASS",
+    "detail": "cases router + test-auth dual-tenant HTTP 16/16"
+  },
+  "gates": {
+    "G02": "PARTIAL",
+    "G03": "PARTIAL",
+    "G05": "VERIFIED PASS",
+    "G06": "NOT VERIFIED",
+    "G07": "PARTIAL",
+    "G10": "NOT VERIFIED",
+    "G11": "NOT VERIFIED",
+    "G12": "NOT VERIFIED"
+  },
+  "note": "SQL+HTTP test-auth verified. Clerk live, browser UX, staging deploy NOT VERIFIED. Production NO-GO.",
+  "unsupported_or_partial": [
+    "document multipart upload HTTP",
+    "case-scoped finance create via cases router",
+    "system_events/case_timeline side-effect tables in minimal lab schema",
+    "Legal AI/Autopilot/Client Portal journeys"
+  ]
+}
