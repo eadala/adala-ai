@@ -23,7 +23,9 @@
     "cd:emergency-stop": "bash scripts/cd/emergency-stop.sh",
     "cd:post-deploy": "bash scripts/cd/post-deploy-verify.sh",
     "test:staging-acceptance": "node scripts/governance/staging-acceptance.mjs",
-    "test:jlwm-demo-seed-guard": "pnpm --filter @workspace/api-server run test:jlwm-demo-seed-guard"
+    "test:jlwm-demo-seed-guard": "pnpm --filter @workspace/api-server run test:jlwm-demo-seed-guard",
+    "test:capability-fitness-cases": "node scripts/governance/capability-fitness-cases.mjs",
+    "test:me003-security-negatives": "pnpm --filter @workspace/api-server run test:me003-security-negatives"
   },
   "lint-staged": {
     "artifacts/adala/src/**/*.{ts,tsx}": [
@@ -36,6 +38,8 @@
   "private": true,
   "pnpm": {
     "overrides": {
+      "vite": ">=7.3.8",
+      "cross-spawn": ">=7.1.0",
       "esbuild>@esbuild/darwin-arm64": "-",
       "esbuild>@esbuild/darwin-x64": "-",
       "esbuild>@esbuild/freebsd-arm64": "-",

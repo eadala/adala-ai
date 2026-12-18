@@ -187,5 +187,11 @@
         "status": "IMPLEMENTING"
       }
     ]
+  },
+  "me003": {
+    "cases_structural": "COMPLETE",
+    "cases_operational": "NOT VERIFIED",
+    "gate5_criticals": "remediated (vite>=7.3.8, cross-spawn>=7.1.0)",
+    "negative_tests": "me003SecurityNegatives.test.mjs"
   }
 }
