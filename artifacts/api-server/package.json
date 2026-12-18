@@ -107,7 +107,9 @@
     "test:orphan-ai-refs": "node --import tsx src/tests/orphanAiRefsRemediation.test.ts",
     "test:money-numeric-batch1": "node --import tsx src/tests/moneyNumericBatch1.test.ts",
     "test:money-numeric-batch2": "node --import tsx src/tests/moneyNumericBatch2.test.ts",
-    "test:demo-seed": "node --import tsx src/tests/demoSeedPolicy.test.ts"
+    "test:demo-seed": "node --import tsx src/tests/demoSeedPolicy.test.ts",
+    "test:jlwm-demo-seed-guard": "node --test src/tests/jlwmDemoSeedProdGuard.test.mjs",
+    "test:case-autopilot-events-tenant": "node --test src/tests/caseAutopilotEventsTenant.test.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1080.0",

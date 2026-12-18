@@ -91,8 +91,15 @@ ensureCOOTable().catch(e => logger.error({ e }, "ensureCOOTable failed"));
 /* Reliability: Migration 036 SELECT-only readiness (Runtime CREATE/INDEX removed) */
 ensureReliabilitySchema().catch(e => logger.error({ e }, "ensureReliabilitySchema failed"));
 
-/* Auto-seed JLWM demo data for North & South offices (idempotent — skips if already seeded) */
+/* Auto-seed JLWM demo data for North & South offices (idempotent — skips if already seeded).
+ * Production remains fail-closed: require explicit JLWM_DEMO_ALLOW_PROD=true to seed. */
 setTimeout(() => {
+  const isProd = process.env["NODE_ENV"] === "production";
+  const allowProd = process.env["JLWM_DEMO_ALLOW_PROD"] === "true";
+  if (isProd && !allowProd) {
+    logger.info("[JLWM Seed] Skipped in production (set JLWM_DEMO_ALLOW_PROD=true to override).");
+    return;
+  }
   const forceReseed = process.env["JLWM_DEMO_FORCE_SEED"] === "true";
   seedNorthSouthDemoData(forceReseed)
     .then(r => {
