@@ -21,7 +21,9 @@
     "cd:preflight": "bash scripts/cd/preflight.sh",
     "cd:simulate": "bash scripts/cd/simulate-pipeline.sh",
     "cd:emergency-stop": "bash scripts/cd/emergency-stop.sh",
-    "cd:post-deploy": "bash scripts/cd/post-deploy-verify.sh"
+    "cd:post-deploy": "bash scripts/cd/post-deploy-verify.sh",
+    "test:staging-acceptance": "node scripts/governance/staging-acceptance.mjs",
+    "test:jlwm-demo-seed-guard": "pnpm --filter @workspace/api-server run test:jlwm-demo-seed-guard"
   },
   "lint-staged": {
     "artifacts/adala/src/**/*.{ts,tsx}": [
