@@ -1,15 +1,21 @@
 name: CD — Coolify (CI-controlled)
 
-# Production deploy path: deploy/production ONLY, and ONLY after CI — Quality Gates succeeds.
+# CD-013 production path.
+# Authoritative LIVE trigger is the CI-embedded job "CD — Production Coolify"
+# in ci.yml (push to deploy/production after ci-summary). This workflow remains for:
+#   - workflow_dispatch simulate | live
+#   - workflow_run registration IF/WHEN this file exists on default branch main
+#
 # Remains inactive until owner sets:
 #   vars.ADALA_CREDENTIAL_INCIDENT_CLEARED=true
 #   vars.ADALA_CD_ACTIVE=true
 #   vars.ADALA_DB_BACKUP_VERIFIED=true
 #   secrets.COOLIFY_DEPLOY_WEBHOOK_URL
 #   vars.PRODUCTION_BASE_URL
+#   release-guardian/policy.json production_auto_promote=true (after gates PASS)
+#   release-guardian/cd-policy.json production_cd_active=true
 #   and kill switch is off
-# Feature/cursor/backup branches never deploy.
-# Coolify must NOT use unrestricted deploy-on-push; CI webhook only.
+# Coolify production MUST be webhook-only (disable deploy-on-push on main).
 # workflow_dispatch defaults to local simulation (no Coolify call).
 
 on:
@@ -75,6 +81,8 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ steps.sha.outputs.sha }}
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
       - name: Branch + CI gate
         run: |
           echo "deploy_sha=${{ steps.sha.outputs.sha }}"
@@ -91,6 +99,8 @@ jobs:
             exit 1
           fi
           echo "clean_history_ok"
+      - name: Circuit breaker
+        run: node scripts/cd/circuit-breaker.mjs assert-closed
       - name: Preflight
         env:
           ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
@@ -112,6 +122,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.preflight.outputs.deploy_sha }}
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: Circuit breaker
+        run: node scripts/cd/circuit-breaker.mjs assert-closed
       - name: Trigger Coolify webhook
         env:
           ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
@@ -133,9 +147,11 @@ jobs:
             --digest "git:${{ needs.preflight.outputs.deploy_sha }}" \
             --status success \
             --note "cd-coolify"
-      - name: On failure — print emergency stop
+      - name: On failure — open breaker + emergency stop
         if: failure()
-        run: bash scripts/cd/emergency-stop.sh
+        run: |
+          node scripts/cd/circuit-breaker.mjs open --reason cd_coolify_workflow_failed --by cd-coolify || true
+          bash scripts/cd/emergency-stop.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
