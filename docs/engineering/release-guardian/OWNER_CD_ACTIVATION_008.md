@@ -87,11 +87,13 @@ Jobs (authoritative, embedded in `.github/workflows/ci.yml`):
 
 | Job | Branch | Purpose |
 |-----|--------|---------|
-| `CD — Staging Coolify` | `develop` | Staging webhook |
-| `CD — Promote deploy/production` | `develop` | Orphan promote when eligible |
-| `CD — Production Coolify` | `deploy/production` | Production webhook + health |
+| `CD — Staging Coolify` | `develop` | Staging webhook (same CI run) |
+| `CD — Promote + Production Coolify` | `develop` | Orphan promote + production webhook **same run** |
+| `CD — Production Coolify (PAT/human)` | `deploy/production` | Backup only — `GITHUB_TOKEN` promote push does **not** start this job |
 
 `main` is **not** the Coolify deploy trigger under CD-013. Do not push production releases to `main` to force a deploy.
+
+**Why same-run production deploy:** GitHub will not start new workflows from `GITHUB_TOKEN` pushes. Staging already deploys in-run; production must too after promote.
 
 ### B5. Prove production once
 

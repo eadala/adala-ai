@@ -714,12 +714,16 @@ jobs:
         run: echo "RESULT=SKIPPED reason=stale_sha_not_develop_tip"
 
   # ─────────────────────────────────────────
-  # Production promote — develop tip → deploy/production (CD-013)
+  # Production promote + same-run Coolify (CD-001 / CD-013)
   # Soft-skips unless activation gates + policy + owner vars all allow.
-  # Never pushes main. Never calls Coolify (production-cd does).
+  # Never pushes main.
+  # CRITICAL: pushes made with GITHUB_TOKEN do NOT start new workflow runs.
+  # Therefore Coolify production trigger MUST happen in THIS job after push,
+  # not via a downstream workflow on deploy/production.
+  # production-cd job remains for human/PAT pushes to deploy/production only.
   # ─────────────────────────────────────────
   production-promote:
-    name: "CD — Promote deploy/production"
+    name: "CD — Promote + Production Coolify"
     runs-on: ubuntu-latest
     needs: [ci-summary]
     if: >-
@@ -769,6 +773,7 @@ jobs:
           open("/tmp/prod-eligible.txt","w").write("1" if d["eligible"] else "0")
           PY
       - name: Promote orphan deploy/production
+        id: promote
         if: steps.tip.outputs.stale != '1'
         env:
           ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
@@ -780,6 +785,7 @@ jobs:
           # Push only when eligibility file says 1 (set after soft assert)
           ALLOW_PUBLIC_CLEAN_DEPLOY_PUSH: ${{ vars.ADALA_CD_ACTIVE == 'true' && vars.ADALA_CREDENTIAL_INCIDENT_CLEARED == 'true' && '1' || '0' }}
         run: |
+          echo "promoted=0" >> "$GITHUB_OUTPUT"
           if [ "$(cat /tmp/prod-eligible.txt)" != "1" ]; then
             echo "RESULT=SKIPPED reason=not_eligible"
             exit 0
@@ -789,18 +795,55 @@ jobs:
           # Double-check hard eligibility before any public push
           node scripts/cd/assert-production-eligibility.mjs
           export ALLOW_PUBLIC_CLEAN_DEPLOY_PUSH=1
-          bash scripts/cd/promote-to-deploy-production.sh "${{ github.sha }}"
+          bash scripts/cd/promote-to-deploy-production.sh "${{ github.sha }}" | tee /tmp/promote.out
+          if grep -q '^RESULT=PROMOTED' /tmp/promote.out; then
+            CLEAN="$(grep '^PROMOTE_CLEAN=' /tmp/promote.out | tail -1 | cut -d= -f2)"
+            echo "promoted=1" >> "$GITHUB_OUTPUT"
+            echo "clean_sha=${CLEAN}" >> "$GITHUB_OUTPUT"
+            echo "Promoted clean_sha=${CLEAN}"
+          fi
+      - name: Trigger Coolify production webhook (same-run)
+        if: ${{ steps.tip.outputs.stale != '1' && steps.promote.outputs.promoted == '1' }}
+        env:
+          ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
+          ADALA_CREDENTIAL_INCIDENT_CLEARED: ${{ vars.ADALA_CREDENTIAL_INCIDENT_CLEARED }}
+          ADALA_CD_ACTIVE: ${{ vars.ADALA_CD_ACTIVE }}
+          COOLIFY_DEPLOY_WEBHOOK_URL: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK_URL }}
+        run: |
+          echo "deploy_sha=${{ steps.promote.outputs.clean_sha }}"
+          echo "source_sha=${{ github.sha }}"
+          echo "NOTE: Coolify must track deploy/production HEAD (= clean orphan of source tree)"
+          bash scripts/cd/trigger-coolify.sh
+      - name: Post-deploy production health (GitHub-hosted)
+        if: ${{ steps.tip.outputs.stale != '1' && steps.promote.outputs.promoted == '1' && vars.PRODUCTION_BASE_URL != '' }}
+        env:
+          APP_BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
+          EXPECT_COMMIT: ${{ steps.promote.outputs.clean_sha }}
+        run: bash scripts/cd/post-deploy-verify.sh
+      - name: Record production release
+        if: ${{ success() && steps.promote.outputs.promoted == '1' }}
+        run: |
+          node scripts/cd/release-registry.mjs record \
+            --commit "${{ steps.promote.outputs.clean_sha }}" \
+            --digest "production:${{ steps.promote.outputs.clean_sha }}" \
+            --status success \
+            --note "same-run-after-promote-from-${{ github.sha }}"
+      - name: Open circuit breaker on deploy failure
+        if: ${{ failure() && steps.promote.outputs.promoted == '1' }}
+        run: |
+          node scripts/cd/circuit-breaker.mjs open --reason production_same_run_failed --by production-promote || true
+          bash scripts/cd/emergency-stop.sh
       - name: Skip stale promote candidate
         if: steps.tip.outputs.stale == '1'
         run: echo "RESULT=SKIPPED reason=stale_sha_not_develop_tip"
 
   # ─────────────────────────────────────────
-  # Production CD — deploy/production only (CD-013)
-  # Authoritative production Coolify trigger (CI-embedded; does not require
-  # workflow_run registration on default-branch main).
+  # Production CD — deploy/production only (backup path)
+  # Primary path is production-promote same-run Coolify (GITHUB_TOKEN cannot
+  # start this job after promote push). This job covers human/PAT pushes.
   # ─────────────────────────────────────────
   production-cd:
-    name: "CD — Production Coolify"
+    name: "CD — Production Coolify (PAT/human)"
     runs-on: ubuntu-latest
     needs: [ci-summary]
     if: >-

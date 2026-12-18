@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# CD-013 — protected promote of an eligible develop tip onto deploy/production.
+# CD-013 / CD-001 — protected promote of an eligible develop tip onto deploy/production.
 # Fail-closed. Soft-skips (exit 0) when not eligible so develop CI stays green.
-# Never pushes main. Never calls Coolify (deploy job does that after CI on deploy/production).
+# Never pushes main.
+# Coolify trigger runs in the SAME CI job after push: GITHUB_TOKEN pushes do not
+# start downstream workflows on deploy/production.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
