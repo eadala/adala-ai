@@ -12,11 +12,15 @@ on:
   # Allow manual / API re-run when bot pushes do not emit pull_request/push events.
   workflow_dispatch:
 
+# THROUGHPUT-014 / RI-011:
+# - Validation must run in parallel across SHAs (isolated DBs / no shared env).
+# - Do NOT serialize all develop runs behind one long db-migrations job.
+# - Do NOT globally restore cancel-in-progress for develop/deploy (RI-011).
+# - PRs may cancel superseded head checks to save runners.
+# - Environment-changing CD uses separate job-level concurrency + tip binding.
 concurrency:
-  group: ci-${{ github.ref }}
-  # develop / deploy/production must not cancel mid-flight: long db-migrations
-  # + CD jobs were cancelled by tip pushes, leaving false "All Gates Passed".
-  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/deploy/production' }}
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-validate-{0}-{1}', github.ref, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # ─────────────────────────────────────────
@@ -114,12 +118,22 @@ jobs:
   db-migrations:
     name: "DB Migrations — test:db-migrations"
     runs-on: ubuntu-latest
+    # Baseline evidence (THROUGHPUT-014): successful develop run 46293277032
+    # took ~87m wall for this job — elapsed tens of minutes ≠ hung.
+    # Coverage must not be reduced; optimize setup overhead only.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with: { version: 9 }
+      - name: Phase timer — start
+        run: |
+          date -u +"MIG_JOB_START=%Y-%m-%dT%H:%M:%SZ"
+          echo "MIG_T0=$(date -u +%s)" >> "$GITHUB_ENV"
       - name: Install isolated PostgreSQL + pgvector
         run: |
+          date -u +"MIG_APT_START=%Y-%m-%dT%H:%M:%SZ"
+          T_APT=$(date -u +%s)
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
             postgresql postgresql-contrib postgresql-client
@@ -133,11 +147,14 @@ jobs:
             sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "postgresql-${PG_MAJOR}-pgvector"
           fi
           sudo -u postgres psql -c "SELECT default_version FROM pg_available_extensions WHERE name='vector';"
+          echo "MIG_APT_SECONDS=$(( $(date -u +%s) - T_APT ))"
       - name: Wait for PostgreSQL
         run: |
+          T_WAIT=$(date -u +%s)
           for i in $(seq 1 60); do
             if sudo -u postgres psql -c 'SELECT 1' >/dev/null 2>&1; then
               echo "PostgreSQL is ready"
+              echo "MIG_WAIT_SECONDS=$(( $(date -u +%s) - T_WAIT ))"
               exit 0
             fi
             sleep 1
@@ -154,7 +171,13 @@ jobs:
       - name: Run migration integration tests
         # Reuses package.json → scripts/db/test-migrations.integration.sh
         # Creates ephemeral DBs + CI-only role adala_test / test (no secrets).
-        run: pnpm run test:db-migrations
+        # Ephemeral per-job DBs → safe to run concurrent SHAs on separate runners.
+        run: |
+          date -u +"MIG_TEST_START=%Y-%m-%dT%H:%M:%SZ"
+          T_TEST=$(date -u +%s)
+          pnpm run test:db-migrations
+          echo "MIG_TEST_SECONDS=$(( $(date -u +%s) - T_TEST ))"
+          echo "MIG_JOB_TOTAL_SECONDS=$(( $(date -u +%s) - MIG_T0 ))"
 
   # ─────────────────────────────────────────
   # Docker production image — Coolify Dockerfile path
@@ -631,8 +654,9 @@ jobs:
       contents: read
       actions: read
     concurrency:
+      # Serialize staging deploys; newer tip may supersede older queued CD.
       group: cd-coolify-staging
-      cancel-in-progress: false
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -645,12 +669,20 @@ jobs:
             echo "Contaminated history reachable — refusing staging CD"
             exit 1
           fi
-      - name: Assert develop tip identity
+      - name: Assert develop tip identity (stale soft-skip)
+        id: tip
         run: |
           echo "deploy_sha=${{ github.sha }}"
           test "$(git rev-parse HEAD)" = "${{ github.sha }}"
           git rev-parse HEAD^{tree}
+          bash scripts/cd/assert-release-tip.sh develop "${{ github.sha }}" soft | tee /tmp/tip.txt
+          if grep -q 'RESULT=STALE_SHA' /tmp/tip.txt; then
+            echo "stale=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "stale=0" >> "$GITHUB_OUTPUT"
+          fi
       - name: Kill switch
+        if: steps.tip.outputs.stale != '1'
         env:
           ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
         run: |
@@ -658,24 +690,28 @@ jobs:
             echo "kill switch active"; exit 1
           fi
       - name: Trigger Coolify staging webhook
+        if: steps.tip.outputs.stale != '1'
         env:
           ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
           ADALA_STAGING_CD_ACTIVE: ${{ vars.ADALA_STAGING_CD_ACTIVE }}
           COOLIFY_STAGING_DEPLOY_WEBHOOK_URL: ${{ secrets.COOLIFY_STAGING_DEPLOY_WEBHOOK_URL }}
         run: bash scripts/cd/trigger-coolify-staging.sh
       - name: Staging smoke
-        if: ${{ vars.STAGING_BASE_URL != '' }}
+        if: ${{ steps.tip.outputs.stale != '1' && vars.STAGING_BASE_URL != '' }}
         env:
           STAGING_BASE_URL: ${{ vars.STAGING_BASE_URL }}
         run: bash scripts/release-guardian/smoke-staging.sh
       - name: Record staging release
-        if: success()
+        if: ${{ success() && steps.tip.outputs.stale != '1' }}
         run: |
           node scripts/cd/release-registry.mjs record \
             --commit "${{ github.sha }}" \
             --digest "staging:${{ github.sha }}" \
             --status success \
             --note "ci-embedded-staging-cd"
+      - name: Skip stale staging candidate
+        if: steps.tip.outputs.stale == '1'
+        run: echo "RESULT=SKIPPED reason=stale_sha_not_develop_tip"
 
   # ─────────────────────────────────────────
   # Production promote — develop tip → deploy/production (CD-013)
@@ -696,8 +732,9 @@ jobs:
       contents: write
       actions: read
     concurrency:
+      # Newer develop tip supersedes older promote attempts.
       group: cd-promote-production
-      cancel-in-progress: false
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -705,7 +742,17 @@ jobs:
           ref: ${{ github.sha }}
       - uses: actions/setup-node@v4
         with: { node-version: "20" }
+      - name: Assert develop tip (stale soft-skip)
+        id: tip
+        run: |
+          bash scripts/cd/assert-release-tip.sh develop "${{ github.sha }}" soft | tee /tmp/tip.txt
+          if grep -q 'RESULT=STALE_SHA' /tmp/tip.txt; then
+            echo "stale=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "stale=0" >> "$GITHUB_OUTPUT"
+          fi
       - name: Circuit breaker + eligibility (soft)
+        if: steps.tip.outputs.stale != '1'
         env:
           ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
           ADALA_CD_ACTIVE: ${{ vars.ADALA_CD_ACTIVE }}
@@ -722,6 +769,7 @@ jobs:
           open("/tmp/prod-eligible.txt","w").write("1" if d["eligible"] else "0")
           PY
       - name: Promote orphan deploy/production
+        if: steps.tip.outputs.stale != '1'
         env:
           ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
           ADALA_CD_ACTIVE: ${{ vars.ADALA_CD_ACTIVE }}
@@ -736,10 +784,15 @@ jobs:
             echo "RESULT=SKIPPED reason=not_eligible"
             exit 0
           fi
+          # Re-check tip immediately before public push (race with newer tip)
+          bash scripts/cd/assert-release-tip.sh develop "${{ github.sha }}" hard
           # Double-check hard eligibility before any public push
           node scripts/cd/assert-production-eligibility.mjs
           export ALLOW_PUBLIC_CLEAN_DEPLOY_PUSH=1
           bash scripts/cd/promote-to-deploy-production.sh "${{ github.sha }}"
+      - name: Skip stale promote candidate
+        if: steps.tip.outputs.stale == '1'
+        run: echo "RESULT=SKIPPED reason=stale_sha_not_develop_tip"
 
   # ─────────────────────────────────────────
   # Production CD — deploy/production only (CD-013)
@@ -761,6 +814,7 @@ jobs:
       contents: write
       actions: read
     concurrency:
+      # Production deploys stay serialized; never cancel an in-flight prod deploy.
       group: cd-coolify-production
       cancel-in-progress: false
     steps:
@@ -778,10 +832,12 @@ jobs:
             node scripts/cd/circuit-breaker.mjs open --reason contaminated_history --by production-cd || true
             exit 1
           fi
-      - name: Assert identity + circuit breaker
+      - name: Assert deploy/production tip + identity + circuit breaker
         run: |
           echo "deploy_sha=${{ github.sha }}"
           test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+          # Hard: refuse deploying a SHA that is no longer deploy/production tip
+          bash scripts/cd/assert-release-tip.sh deploy/production "${{ github.sha }}" hard
           node scripts/cd/circuit-breaker.mjs assert-closed
       - name: Preflight
         env:

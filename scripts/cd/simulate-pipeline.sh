@@ -117,6 +117,21 @@ else
   bad "promote soft should exit 0: $(tail -10 /tmp/cd-s12.out)"
 fi
 
+echo "--- S13 tip-bind soft-skips stale SHA ---"
+SHA="$(git rev-parse HEAD)"
+FAKE="0000000000000000000000000000000000000000"
+if bash scripts/cd/assert-release-tip.sh develop "$FAKE" soft >/tmp/cd-s13.out 2>&1; then
+  grep -q RESULT=STALE_SHA /tmp/cd-s13.out && ok "stale tip soft-skip" || bad "expected STALE_SHA: $(cat /tmp/cd-s13.out)"
+else
+  bad "tip soft should exit 0 on stale: $(cat /tmp/cd-s13.out)"
+fi
+# Feature branches often differ from origin/develop — accept TIP_MATCH or STALE_SHA.
+if bash scripts/cd/assert-release-tip.sh develop "$SHA" soft >/tmp/cd-s13b.out 2>&1; then
+  grep -qE 'RESULT=(TIP_MATCH|STALE_SHA)' /tmp/cd-s13b.out && ok "tip assert returns known result on HEAD" || bad "unexpected tip output: $(cat /tmp/cd-s13b.out)"
+else
+  bad "tip soft should exit 0: $(cat /tmp/cd-s13b.out)"
+fi
+
 echo "RESULT_PASS=$PASS RESULT_FAIL=$FAIL"
 [[ "$FAIL" -eq 0 ]] && echo "RESULT=VERIFIED_PASS" && exit 0
 echo "RESULT=VERIFIED_FAIL"

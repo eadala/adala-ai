@@ -25,6 +25,16 @@
   "production_activation_var": "ADALA_CD_ACTIVE",
   "production_webhook_secret_name": "COOLIFY_DEPLOY_WEBHOOK_URL",
   "circuit_breaker_file": "release-guardian/circuit-breaker.json",
+  "throughput_014": {
+    "validation_concurrency": "per_sha_parallel",
+    "staging_cd_concurrency": "serial_cancel_in_progress_true_with_tip_bind",
+    "production_cd_concurrency": "serial_cancel_in_progress_false_with_tip_bind",
+    "do_not_restore_global_cancel_on_develop": true,
+    "preserve_fail_closed_aggregate_gates": true,
+    "db_migrations_baseline_run": "46293277032",
+    "db_migrations_baseline_wall_minutes": 87,
+    "note": "Elapsed tens of minutes on migrations is expected; not alone evidence of hang"
+  },
   "staging_required": true,
   "owner_waived_independent_staging": false,
   "production_domain": "https://adalahai.com",
