@@ -1,8 +1,8 @@
 /**
- * PAEC-001 P0 — WhatsApp case-status notify must resolve client phone
+ * PAEC/ASEOD — WhatsApp case-status notify must resolve client phone
  * within the acting tenant (office_id). Name-only lookup is forbidden.
  *
- * Run: node --import tsx src/tests/caseWhatsAppClientTenant.test.mjs
+ * Run: node --test src/tests/caseWhatsAppClientTenant.test.mjs
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -15,9 +15,10 @@ const src = readFileSync(join(root, "case.service.ts"), "utf8");
 
 test("notifyWhatsApp clients phone SELECT binds office_id to tenant", () => {
   assert.match(src, /notifyWhatsApp/);
+  assert.match(src, /selectUniqueTenantPhone/);
   assert.match(
     src,
-    /SELECT phone FROM clients[\s\S]{0,200}office_id\s*=\s*\$\{this\.tenantId\}/,
+    /SELECT phone, office_id FROM clients[\s\S]{0,220}office_id\s*=\s*\$\{this\.tenantId\}/,
     "clients phone lookup must include office_id = this.tenantId",
   );
 });
@@ -28,6 +29,10 @@ test("notifyWhatsApp must not use name-only clients phone lookup", () => {
     /SELECT phone FROM clients WHERE full_name = \$\{c\.clientName\} AND phone IS NOT NULL LIMIT 1/,
     "unscoped name-only clients phone query must be removed",
   );
+});
+
+test("notifyWhatsApp fetches LIMIT 2 to detect ambiguous recipients", () => {
+  assert.match(src, /LIMIT 2/);
 });
 
 console.log("PASS caseWhatsAppClientTenant");

@@ -15,6 +15,7 @@ import { auditLog }               from "../lib/auditLogger";
 import { notifyTelegramCaseStatus } from "../modules/integrations/telegram";
 import type { CreateCaseInput, UpdateCaseInput, CaseFilters, CaseEntity } from "./case.entity";
 import { STATUS_LABELS }          from "./case.entity";
+import { selectUniqueTenantPhone } from "./resolveTenantClientPhone";
 
 export class CaseService {
   private repo: CaseRepository;
@@ -97,17 +98,22 @@ export class CaseService {
       const settings: any = ((settingsR as any).rows ?? settingsR)?.[0];
       if (!settings?.enabled) return;
 
-      // P0 PAEC: never resolve client phone by name alone — must bind office_id
-      // or cross-tenant PII / wrong WhatsApp recipient can leak.
+      if (!c.clientName || !String(c.clientName).trim()) return;
+
+      // ASEOD: bind office_id; fetch up to 2 rows so ambiguous same-tenant names fail closed.
       const clientR = await db.execute(sql`
-        SELECT phone FROM clients
+        SELECT phone, office_id FROM clients
         WHERE full_name = ${c.clientName}
           AND office_id = ${this.tenantId}
           AND phone IS NOT NULL
-        LIMIT 1
+        LIMIT 2
       `);
-      const phone: string = ((clientR as any).rows ?? clientR)?.[0]?.phone;
-      if (!phone) return;
+      const rows = (((clientR as any).rows ?? clientR) ?? []) as Array<{
+        phone?: string | null;
+        office_id?: string | null;
+      }>;
+      const resolved = selectUniqueTenantPhone(this.tenantId, rows);
+      if (!resolved.ok) return;
 
       const statusLabel = STATUS_LABELS[c.status] ?? c.status;
       const message = `السلام عليكم،\nتم تحديث حالة قضيتكم "${c.title}" إلى: ${statusLabel}.\nشكراً لثقتكم.`;
@@ -116,7 +122,12 @@ export class CaseService {
         await fetch(`https://graph.facebook.com/v18.0/${settings.meta_phone_id}/messages`, {
           method: "POST",
           headers: { Authorization: `Bearer ${settings.meta_token}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ messaging_product: "whatsapp", to: phone, type: "text", text: { body: message } }),
+          body: JSON.stringify({
+            messaging_product: "whatsapp",
+            to: resolved.phone,
+            type: "text",
+            text: { body: message },
+          }),
         });
       }
     } catch { /* non-fatal */ }
