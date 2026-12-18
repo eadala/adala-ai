@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * ZTD-009 — fail-closed production activation gate reader.
- * Exit 0 only if every gate is VERIFIED PASS and decision is GO.
- * Never enables production_auto_promote; only reports eligibility.
+ * ZTD-009 / EXEC-010 — fail-closed production activation gate reader.
+ * Exit 0 only if every gate is VERIFIED PASS and decision field is GO.
+ * EXTERNALLY BLOCKED / PARTIAL / NOT VERIFIED keep production NO-GO.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -13,17 +13,35 @@ const path = resolve(root, "release-guardian/production-activation-gates.json");
 const doc = JSON.parse(readFileSync(path, "utf8"));
 
 const gates = doc.gates || [];
-const failed = gates.filter((g) => g.status !== "VERIFIED PASS");
+const by = (s) => gates.filter((g) => g.status === s);
+const pass = by("VERIFIED PASS");
+const external = by("EXTERNALLY BLOCKED");
+const partial = by("PARTIAL");
+const notVerified = by("NOT VERIFIED");
+const failed = by("VERIFIED FAIL");
+const remaining = gates.filter((g) => g.status !== "VERIFIED PASS");
+
 const decision =
-  failed.length === 0 && doc.current_decision === "GO" ? "ACTIVATION_ELIGIBLE" : "ACTIVATION_BLOCKED";
+  remaining.length === 0 && doc.current_decision === "GO"
+    ? "ACTIVATION_ELIGIBLE"
+    : "ACTIVATION_BLOCKED";
 
 const out = {
-  directive_id: doc.directive_id,
+  directive_id: doc.directive_id || "ADALA-EXECUTION-CLOSURE-010",
   decision,
   current_decision_field: doc.current_decision,
   total_gates: gates.length,
-  verified_pass: gates.length - failed.length,
-  remaining: failed.map((g) => ({ id: g.id, name: g.name, status: g.status })),
+  verified_pass: pass.length,
+  externally_blocked: external.length,
+  partial: partial.length,
+  not_verified: notVerified.length,
+  verified_fail: failed.length,
+  remaining: remaining.map((g) => ({
+    id: g.id,
+    name: g.name,
+    status: g.status,
+    blocker: g.blocker || null,
+  })),
   note:
     decision === "ACTIVATION_ELIGIBLE"
       ? "Eligible to set production_auto_promote=true under owner policy"

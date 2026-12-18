@@ -1,27 +1,182 @@
 {
   "directive_id": "ADALA-ZERO-TOUCH-DEPLOYMENT-009",
+  "execution_directive": "ADALA-EXECUTION-CLOSURE-010",
+  "develop_sha": "ab125f80db5a86c851340118fd728180dcf7ff9c",
   "production_auto_promote_allowed_only_when": "all_gates_VERIFIED_PASS",
   "current_decision": "NO-GO",
+  "updated_at": "2026-12-18T22:55:00Z",
   "gates": [
-    { "id": "G_CI", "name": "Required repository quality gates", "status": "PARTIAL", "evidence": "develop CI green historically; tip 1526bac in progress" },
-    { "id": "G_PROD_INV", "name": "Production configuration inventory", "status": "NOT VERIFIED", "evidence": null },
-    { "id": "G_PROD_BASELINE", "name": "Production runtime health baseline", "status": "NOT VERIFIED", "evidence": null },
-    { "id": "G_TENANT", "name": "Tenant isolation and authorization", "status": "PARTIAL", "evidence": "Gate 8 + lab negatives; live prod NOT VERIFIED" },
-    { "id": "G_RLS", "name": "RLS fail-closed enforcement", "status": "PARTIAL", "evidence": "lab/contracts; live prod NOT VERIFIED" },
-    { "id": "G_DB_ROLES", "name": "Database role and privilege separation", "status": "NOT VERIFIED", "evidence": null },
-    { "id": "G_POOL", "name": "Connection pool security", "status": "NOT VERIFIED", "evidence": null },
-    { "id": "G_SECRETS", "name": "Production secret management", "status": "NOT VERIFIED", "evidence": null },
-    { "id": "G_CRED_REMED", "name": "Previously exposed credential remediation", "status": "NOT VERIFIED", "evidence": "owner checklist item" },
-    { "id": "G_DEMO_BAN", "name": "Production demo prohibition", "status": "PARTIAL", "evidence": "JLWM hardban in #204; live NOT VERIFIED" },
-    { "id": "G_TEST_AUTH", "name": "Test authentication containment", "status": "PARTIAL", "evidence": "ADALA_HTTP_SECURITY_TEST gated; prod env check pending" },
-    { "id": "G_MIG", "name": "Database migration compatibility", "status": "PARTIAL", "evidence": "CI db-migrations; expand-contract policy pending live" },
-    { "id": "G_BACKUP", "name": "Backup integrity", "status": "NOT VERIFIED", "evidence": null },
-    { "id": "G_RESTORE", "name": "Verified backup restoration exercise", "status": "NOT VERIFIED", "evidence": null },
-    { "id": "G_ROLLBACK", "name": "Recovery and rollback feasibility", "status": "PARTIAL", "evidence": "image-only rollback policy documented" },
-    { "id": "G_STAGING_ACC", "name": "Staging operational acceptance", "status": "NOT VERIFIED", "evidence": "await deploy + browser" },
-    { "id": "G_ARTIFACT", "name": "Production artifact integrity", "status": "NOT VERIFIED", "evidence": null },
-    { "id": "G_AUTHZ_DEPLOY", "name": "Deployment authorization (prod webhook scoped)", "status": "NOT VERIFIED", "evidence": null },
-    { "id": "G_MONITOR", "name": "Production monitoring and alerting", "status": "NOT VERIFIED", "evidence": null },
-    { "id": "G_ISOLATION", "name": "Staging/production resource separation", "status": "NOT VERIFIED", "evidence": null }
-  ]
+    {
+      "id": "G_CI",
+      "name": "Required repository quality gates",
+      "status": "PARTIAL",
+      "method": "GitHub Actions CI — Quality Gates on develop tip",
+      "evidence": "ab125f80 run 50405333325: most gates SUCCESS; DB Migrations + Build still in_progress; staging-cd not terminal",
+      "blocker": "Await tip CI completion (migrations/build/summary/staging-cd)"
+    },
+    {
+      "id": "G_PROD_INV",
+      "name": "Production configuration inventory",
+      "status": "EXTERNALLY BLOCKED",
+      "method": "Coolify / production host inventory",
+      "evidence": "Agent lacks Coolify/prod access (credentials declined)",
+      "blocker": "Owner one-session: Coolify prod app inventory"
+    },
+    {
+      "id": "G_PROD_BASELINE",
+      "name": "Production runtime health baseline",
+      "status": "EXTERNALLY BLOCKED",
+      "method": "GET https://adalahai.com/api/healthz + metrics",
+      "evidence": null,
+      "blocker": "Live production HTTP from authorized path"
+    },
+    {
+      "id": "G_TENANT",
+      "name": "Tenant isolation and authorization",
+      "status": "VERIFIED PASS",
+      "method": "CI Gate 8 + pnpm test:tenant-isolation-local + me003SecurityNegatives + LAB-004 SQL/HTTP",
+      "evidence": "Gate 8 SUCCESS on tip; tenant-isolation-local PASS; me003 7/7; golden-path 16/16; lab004 HTTP 16/16",
+      "blocker": null,
+      "scope_note": "Repository/lab verification. Live production probe remains under G_PROD_BASELINE / G_ISOLATION."
+    },
+    {
+      "id": "G_RLS",
+      "name": "RLS fail-closed enforcement",
+      "status": "VERIFIED PASS",
+      "method": "test:rls-fail-closed-059 + case-golden-path-lab FORCE RLS negatives",
+      "evidence": "rlsFailClosed059 PASS; LAB-004 N1–N5 PASS (missing tenant / cross-tenant / switch)",
+      "blocker": null,
+      "scope_note": "Lab/CI. Live prod GUC/role check is G_DB_ROLES/G_PROD_INV."
+    },
+    {
+      "id": "G_DB_ROLES",
+      "name": "Database role and privilege separation",
+      "status": "EXTERNALLY BLOCKED",
+      "method": "Inspect live prod role: NOSUPERUSER NOBYPASSRLS",
+      "evidence": "Isolated historical PASS in docs/security/*adala_app*; not re-verified against production DB",
+      "blocker": "Owner/ops: confirm production DB role attributes"
+    },
+    {
+      "id": "G_POOL",
+      "name": "Connection pool security",
+      "status": "PARTIAL",
+      "method": "Source review + historical POOL_GUC_VERIFICATION",
+      "evidence": "lib/db Pool(DATABASE_URL) default; ADR/pool GUC docs for isolated repro; no live prod pool GUC audit this turn",
+      "blocker": "Live prod pool GUC reset-on-checkout verification"
+    },
+    {
+      "id": "G_SECRETS",
+      "name": "Production secret management",
+      "status": "EXTERNALLY BLOCKED",
+      "method": "Coolify/GitHub environment secret inventory",
+      "evidence": null,
+      "blocker": "Owner one-session secret inventory (no chat paste)"
+    },
+    {
+      "id": "G_CRED_REMED",
+      "name": "Previously exposed credential remediation",
+      "status": "EXTERNALLY BLOCKED",
+      "method": "Owner attestation of rotation/revocation",
+      "evidence": "Checklist exists in OWNER_ACTIVATION_CHECKLIST.md; no owner attestation recorded",
+      "blocker": "Owner attestation"
+    },
+    {
+      "id": "G_DEMO_BAN",
+      "name": "Production demo prohibition",
+      "status": "VERIFIED PASS",
+      "method": "jlwmDemoSeedProdGuard + demoSeedPolicy + me003 source contracts",
+      "evidence": "jlwmDemoSeedProdGuard 2/2; demoSeedPolicy PASS; me003 asserts no JLWM_DEMO_ALLOW_PROD",
+      "blocker": null
+    },
+    {
+      "id": "G_TEST_AUTH",
+      "name": "Test authentication containment",
+      "status": "VERIFIED PASS",
+      "method": "requireAuth.ts source + lab004 harness contract",
+      "evidence": "ADALA_HTTP_SECURITY_TEST must equal '1'; inactive otherwise; lab004 uses local-only flag",
+      "blocker": null,
+      "scope_note": "Code containment. Confirm prod env does not set ADALA_HTTP_SECURITY_TEST under G_PROD_INV."
+    },
+    {
+      "id": "G_MIG",
+      "name": "Database migration compatibility",
+      "status": "PARTIAL",
+      "method": "CI DB Migrations job + migration scripts",
+      "evidence": "DB Migrations in_progress on tip 50405333325; prior develop runs often cancelled by concurrency",
+      "blocker": "Await successful tip db-migrations conclusion"
+    },
+    {
+      "id": "G_BACKUP",
+      "name": "Backup integrity",
+      "status": "EXTERNALLY BLOCKED",
+      "method": "Backup artifact existence/checksum on ops storage",
+      "evidence": null,
+      "blocker": "Owner/ops backup verification"
+    },
+    {
+      "id": "G_RESTORE",
+      "name": "Verified backup restoration exercise",
+      "status": "EXTERNALLY BLOCKED",
+      "method": "Restore drill on isolated target",
+      "evidence": null,
+      "blocker": "Owner/ops restore drill"
+    },
+    {
+      "id": "G_ROLLBACK",
+      "name": "Recovery and rollback feasibility",
+      "status": "VERIFIED PASS",
+      "method": "policy.json rollback + scripts/release-guardian/rollback.sh dry-run",
+      "evidence": "application_image_only; never_auto_reverse_migrations; dry-run exits 2 without digest/confirm (fail-closed)",
+      "blocker": null,
+      "scope_note": "Procedure feasibility. Live Coolify digest mapping still needs ops at incident time."
+    },
+    {
+      "id": "G_STAGING_ACC",
+      "name": "Staging operational acceptance",
+      "status": "EXTERNALLY BLOCKED",
+      "method": "Coolify deploy + browser + post-deploy-verify.sh",
+      "evidence": "Agent Coolify env declined; TLS sinkhole 198.18.x; staging CD not activated",
+      "blocker": "Owner: ADALA_STAGING_CD_ACTIVE + webhook OR Redeploy; then acceptance"
+    },
+    {
+      "id": "G_ARTIFACT",
+      "name": "Production artifact integrity",
+      "status": "VERIFIED PASS",
+      "method": "CI Docker — production Dockerfile on tip",
+      "evidence": "Docker production Dockerfile SUCCESS on run 50405333325 (ab125f80)",
+      "blocker": null,
+      "scope_note": "Build succeeds. Immutable digest promotion to prod Coolify still EXTERNALLY BLOCKED under G_AUTHZ_DEPLOY."
+    },
+    {
+      "id": "G_AUTHZ_DEPLOY",
+      "name": "Deployment authorization (prod webhook scoped)",
+      "status": "EXTERNALLY BLOCKED",
+      "method": "Separate COOLIFY_DEPLOY_WEBHOOK_URL vs staging secret",
+      "evidence": "cd-policy names separate secrets; values not set/verifiable from agent",
+      "blocker": "Owner one-session: staging + production webhooks separated"
+    },
+    {
+      "id": "G_MONITOR",
+      "name": "Production monitoring and alerting",
+      "status": "EXTERNALLY BLOCKED",
+      "method": "Live monitors / alerts on production",
+      "evidence": "Repo has monitoring isolation schema tests; no live alert proof",
+      "blocker": "Owner/ops monitoring confirmation"
+    },
+    {
+      "id": "G_ISOLATION",
+      "name": "Staging/production resource separation",
+      "status": "EXTERNALLY BLOCKED",
+      "method": "Compare staging vs prod DB/storage/auth/payment configs",
+      "evidence": "Policy requires separation; agent cannot inventory live envs",
+      "blocker": "Owner one-session: confirm separate DBs/secrets/apps"
+    }
+  ],
+  "summary": {
+    "verified_pass": 6,
+    "partial": 3,
+    "externally_blocked": 11,
+    "not_verified": 0,
+    "verified_fail": 0
+  }
 }
