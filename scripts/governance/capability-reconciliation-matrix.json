@@ -1,0 +1,191 @@
+{
+  "directive": "ADALA-MASTER-ENGINEERING-002",
+  "develop_tip": "31736be2706b9fb3b7fe7787ef594b5e57d27f2c",
+  "notes": [
+    "Do not blind-merge. Dispositions are preliminary until file-level patch apply.",
+    "PR #203 MERGED as 31736be2 — JLWM allow-prod + events office_id landed; hardban follows.",
+    "Batch19 revenues.office_id stamp still missing on develop — SAFE TO RECONCILE now."
+  ],
+  "open_develop_prs": [
+    {
+      "pr": 166,
+      "title": "fix(platform): close marketplace/portal IDOR and per-office email cron",
+      "head": "c62b7f5f66a1",
+      "disposition_preliminary": "REQUIRES ADAPTATION",
+      "priority": "P0"
+    },
+    {
+      "pr": 167,
+      "title": "fix(platform): fail-closed branding/theme/onboarding tenant defaults",
+      "head": "eaf9fc7946f1",
+      "disposition_preliminary": "REQUIRES ADAPTATION",
+      "priority": "P0"
+    },
+    {
+      "pr": 168,
+      "title": "fix(platform): harden integrations/templates/workflow office scoping",
+      "head": "6a9de7d40789",
+      "disposition_preliminary": "REQUIRES ADAPTATION",
+      "priority": "P1"
+    },
+    {
+      "pr": 169,
+      "title": "fix(platform): stop entitlements default office and scope support stats",
+      "head": "a8a575ca10e7",
+      "disposition_preliminary": "REQUIRES ADAPTATION",
+      "priority": "P1"
+    },
+    {
+      "pr": 170,
+      "title": "fix(platform): scope payments/API keys/import/AI gateway by tenant",
+      "head": "05f21b9faa91",
+      "disposition_preliminary": "REQUIRES ADAPTATION",
+      "priority": "P0"
+    },
+    {
+      "pr": 171,
+      "title": "fix(platform): scope orgStructure/AI chat and tenant notification logs",
+      "head": "13b43a3d0a86",
+      "disposition_preliminary": "REQUIRES ADAPTATION",
+      "priority": "P0"
+    },
+    {
+      "pr": 172,
+      "title": "fix(platform): tenant-scope ai-agent, events, agents, and legalAI",
+      "head": "aff805dd23e3",
+      "disposition_preliminary": "REQUIRES ADAPTATION",
+      "priority": "P0"
+    },
+    {
+      "pr": 173,
+      "title": "fix(platform): tenant-scope signatures, adoul, events, and copilot",
+      "head": "f8cda4985d01",
+      "disposition_preliminary": "REQUIRES ADAPTATION",
+      "priority": "P0"
+    },
+    {
+      "pr": 174,
+      "title": "fix(platform): tenant-scope notifications feed and legal AI tools",
+      "head": "5786c408d0bb",
+      "disposition_preliminary": "REQUIRES ADAPTATION",
+      "priority": "P0"
+    },
+    {
+      "pr": 175,
+      "title": "fix(platform): tenant-scope office subscription, push, and promo gifts",
+      "head": "334c14305d47",
+      "disposition_preliminary": "REQUIRES ADAPTATION",
+      "priority": "P0"
+    },
+    {
+      "pr": 176,
+      "title": "fix(platform): tenant-scope marketplace, billing, and feature gates",
+      "head": "b434478ebda1",
+      "disposition_preliminary": "REQUIRES ADAPTATION",
+      "priority": "P0"
+    },
+    {
+      "pr": 177,
+      "title": "fix(platform): tenant-scope RBAC and close tasks/cases NULL-OR leaks",
+      "head": "3ba128169b6b",
+      "disposition_preliminary": "REQUIRES ADAPTATION",
+      "priority": "P0"
+    },
+    {
+      "pr": 178,
+      "title": "fix(platform): tenant-scope messages, storage, calendar, and financial-engine",
+      "head": "5c5d991a0894",
+      "disposition_preliminary": "REQUIRES ADAPTATION",
+      "priority": "P0"
+    },
+    {
+      "pr": 179,
+      "title": "fix(platform): drop inventing DEFAULT default on WhatsApp, reminders, HR",
+      "head": "c39e72fc241d",
+      "disposition_preliminary": "REQUIRES ADAPTATION",
+      "priority": "P1"
+    },
+    {
+      "pr": 180,
+      "title": "fix(platform): harden event schemas and fail-closed branches/HR/compliance",
+      "head": "012518c4d252",
+      "disposition_preliminary": "REQUIRES ADAPTATION",
+      "priority": "P0"
+    },
+    {
+      "pr": 181,
+      "title": "fix(platform): fail-closed HR enterprise and JLWM recommendations",
+      "head": "7f24be0f4cd3",
+      "disposition_preliminary": "REQUIRES ADAPTATION",
+      "priority": "P0"
+    },
+    {
+      "pr": 182,
+      "title": "fix(platform): stamp office_id on collection revenues and autopilot tasks",
+      "head": "b62d2b8a97e0",
+      "disposition_preliminary": "PARTIALLY RECONCILED (this batch)",
+      "priority": "P1"
+    },
+    {
+      "pr": 183,
+      "title": "fix(security): scope autopilot task context fetch by office_id",
+      "head": "0d7965951e2c",
+      "disposition_preliminary": "REQUIRES ADAPTATION",
+      "priority": "P0"
+    },
+    {
+      "pr": 184,
+      "title": "docs(security): multi-tenant integration readiness evidence pack",
+      "head": "a57d18859a87",
+      "disposition_preliminary": "OBSOLETE",
+      "priority": "P0"
+    },
+    {
+      "pr": 185,
+      "title": "fix(security): gate JLWM demo auto-seed out of production",
+      "head": "773fe7223c9a",
+      "disposition_preliminary": "SUPERSEDED",
+      "priority": "P0"
+    }
+  ],
+  "recovery": {
+    "ref": "cursor/recovery-production-readiness-da81",
+    "disposition": "REQUIRES ADAPTATION",
+    "note": "Non-ancestor of develop; capability extraction only"
+  },
+  "this_batch": {
+    "branch": "cursor/master-engineering-002-jlwm-hardban-da81",
+    "capabilities": [
+      {
+        "id": "JLWM_DEMO_SEED",
+        "from": "#185/#203",
+        "disposition": "SAFE TO RECONCILE → hardban (no ALLOW_PROD)",
+        "status": "IMPLEMENTING"
+      },
+      {
+        "id": "AUTOPILOT_EVENTS_TENANT",
+        "from": "#182/#203",
+        "disposition": "ALREADY INTEGRATED on develop",
+        "status": "MERGED"
+      },
+      {
+        "id": "AUTOPILOT_OWNERSHIP_INVARIANT",
+        "from": "ME-002 review",
+        "disposition": "SAFE TO RECONCILE",
+        "status": "IMPLEMENTING"
+      },
+      {
+        "id": "FINANCE_COLLECTION_REVENUE_OFFICE_ID",
+        "from": "#182 batch19",
+        "disposition": "SAFE TO RECONCILE",
+        "status": "IMPLEMENTING"
+      },
+      {
+        "id": "AI_CASE_BRIEF_CONTRACTS_TENANT",
+        "from": "#182 batch19",
+        "disposition": "SAFE TO RECONCILE",
+        "status": "IMPLEMENTING"
+      }
+    ]
+  }
+}

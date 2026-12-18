@@ -15,7 +15,7 @@ const uuid = process.env.COOLIFY_APP_UUID || "";
 
 if (!base || !token || !uuid) {
   console.error(
-    "BLOCKED: set COOLIFY_BASE_URL, COOLIFY_TOKEN, COOLIFY_APP_UUID (Apps → App Secrets).",
+    "BLOCKED: Coolify env not present in this shell — use owner manual redeploy of the verified develop SHA (engineering continues without this).",
   );
   process.exit(2);
 }
