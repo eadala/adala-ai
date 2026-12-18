@@ -97,7 +97,15 @@ export class CaseService {
       const settings: any = ((settingsR as any).rows ?? settingsR)?.[0];
       if (!settings?.enabled) return;
 
-      const clientR = await db.execute(sql`SELECT phone FROM clients WHERE full_name = ${c.clientName} AND phone IS NOT NULL LIMIT 1`);
+      // P0 PAEC: never resolve client phone by name alone — must bind office_id
+      // or cross-tenant PII / wrong WhatsApp recipient can leak.
+      const clientR = await db.execute(sql`
+        SELECT phone FROM clients
+        WHERE full_name = ${c.clientName}
+          AND office_id = ${this.tenantId}
+          AND phone IS NOT NULL
+        LIMIT 1
+      `);
       const phone: string = ((clientR as any).rows ?? clientR)?.[0]?.phone;
       if (!phone) return;
 
