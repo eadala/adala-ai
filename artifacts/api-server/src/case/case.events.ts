@@ -87,15 +87,25 @@ CaseEvents.on("CASE_UPDATED", async ({
 
   /* إنشاء إشعار نهاية القضية في سجل الأنشطة */
   try {
+    const officeRaw = after.officeId ?? after.office_id;
+    const officeId = officeRaw != null ? String(officeRaw).trim() : "";
+    if (!officeId) {
+      console.error("[CaseEvents] CASE_CLOSED aborted — missing office_id on payload");
+      return;
+    }
+
     const { db } = await import("@workspace/db");
     const { sql } = await import("drizzle-orm");
+    const { randomUUID } = await import("crypto");
+    const caseId = String(after.id);
 
-    /* 1. إضافة إدخال في timeline للإغلاق */
+    /* 1. إضافة إدخال في timeline للإغلاق (schema 038: entry_type, not type; id required) */
     try {
       await db.execute(sql`
-        INSERT INTO case_timeline (case_id, type, title, description, created_at)
+        INSERT INTO case_timeline (id, case_id, entry_type, title, description, created_at)
         VALUES (
-          ${after.id},
+          ${randomUUID()},
+          ${caseId},
           'status_change',
           'تم إغلاق القضية',
           ${"تم تغيير الحالة من " + (before.status ?? "مفتوحة") + " إلى مغلقة"},
@@ -106,12 +116,13 @@ CaseEvents.on("CASE_UPDATED", async ({
       console.error("[CaseEvents] timeline insert failed:", e instanceof Error ? e.message : e);
     }
 
-    /* 2. نقل كل جلسات القضية القادمة إلى "ملغية" */
+    /* 2. نقل كل جلسات القضية القادمة إلى "ملغية" — tenant-bound */
     try {
       await db.execute(sql`
         UPDATE case_hearings
         SET status = 'cancelled', updated_at = NOW()
-        WHERE case_id = ${after.id}
+        WHERE case_id = ${caseId}
+          AND office_id = ${officeId}
           AND hearing_date > NOW()
           AND status NOT IN ('completed','cancelled')
       `);
@@ -119,12 +130,13 @@ CaseEvents.on("CASE_UPDATED", async ({
       console.error("[CaseEvents] hearings cancel failed:", e instanceof Error ? e.message : e);
     }
 
-    /* 3. إلغاء الأحداث المرتبطة بالقضية في التقويم */
+    /* 3. إلغاء الأحداث المرتبطة بالقضية في التقويم — tenant-bound */
     try {
       await db.execute(sql`
         UPDATE events
         SET status = 'cancelled', updated_at = NOW()
-        WHERE case_id = ${after.id}
+        WHERE case_id = ${caseId}
+          AND office_id = ${officeId}
           AND start_at > NOW()
           AND status != 'cancelled'
       `);

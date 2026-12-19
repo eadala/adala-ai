@@ -467,7 +467,7 @@ router.get("/cases/:id/timeline", requireAuthWithTenant, async (req, res) => {
     const entries = await new CaseTimeline(getTenant(req)).getEntries(String(req.params.id));
     res.json(entries);
   } catch (e: any) {
-    res.status(500).json({ error: e.message });
+    res.status(e?.status ?? 500).json({ error: e.message });
   }
 });
 
@@ -481,7 +481,7 @@ router.post("/cases/:id/timeline", requireAuthWithTenant, async (req, res) => {
     auditLog({ userId: auth?.userId, action: "create", resource: "case_timeline", resourceId: String(req.params.id) }).catch(() => {});
     res.status(201).json(entry);
   } catch (e: any) {
-    res.status(400).json({ error: e.message });
+    res.status(e?.status ?? 400).json({ error: e.message });
   }
 });
 
