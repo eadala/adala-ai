@@ -1277,7 +1277,11 @@ assert.doesNotMatch(readSrc("modules/marketplace/homeCms.ts"), /CREATE TABLE IF 
 assert.doesNotMatch(readSrc("webhookHandlers.ts"), /CREATE TABLE IF NOT EXISTS client_accounts/);
 assert.doesNotMatch(readSrc("webhookHandlers.ts"), /ALTER TABLE clients ADD COLUMN IF NOT EXISTS client_account_id/);
 assert.doesNotMatch(readSrc("modules/legal-core/clients.ts"), /ALTER TABLE clients ADD COLUMN IF NOT EXISTS client_account_id/);
-assert.match(readSrc("modules/legal-core/clients.ts"), /ALTER TABLE clients ADD COLUMN IF NOT EXISTS deleted_at/);
+assert.doesNotMatch(readSrc("modules/legal-core/clients.ts"), /ALTER TABLE clients ADD COLUMN IF NOT EXISTS deleted_at/);
+assert.doesNotMatch(readSrc("modules/legal-core/cases.ts"), /ALTER TABLE clients ADD COLUMN IF NOT EXISTS deleted_at/);
+assert.ok(migrationFiles.includes("068_clients_deleted_at_store_case_office.sql"));
+assert.match(readRepo("artifacts/api-server/migrations/068_clients_deleted_at_store_case_office.sql"), /ADD COLUMN IF NOT EXISTS deleted_at/);
+assert.match(readRepo("lib/db/src/schema/clients.ts"), /deleted_at/);
 assert.match(readSrc("modules/marketplace/marketplace.ts"), /to_regclass\('public\.marketplace_services'\)/);
 assert.match(readSrc("modules/marketplace/homeCms.ts"), /INSERT INTO home_cms \(id\) VALUES \(1\) ON CONFLICT DO NOTHING/);
 assert.match(readRepo("scripts/db/test-migrations.integration.sh"), /scenario_migration_038|MIGRATION_038/);

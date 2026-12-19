@@ -263,13 +263,21 @@ router.post("/client-auth/link-token", async (req: Request, res: Response) => {
     const pt = sqlOne(await db.execute(sql`SELECT id, case_id FROM client_portal_tokens WHERE token = ${portalToken} LIMIT 1`));
     if (!pt) { res.status(404).json({ error: "رابط البوابة غير موجود أو منتهي" }); return; }
 
-    const caseRow = sqlOne(await db.execute(sql`SELECT created_by FROM cases WHERE id = ${pt.case_id} LIMIT 1`));
-    const officeId = caseRow?.created_by ?? null;
+    const caseRow = sqlOne(await db.execute(sql`
+      SELECT office_id FROM cases
+      WHERE id = ${pt.case_id} AND deleted_at IS NULL
+      LIMIT 1
+    `));
+    const officeId = caseRow?.office_id ?? null;
+    if (!officeId) { res.status(404).json({ error: "القضية غير مرتبطة بمكتب" }); return; }
 
     await db.execute(sql`
       INSERT INTO client_case_links (client_id, case_id, portal_token_id, portal_token, office_id)
       VALUES (${session.clientId}, ${pt.case_id}, ${pt.id}, ${portalToken}, ${officeId})
-      ON CONFLICT (client_id, case_id) DO UPDATE SET portal_token = ${portalToken}, portal_token_id = ${pt.id}
+      ON CONFLICT (client_id, case_id) DO UPDATE SET
+        portal_token = ${portalToken},
+        portal_token_id = ${pt.id},
+        office_id = ${officeId}
     `);
     res.json({ ok: true, caseId: pt.case_id });
   } catch (e: any) {

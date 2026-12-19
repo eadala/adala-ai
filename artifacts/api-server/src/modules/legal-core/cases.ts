@@ -35,8 +35,7 @@ const router = Router();
   /* cases.case_number / court_* / deleted_at / version / idx_uq_cases_office_case_number
      are owned by migration 017_cases_schema.sql — no Runtime DDL for those. */
   const migs = [
-    /* Clients soft delete (not owned by 017) */
-    sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ DEFAULT NULL`,
+    /* clients.deleted_at owned by migration 068 — no Runtime ALTER. */
     /* Performance indexes — plain B-tree on title (no pg_trgm dependency) */
     sql`CREATE INDEX IF NOT EXISTS idx_cases_title ON cases (title)`,
     sql`CREATE INDEX IF NOT EXISTS idx_cases_client_name ON cases (LOWER(client_name))`,

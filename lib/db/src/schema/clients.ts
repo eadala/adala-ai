@@ -13,6 +13,7 @@ export const clientsTable = pgTable("clients", {
   source:     text("source").default("direct"),
   tags:       jsonb("tags").notNull().default([]),
   officeId:   text("office_id"),
+  deletedAt:  timestamp("deleted_at", { withTimezone: true }),
   createdAt:  timestamp("created_at").notNull().defaultNow(),
   updatedAt:  timestamp("updated_at").notNull().defaultNow(),
 });

@@ -66,5 +66,26 @@ assert.match(prediction, /SUM\(amount\)[\s\S]{0,40}FROM revenues/);
 const orgs = readFileSync(join(SRC, "modules/platform/orgStructure.ts"), "utf8");
 assert.match(orgs, /firm_id = \$\{tid\}/);
 assert.doesNotMatch(orgs, /organization_units[\s\S]{0,80}office_id/);
+assert.doesNotMatch(orgs, /0::int as cases_count/);
+assert.match(orgs, /NULL::int as cases_count/);
+
+const portalAuth = readFileSync(join(SRC, "modules/marketplace/client-auth.ts"), "utf8");
+assert.match(portalAuth, /SELECT office_id FROM cases/);
+assert.doesNotMatch(portalAuth, /SELECT created_by FROM cases/);
+
+const webhook = readFileSync(join(SRC, "webhookHandlers.ts"), "utf8");
+assert.match(webhook, /INSERT INTO cases \(id, title, description, case_type, status, client_name, office_id, created_by, source, store_order_id\)/);
+
+const marketplace = readFileSync(join(SRC, "modules/marketplace/marketplace.ts"), "utf8");
+assert.doesNotMatch(marketplace, /INSERT INTO cases \([^)]*\bnotes\b/);
+assert.match(marketplace, /INSERT INTO cases \(id, title, case_type, client_name, status, description, office_id/);
+
+const imports = readFileSync(join(SRC, "modules/platform/importData.ts"), "utf8");
+assert.doesNotMatch(imports, /'default'/);
+assert.doesNotMatch(imports, /INSERT INTO cases \(title, case_number, type, status, court/);
+assert.doesNotMatch(imports, /INSERT INTO clients \(full_name, email, phone, type, city/);
+assert.match(imports, /INSERT INTO clients \(full_name, email, phone, type, status, office_id\)/);
+assert.match(imports, /INSERT INTO cases \(id, title, case_number, case_type, status, court_name, description, office_id\)/);
+assert.match(imports, /\$\{tenantId\}/);
 
 console.log("schemaConsumerContracts: migrated consumer contracts hold");
