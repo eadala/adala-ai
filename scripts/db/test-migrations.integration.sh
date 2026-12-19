@@ -11,6 +11,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=scripts/db/required-migrations.sh
+source "$ROOT/scripts/db/required-migrations.sh"
 MIGRATIONS_BASE=(
   "$ROOT/artifacts/api-server/migrations/003_drizzle_baseline_safe.sql"
   "$ROOT/artifacts/api-server/migrations/001_tenant_isolation.sql"
@@ -33,6 +35,8 @@ MIGRATION_018="$ROOT/artifacts/api-server/migrations/018_money_numeric_batch1.sq
 MIGRATION_019="$ROOT/artifacts/api-server/migrations/019_money_numeric_batch2.sql"
 MIGRATION_020="$ROOT/artifacts/api-server/migrations/020_performance_hotpath_indexes.sql"
 MIGRATION_021="$ROOT/artifacts/api-server/migrations/021_rag_schema_foundation.sql"
+MIGRATION_023="$ROOT/artifacts/api-server/migrations/023_trial_uuid_offices.sql"
+MIGRATION_024="$ROOT/artifacts/api-server/migrations/024_tasks_tenant_ownership.sql"
 MIGRATION_025="$ROOT/artifacts/api-server/migrations/025_billing_schema_authority.sql"
 MIGRATION_026="$ROOT/artifacts/api-server/migrations/026_promo_schema_authority.sql"
 MIGRATION_027="$ROOT/artifacts/api-server/migrations/027_event_daily_counts_schema_authority.sql"
@@ -202,6 +206,14 @@ apply_migration_021() {
   psql_db -f "$MIGRATION_021" >/dev/null
 }
 
+apply_migration_023() {
+  psql_db -f "$MIGRATION_023" >/dev/null
+}
+
+apply_migration_024() {
+  psql_db -f "$MIGRATION_024" >/dev/null
+}
+
 apply_migration_025() {
   psql_db -f "$MIGRATION_025" >/dev/null
 }
@@ -295,8 +307,27 @@ verify_p0_through_migration() {
   [[ $fail -eq 0 ]]
 }
 
+apply_required_migrations_after() {
+  local stop_at="$1"
+  local base num
+  while IFS= read -r base; do
+    num="${base%%_*}"
+    [[ "$num" =~ ^[0-9]+$ ]] || continue
+    ((10#$num > stop_at)) || continue
+    psql_db -f "$ROOT/artifacts/api-server/migrations/$base" >/dev/null
+  done < <(list_required_migrations "$ROOT/artifacts/api-server/migrations")
+}
+
 verify_p0_schema() {
   local log="${1:-/tmp/verify-p0.log}"
+  # Callers finish the historical prefix through 017. Complete every later
+  # required migration, including 018–024 and files discovered after 057.
+  apply_migration_018
+  apply_migration_019
+  apply_migration_020
+  apply_migration_021
+  apply_migration_023
+  apply_migration_024
   apply_migration_025
   apply_migration_026
   apply_migration_027
@@ -330,6 +361,7 @@ verify_p0_schema() {
   apply_migration_055
   apply_migration_056
   apply_migration_057
+  apply_required_migrations_after 57
   bash "$ROOT/scripts/db/verify-schema.sh" >"$log" 2>&1
 }
 
@@ -499,51 +531,61 @@ apply_all_migrations() {
       return 0
     fi
   fi
-  apply_migrations_through_015
-  apply_migration_016
-  apply_migration_017
-  apply_migration_018
-  apply_migration_019
-  apply_migration_020
-  apply_migration_021
-  apply_migration_025
-  apply_migration_026
-  apply_migration_027
-  apply_migration_028
-  apply_migration_029
-  apply_migration_030
-  apply_migration_031
-  apply_migration_032
-  apply_migration_033
-  apply_migration_034
-  apply_migration_035
-  apply_migration_036
-  apply_migration_037
-  apply_migration_038
-  apply_migration_039
-  apply_migration_040
-  apply_migration_041
-  apply_migration_042
-  apply_migration_043
-  apply_migration_044
-  apply_migration_045
-  apply_migration_046
-  apply_migration_047
-  apply_migration_048
-  apply_migration_049
-  apply_migration_050
-  apply_migration_051
-  apply_migration_052
-  apply_migration_053
-  apply_migration_054
-  apply_migration_055
-  apply_migration_056
-  apply_migration_057
+  apply_required_migrations
+}
+
+apply_required_migrations() {
+  local base
+  local applied
+  applied="$(mktemp)"
+  while IFS= read -r base; do
+    if [[ "$base" == "021_rag_schema_foundation.sql" ]]; then
+      local has_vector
+      has_vector=$(psql_db -At -c "SELECT 1 FROM pg_available_extensions WHERE name='vector'" 2>/dev/null || true)
+      apply_migration_021
+      if [[ "$has_vector" == "1" ]]; then
+        printf '%s\n' "$base" >>"$applied"
+      fi
+      continue
+    fi
+    psql_db -f "$ROOT/artifacts/api-server/migrations/$base" >/dev/null
+    printf '%s\n' "$base" >>"$applied"
+  done < <(list_required_migrations "$ROOT/artifacts/api-server/migrations")
+
+  local required
+  required="$(mktemp)"
+  list_required_migrations "$ROOT/artifacts/api-server/migrations" >"$required"
+  if [[ "$(psql_db -At -c "SELECT 1 FROM pg_available_extensions WHERE name='vector'" 2>/dev/null || true)" != "1" ]]; then
+    grep -Fxv '021_rag_schema_foundation.sql' "$required" >"${required}.filtered" || true
+    mv "${required}.filtered" "$required"
+  fi
+  if ! assert_applied_covers_required "$required" "$applied"; then
+    rm -f "$required" "$applied"
+    echo "required migration coverage incomplete" >&2
+    return 1
+  fi
+  rm -f "$required" "$applied"
+}
+
+assert_latest_required_migration_applied() {
+  local latest invitations_office tasks_nullable fee_agreements trial_map
+  latest="$(list_required_migrations "$ROOT/artifacts/api-server/migrations" | tail -n 1)"
+  invitations_office=$(psql_db -At -c "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='invitations' AND column_name='office_id')")
+  tasks_nullable=$(psql_db -At -c "SELECT is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='tasks' AND column_name='office_id'")
+  fee_agreements=$(psql_db -At -c "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='fee_agreements')")
+  trial_map=$(psql_db -At -c "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='legacy_trial_office_map')")
+  [[ "$trial_map" == "t" ]] && ok "023 applied: legacy_trial_office_map present" || bad "023 not applied: legacy_trial_office_map missing"
+  [[ "$tasks_nullable" == "NO" ]] && ok "024 applied: tasks.office_id is NOT NULL" || bad "024 not applied: tasks.office_id nullable=$tasks_nullable"
+  [[ "$invitations_office" == "t" ]] && ok "058 applied: invitations.office_id present" || bad "058 not applied: invitations.office_id missing"
+  if [[ -f "$ROOT/artifacts/api-server/migrations/061_legal_financial_product_completion.sql" ]]; then
+    [[ "$fee_agreements" == "t" ]] && ok "061 applied: fee_agreements present" || bad "061 not applied: fee_agreements missing"
+  fi
+  ok "latest required migration identity: $latest"
 }
 
 # ── Scenario 1: empty database ─────────────────────────────────────────────
 scenario_empty_db() {
-  log "Scenario 1 — empty DB → migrations 003…021 + 025…057 → verify-schema"
+  log "Scenario 1 — empty DB → every required migration → verify-schema"
   setup_db "empty"
   trap teardown_db EXIT
 
@@ -551,6 +593,7 @@ scenario_empty_db() {
   MIG_APPLY_ALL_REAL=1
   apply_all_migrations
   MIG_APPLY_ALL_REAL=0
+  assert_latest_required_migration_applied
 
   if verify_p0_schema /tmp/verify-empty.log; then
     ok "verify-schema.sh passed on empty DB"
@@ -611,6 +654,7 @@ SQL
 
   apply_all_migrations
   apply_all_migrations
+  assert_latest_required_migration_applied
 
   if verify_p0_schema /tmp/verify-partial.log; then
     ok "verify-schema.sh passed after double migration on partial DB"
@@ -8824,7 +8868,9 @@ scenario_migration_057_monitoring_isolation_rls() {
   [[ "$branch_ok" == "t" ]] && ok "A: rls_office_branches present" || bad "A: rls_office_branches missing"
   apply_migration_057
   ok "A: re-run 057 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_057" >/tmp/preflight057-ready.log 2>&1
+  if ! psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_057" >/tmp/preflight057-ready.log 2>&1; then
+    bad "A: preflight failed: $(tail -n 3 /tmp/preflight057-ready.log | tr '\n' ' ')"
+  fi
   grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight057-ready.log \
     && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight057-ready.log | tail -1)"
   grep -q 'MONITORING_ISOLATION_RLS_SCHEMA_READY' /tmp/preflight057-ready.log \
@@ -15500,6 +15546,18 @@ scenario_migration_033_document_v2() {
 # ── Main ─────────────────────────────────────────────────────────────────────
 require_cmd
 ensure_test_role
+bash "$ROOT/scripts/db/test-migration-coverage.sh"
+if [[ "${MIG_PROOF_ONLY:-}" == "1" ]]; then
+  log "DB migration coverage proof (empty install + partial upgrade)"
+  scenario_empty_db
+  scenario_partial_idempotent
+  echo ""
+  echo "═══════════════════════════════════════════════════════════"
+  echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
+  echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
+  [[ $FAIL -eq 0 ]] && exit 0 || exit 1
+fi
 log "DB migration integration tests (local PostgreSQL only)"
 if [[ "${FOCUS_SCENARIO:-}" == "033" ]]; then
   scenario_migration_033_document_v2
