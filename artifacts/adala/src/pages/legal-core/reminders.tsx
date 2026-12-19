@@ -58,6 +58,17 @@ export default function RemindersPage() {
     { value: "meeting",  label: tx("اجتماع", "Meeting") },
   ];
 
+  const { data: cases = [] } = useQuery<any[]>({
+    queryKey: ["reminders-cases"],
+    queryFn: async () => {
+      const r = await authFetch(`${BASE}/api/cases?limit=100`);
+      if (!r.ok) throw new Error("خطأ في الخادم");
+      const json = await r.json();
+      return Array.isArray(json) ? json : (json?.data ?? []);
+    },
+    staleTime: 60_000,
+  });
+
   const { data: pageRes, isLoading } = useQuery<RemindersPageResponse>({
     queryKey: ["reminders", filter, page],
     queryFn: async () => {
@@ -124,7 +135,7 @@ export default function RemindersPage() {
   function set(k: string, v: string) { setForm(f => ({ ...f, [k]: v })); }
   function submit() {
     if (!form.title.trim()) { toast.error(tx("العنوان مطلوب", "Title is required")); return; }
-    saveMut.mutate({ ...form, caseId: form.caseId ? parseInt(form.caseId) : undefined, dueDate: form.dueDate || undefined, dueTime: form.dueTime || undefined });
+    saveMut.mutate({ ...form, caseId: form.caseId ? String(form.caseId) : null, dueDate: form.dueDate || undefined, dueTime: form.dueTime || undefined });
   }
 
   const isOverdue = (r: any) => r.due_date && !r.done && new Date(r.due_date) < new Date(new Date().toDateString());
@@ -278,6 +289,18 @@ export default function RemindersPage() {
                 <Label>{tx("الوقت", "Time")}</Label>
                 <Input type="time" value={form.dueTime} onChange={e => set("dueTime", e.target.value)} className="mt-1" />
               </div>
+            </div>
+            <div>
+              <Label>{tx("القضية المرتبطة", "Linked case")}</Label>
+              <Select value={form.caseId || "__none__"} onValueChange={v => set("caseId", v === "__none__" ? "" : v)}>
+                <SelectTrigger className="mt-1"><SelectValue placeholder={tx("اختر قضية...", "Choose a case...")} /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">{tx("— بدون ربط —", "— No case —")}</SelectItem>
+                  {cases.map((c: any) => (
+                    <SelectItem key={c.id} value={String(c.id)}>{c.title}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
