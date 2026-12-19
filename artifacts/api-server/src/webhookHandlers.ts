@@ -17,6 +17,16 @@ const PLATFORM_FEE_PCT = 0.10;
 const STRIPE_FEE_PCT   = 0.029;
 const STRIPE_FEE_FIXED = 1.00; // 1 SAR fixed fee per transaction
 
+/** Billing webhooks must name a real office. The literal fallback `default` is not a tenant. */
+function metadataOfficeId(...candidates: unknown[]): string | null {
+  for (const candidate of candidates) {
+    if (typeof candidate !== "string") continue;
+    const officeId = candidate.trim();
+    if (officeId && officeId !== "default") return officeId;
+  }
+  return null;
+}
+
 function calcRevenue(grossSAR: number) {
   const platformFee = parseFloat((grossSAR * PLATFORM_FEE_PCT).toFixed(2));
   const stripeFee   = parseFloat((grossSAR * STRIPE_FEE_PCT + STRIPE_FEE_FIXED).toFixed(2));
@@ -110,8 +120,11 @@ export class WebhookHandlers {
         /* Subscription checkout — provision tenant */
         const plan     = session?.metadata?.plan ?? session?.metadata?.planId ?? 'basic';
         const email    = session?.customer_email ?? session?.customer_details?.email ?? 'unknown';
-        const officeId = session?.metadata?.officeId ?? 'default';
+        const officeId = metadataOfficeId(session?.metadata?.officeId);
         const grossSAR = (session?.amount_total ?? 0) / 100;
+        if (!officeId) {
+          console.error('[Webhook] checkout.session.completed missing officeId');
+        } else {
 
         console.log(`[Webhook] checkout.session.completed (subscription) — office=${officeId} plan=${plan} amount=${grossSAR} SAR`);
 
@@ -132,6 +145,7 @@ export class WebhookHandlers {
         } catch (err) {
           console.error('[Webhook] checkout provisioning error:', err);
         }
+        }
       }
     }
 
@@ -143,7 +157,10 @@ export class WebhookHandlers {
       const grossSAR = (inv?.amount_paid ?? 0) / 100;
       if (grossSAR <= 0) { /* free plan / zero invoice */ }
       else {
-        const officeId    = inv?.metadata?.officeId ?? inv?.subscription_details?.metadata?.officeId ?? 'default';
+        const officeId    = metadataOfficeId(inv?.metadata?.officeId, inv?.subscription_details?.metadata?.officeId);
+        if (!officeId) {
+          console.error('[Webhook] invoice.paid missing officeId');
+        } else {
         const plan        = inv?.metadata?.plan     ?? inv?.subscription_details?.metadata?.plan     ?? 'unknown';
         const email       = inv?.customer_email ?? 'unknown';
         const periodEnd   = inv?.lines?.data?.[0]?.period?.end
@@ -179,6 +196,7 @@ export class WebhookHandlers {
         } catch (err) {
           console.error('[Webhook] invoice.paid error:', err);
         }
+        }
       }
     }
 
@@ -187,9 +205,12 @@ export class WebhookHandlers {
     ══════════════════════════════════════════════════════════════ */
     if (eventType === 'customer.subscription.updated') {
       const sub      = event.data.object as any;
-      const officeId = sub?.metadata?.officeId ?? 'default';
+      const officeId = metadataOfficeId(sub?.metadata?.officeId);
       const plan     = sub?.metadata?.plan     ?? sub?.metadata?.planId ?? null;
       const status   = sub?.status as string;
+      if (!officeId) {
+        console.error('[Webhook] subscription.updated missing officeId');
+      } else {
 
       console.log(`[Webhook] subscription.updated — office=${officeId} status=${status} plan=${plan}`);
 
@@ -218,6 +239,7 @@ export class WebhookHandlers {
       } catch (err) {
         console.error('[Webhook] subscription.updated error:', err);
       }
+      }
     }
 
     /* ══════════════════════════════════════════════════════════════
@@ -225,7 +247,10 @@ export class WebhookHandlers {
     ══════════════════════════════════════════════════════════════ */
     if (eventType === 'customer.subscription.deleted') {
       const sub      = event.data.object as any;
-      const officeId = sub?.metadata?.officeId ?? 'default';
+      const officeId = metadataOfficeId(sub?.metadata?.officeId);
+      if (!officeId) {
+        console.error('[Webhook] subscription.deleted missing officeId');
+      } else {
       try {
         await db.execute(sql`
           UPDATE subscriptions SET status = 'cancelled' WHERE office_id = ${officeId}
@@ -234,6 +259,7 @@ export class WebhookHandlers {
       } catch (err) {
         console.error('[Webhook] subscription.deleted error:', err);
       }
+      }
     }
 
     /* ══════════════════════════════════════════════════════════════
@@ -241,8 +267,11 @@ export class WebhookHandlers {
     ══════════════════════════════════════════════════════════════ */
     if (eventType === 'invoice.payment_failed') {
       const inv       = event.data.object as any;
-      const officeId  = inv?.metadata?.officeId ?? 'default';
+      const officeId  = metadataOfficeId(inv?.metadata?.officeId);
       const attempt   = inv?.attempt_count ?? 1;
+      if (!officeId) {
+        console.error('[Webhook] invoice.payment_failed missing officeId');
+      } else {
 
       try {
         /* TRANSACTION: subscription status + notification are atomic */
@@ -268,6 +297,7 @@ export class WebhookHandlers {
       } catch (err) {
         console.error('[Webhook] payment_failed error:', err);
       }
+      }
     }
 
     /* ══════════════════════════════════════════════════════════════
@@ -275,8 +305,11 @@ export class WebhookHandlers {
     ══════════════════════════════════════════════════════════════ */
     if (eventType === 'customer.subscription.trial_will_end') {
       const sub      = event.data.object as any;
-      const officeId = sub?.metadata?.officeId ?? 'default';
+      const officeId = metadataOfficeId(sub?.metadata?.officeId);
       const trialEnd = new Date((sub?.trial_end ?? 0) * 1000).toLocaleDateString('ar-SA');
+      if (!officeId) {
+        console.error('[Webhook] subscription.trial_will_end missing officeId');
+      } else {
       try {
         await db.execute(sql`
           INSERT INTO plan_notifications (office_id, type, old_plan, new_plan, title, message, is_read)
@@ -284,7 +317,10 @@ export class WebhookHandlers {
             'تنتهي فترة التجربة قريباً ⏰',
             ${`تنتهي فترة تجربتك المجانية في ${trialEnd}. أضف بيانات الدفع للاستمرار.`}, FALSE)
         `).catch(() => {});
-      } catch { /* non-critical */ }
+      } catch (err) {
+        console.error('[Webhook] trial_will_end error:', err);
+      }
+      }
     }
 
     /* ══════════════════════════════════════════════════════════════
