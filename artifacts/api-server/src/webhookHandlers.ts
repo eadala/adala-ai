@@ -573,7 +573,7 @@ async function handleOfficeServicePayment(opts: {
   const caseId    = randomUUID();
 
   await db.execute(sql`
-    INSERT INTO cases (id, title, description, case_type, status, client_name, created_by, source, store_order_id)
+    INSERT INTO cases (id, title, description, case_type, status, client_name, office_id, created_by, source, store_order_id)
     VALUES (
       ${caseId},
       ${caseTitle},
@@ -581,6 +581,7 @@ async function handleOfficeServicePayment(opts: {
       'civil',
       'open',
       ${clientName || null},
+      ${officeId},
       ${officeId},
       'store',
       ${orderRow.id as string}

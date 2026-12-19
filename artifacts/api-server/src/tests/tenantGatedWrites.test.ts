@@ -30,6 +30,9 @@ function createMockDb(opts: { existingRows?: Record<string, unknown>[] } = {}) {
       if (text.includes("SELECT id FROM client_comm_settings") || text.includes("SELECT id FROM client_portal_tokens")) {
         return opts.existingRows ?? [];
       }
+      if (text.includes("FROM cases") || text.includes("FROM clients") || text.includes("FROM client_accounts")) {
+        return opts.existingRows ?? [{ id: "owned" }];
+      }
       return [];
     },
   };
@@ -112,11 +115,29 @@ console.log("\n═══ linkClientCase: resolved office → client_case_links.o
     { resolveTenantId, db: mock },
   );
   assert.deepEqual(outcome, { officeId: OFFICE_ID });
-  assert.equal(mock.captured.length, 1);
-  assert.ok(mock.captured[0].text.includes("INSERT INTO client_case_links"));
-  assert.ok(mock.captured[0].text.includes(OFFICE_ID), "insert must use the exact resolved office id");
-  assert.doesNotMatch(mock.captured[0].text, new RegExp(USER_ID), "insert must never embed the Clerk user id as office_id");
+  const insertCall = mock.captured.find((c) => c.text.includes("INSERT INTO client_case_links"));
+  assert.ok(insertCall, "owned case and client must insert the case link");
+  assert.ok(insertCall.text.includes(OFFICE_ID), "insert must use the exact resolved office id");
+  assert.doesNotMatch(insertCall.text, new RegExp(USER_ID), "insert must never embed the Clerk user id as office_id");
   console.log("  ✅ resolveTenantId → office id: client_case_links.office_id is that exact office id");
+}
+
+console.log("\n═══ linkClientCase: case outside the office → no insert executed ═══");
+
+{
+  const mock = createMockDb({ existingRows: [] });
+  const resolveTenantId = async () => OFFICE_ID;
+  const outcome = await linkClientCase(
+    { userId: USER_ID, clientId: "client-1", caseId: "case-foreign", portalTokenId: null, portalToken: null },
+    { resolveTenantId, db: mock },
+  );
+  assert.equal(outcome, null, "a case outside the resolved office must deny the link");
+  assert.equal(
+    mock.captured.some((c) => c.text.includes("INSERT INTO client_case_links")),
+    false,
+    "no client_case_links insert may run when the case is not owned by the office",
+  );
+  console.log("  ✅ foreign case: linking denied and no insert executed");
 }
 
 console.log("\n═══ insertForResolvedOffice (messages POST gate): null resolution → insert never invoked ═══");

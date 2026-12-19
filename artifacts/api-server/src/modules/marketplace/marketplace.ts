@@ -275,14 +275,16 @@ router.patch("/marketplace/orders/:id", requireAuth, async (req: Request, res: R
           const sellerOfficeId = await resolveTenantId(userId).catch(() => null);
           if (!sellerOfficeId) throw new Error("cannot resolve tenant");
           await db.execute(sql`
-            INSERT INTO cases (id, title, case_type, client_name, status, notes, office_id, created_at, updated_at)
+            INSERT INTO cases (id, title, case_type, client_name, status, description, office_id, created_at, updated_at)
             VALUES (${caseId}, ${"خدمة: " + (order.service_title ?? "خدمة قانونية")}, 'other',
                    ${order.buyer_name}, 'open',
                    ${"طلب عبر المتجر · " + (order.buyer_email ?? "") + " · " + (order.buyer_phone ?? "")},
                    ${sellerOfficeId}, NOW(), NOW())
           `);
           await db.execute(sql`UPDATE marketplace_orders SET case_id = ${caseId} WHERE id = ${String(req.params.id)}`);
-        } catch {}
+        } catch (caseErr: any) {
+          return res.status(500).json({ error: caseErr.message || "تعذر إنشاء قضية الطلب" });
+        }
       }
     }
     res.json({ success: true });
@@ -404,14 +406,16 @@ router.post("/marketplace/deals/:id/accept", requireAuth, async (req: Request, r
       const dealOfficeId = await resolveTenantId(userId).catch(() => null);
       if (!dealOfficeId) throw new Error("cannot resolve tenant");
       await db.execute(sql`
-        INSERT INTO cases (id, title, case_type, client_name, status, notes, office_id, created_at, updated_at)
+        INSERT INTO cases (id, title, case_type, client_name, status, description, office_id, created_at, updated_at)
         VALUES (${caseId}, ${"صفقة: " + (deal.service_title ?? "خدمة قانونية")}, 'other',
                ${deal.buyer_name}, 'open',
                ${"صفقة متفق عليها · " + finalPrice + " ر.س · " + (deal.buyer_email ?? "") + " · " + (deal.buyer_phone ?? "")},
                ${dealOfficeId}, NOW(), NOW())
       `);
       await db.execute(sql`UPDATE marketplace_deals SET case_id = ${caseId} WHERE id = ${String(req.params.id)}`);
-    } catch {}
+    } catch (caseErr: any) {
+      return res.status(500).json({ error: caseErr.message || "تعذر إنشاء قضية الصفقة" });
+    }
 
     res.json({ success: true, finalPrice, caseId });
   } catch (e: any) {

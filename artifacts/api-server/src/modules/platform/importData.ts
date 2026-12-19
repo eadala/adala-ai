@@ -2,6 +2,7 @@ import { requireAuth, requireAuthWithTenant } from "../../middlewares/requireAut
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
+import { randomUUID } from "crypto";
 
 const router = Router();
 
@@ -21,6 +22,8 @@ router.post("/import/clients", requireAuthWithTenant, async (req, res) => {
     if (rows.length > 500)
       return res.status(400).json({ error: "الحد الأقصى 500 سجل في كل مرة" });
 
+    const tenantId = (req as any).tenantId as string;
+    if (!tenantId) return res.status(401).json({ error: "غير مصرح" });
     let inserted = 0, errors: string[] = [];
     for (const r of rows) {
       try {
@@ -29,11 +32,9 @@ router.post("/import/clients", requireAuthWithTenant, async (req, res) => {
         const email = (r.email || r.البريد || r.Email || "").trim() || null;
         const phone = (r.phone || r.الهاتف || r.Phone || "").trim() || null;
         const type  = (r.type || r.النوع || r.Type || "individual").trim();
-        const city  = (r.city || r.المدينة || r.City || "").trim() || null;
         await db.execute(sql`
-          INSERT INTO clients (full_name, email, phone, type, city, status, office_id)
-          VALUES (${name}, ${email}, ${phone}, ${type}, ${city}, 'active', 'default')
-          ON CONFLICT DO NOTHING
+          INSERT INTO clients (full_name, email, phone, type, status, office_id)
+          VALUES (${name}, ${email}, ${phone}, ${type}, 'active', ${tenantId})
         `);
         inserted++;
       } catch (e: any) { errors.push(e.message); }
@@ -51,6 +52,8 @@ router.post("/import/cases", requireAuthWithTenant, async (req, res) => {
     if (rows.length > 500)
       return res.status(400).json({ error: "الحد الأقصى 500 سجل في كل مرة" });
 
+    const tenantId = (req as any).tenantId as string;
+    if (!tenantId) return res.status(401).json({ error: "غير مصرح" });
     let inserted = 0, errors: string[] = [];
     for (const r of rows) {
       try {
@@ -62,9 +65,8 @@ router.post("/import/cases", requireAuthWithTenant, async (req, res) => {
         const court       = (r.court || r.المحكمة || r.Court || "").trim() || null;
         const description = (r.description || r.الوصف || r.Description || "").trim() || null;
         await db.execute(sql`
-          INSERT INTO cases (title, case_number, type, status, court, description, office_id)
-          VALUES (${title}, ${caseNumber}, ${caseType}, ${status}, ${court}, ${description}, 'default')
-          ON CONFLICT DO NOTHING
+          INSERT INTO cases (id, title, case_number, case_type, status, court_name, description, office_id)
+          VALUES (${randomUUID()}, ${title}, ${caseNumber}, ${caseType}, ${status}, ${court}, ${description}, ${tenantId})
         `);
         inserted++;
       } catch (e: any) { errors.push(e.message); }

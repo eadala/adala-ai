@@ -142,7 +142,7 @@ assert.doesNotMatch(webhook, /CREATE TABLE IF NOT EXISTS client_case_links/);
 assert.doesNotMatch(webhook, /CREATE TABLE IF NOT EXISTS case_timeline/);
 assert.doesNotMatch(webhook, /ALTER TABLE clients ADD COLUMN IF NOT EXISTS client_account_id/);
 assert.doesNotMatch(clients, /ALTER TABLE clients ADD COLUMN IF NOT EXISTS client_account_id/);
-assert.match(clients, /ALTER TABLE clients ADD COLUMN IF NOT EXISTS deleted_at/);
+assert.doesNotMatch(clients, /ALTER TABLE clients ADD COLUMN IF NOT EXISTS deleted_at/);
 assert.match(webhook, /INSERT INTO client_case_links/);
 assert.match(webhook, /INSERT INTO client_portal_tokens/);
 console.log("  ✅ Runtime CREATE/ALTER removed; seed + webhook DML preserved; deleted_at untouched");

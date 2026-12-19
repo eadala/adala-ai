@@ -71,7 +71,7 @@ router.get("/org-units/:id/stats", requireAuthWithTenant, async (req, res) => {
     const unit = await sqlOne(sql`SELECT id FROM organization_units WHERE id = ${id} AND firm_id = ${tid}`);
     if (!unit) return res.status(404).json({ error: "الوحدة غير موجودة" });
     /* Records are not assigned to organization units in the migrated schema. */
-    res.json({ cases: 0, clients: 0, contracts: 0, invoices: 0, revenue: 0 });
+    res.json({ cases: null, clients: null, contracts: null, invoices: null, revenue: null });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
@@ -86,8 +86,8 @@ router.get("/org-units-dashboard", requireAuthWithTenant, async (req, res) => {
       sqlAll(sql`SELECT type, COUNT(*)::int as count FROM organization_units WHERE firm_id = ${tid} GROUP BY type ORDER BY count DESC`),
       sqlAll(sql`
         SELECT o.id, o.name, o.type, o.status,
-          0::int as cases_count,
-          0::int as clients_count
+          NULL::int as cases_count,
+          NULL::int as clients_count
         FROM organization_units o
         WHERE o.firm_id = ${tid} AND o.status = 'active'
         ORDER BY o.name ASC
