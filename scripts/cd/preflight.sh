@@ -18,6 +18,13 @@ blockers=[]
 if os.environ.get(policy["kill_switch_env"], "").strip() in {"1","true","TRUE","yes","ON"}:
     blockers.append("kill_switch_active")
 
+# Explicit adaptive mode. Unset mode keeps the existing variable gates.
+mode_raw=os.environ.get("ADALA_DEPLOYMENT_MODE", "").strip().upper()
+if mode_raw in {"COMMERCIAL", "MAINTENANCE"}:
+    blockers.append("production_auto_disabled_by_mode:"+mode_raw)
+elif mode_raw and mode_raw != "DEVELOPMENT":
+    blockers.append("invalid_deployment_mode")
+
 # Credential incident
 if policy.get("require_credential_incident_cleared"):
     cleared=os.environ.get(policy["credential_cleared_env"], "").strip().lower()

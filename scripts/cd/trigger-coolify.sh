@@ -9,6 +9,14 @@ if [[ "${ADALA_CD_KILL_SWITCH:-}" == "1" || "${ADALA_CD_KILL_SWITCH:-}" == "true
   echo "RESULT=BLOCKED reason=kill_switch"
   exit 2
 fi
+# Adaptive mode uses the existing activation variables. COMMERCIAL and
+# MAINTENANCE stop automatic production promotion without a source change.
+eval "$(bash "$ROOT/scripts/cd/resolve-deployment-mode.sh")"
+echo "deployment_mode=${DEPLOYMENT_MODE} production_auto=${PRODUCTION_AUTO} reason=${DEPLOYMENT_REASON}"
+if [[ "${DEPLOYMENT_MODE_SOURCE}" == "invalid" || "${DEPLOYMENT_MODE}" == "COMMERCIAL" || "${DEPLOYMENT_MODE}" == "MAINTENANCE" && "${DEPLOYMENT_MODE_SOURCE}" != "derived" ]]; then
+  echo "RESULT=BLOCKED reason=${DEPLOYMENT_REASON}"
+  exit 2
+fi
 if [[ "${ADALA_CREDENTIAL_INCIDENT_CLEARED:-}" != "true" && "${ADALA_CREDENTIAL_INCIDENT_CLEARED:-}" != "1" ]]; then
   echo "RESULT=BLOCKED reason=credential_incident_not_cleared"
   exit 2

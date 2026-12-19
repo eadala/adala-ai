@@ -94,6 +94,7 @@ jobs:
       - name: Preflight
         env:
           ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
+          ADALA_DEPLOYMENT_MODE: ${{ vars.ADALA_DEPLOYMENT_MODE }}
           ADALA_CREDENTIAL_INCIDENT_CLEARED: ${{ vars.ADALA_CREDENTIAL_INCIDENT_CLEARED }}
           ADALA_DB_BACKUP_VERIFIED: ${{ vars.ADALA_DB_BACKUP_VERIFIED }}
           GITHUB_REF_NAME: deploy/production
@@ -115,6 +116,7 @@ jobs:
       - name: Trigger Coolify webhook
         env:
           ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
+          ADALA_DEPLOYMENT_MODE: ${{ vars.ADALA_DEPLOYMENT_MODE }}
           ADALA_CREDENTIAL_INCIDENT_CLEARED: ${{ vars.ADALA_CREDENTIAL_INCIDENT_CLEARED }}
           ADALA_CD_ACTIVE: ${{ vars.ADALA_CD_ACTIVE }}
           COOLIFY_DEPLOY_WEBHOOK_URL: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK_URL }}

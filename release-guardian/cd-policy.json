@@ -14,6 +14,25 @@
   "staging_cd_mechanism": "ci_embedded_job_on_develop_push",
   "staging_cd_job_name": "CD — Staging Coolify",
   "staging_activation_var": "ADALA_STAGING_CD_ACTIVE",
+  "production_activation_var": "ADALA_CD_ACTIVE",
+  "deployment_mode_var": "ADALA_DEPLOYMENT_MODE",
+  "deployment_modes": {
+    "DEVELOPMENT": {
+      "staging_auto": true,
+      "production_auto": true,
+      "note": "Production auto still requires ADALA_CD_ACTIVE and the existing production safety gates"
+    },
+    "COMMERCIAL": {
+      "staging_auto": true,
+      "production_auto": false,
+      "note": "Staging continues; production waits for release authorization"
+    },
+    "MAINTENANCE": {
+      "staging_auto": false,
+      "production_auto": false,
+      "note": "Pauses automatic deploys; ADALA_CD_KILL_SWITCH forces this mode"
+    }
+  },
   "staging_webhook_secret_name": "COOLIFY_STAGING_DEPLOY_WEBHOOK_URL",
   "staging_required": true,
   "owner_waived_independent_staging": false,
