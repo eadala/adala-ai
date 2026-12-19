@@ -380,6 +380,7 @@ router.get("/analytics/clients", requireAuthWithTenant, async (req, res) => {
         WHERE office_id = ${tenantId} AND status = 'paid'
         GROUP BY client_id
       ) inv ON inv.client_id = cl.id
+      WHERE cl.office_id = ${tenantId}
       ORDER BY revenue DESC NULLS LAST, cases_count DESC
       LIMIT 8
     `);

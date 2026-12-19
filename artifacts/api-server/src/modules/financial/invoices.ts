@@ -201,8 +201,19 @@ router.get("/invoices/public/:token", async (req: Request, res: Response) => {
     /* إضافة اسم العميل من جدول العملاء إذا كان id موجوداً */
     const row = rows[0];
     if (!row.client_name && row.client_id) {
-      const cRows = await sqlRows(sql`SELECT full_name FROM clients WHERE id = ${String(row.client_id)}::uuid LIMIT 1`);
-      if (cRows[0]) row.client_name = cRows[0].full_name;
+      // ASEOD: never resolve clients by id alone — bind invoice office_id
+      const officeKey = String(row.office_id ?? "");
+      if (!officeKey) {
+        /* fail closed: leave client_name unset */
+      } else {
+        const cRows = await sqlRows(sql`
+          SELECT full_name FROM clients
+          WHERE id = ${String(row.client_id)}::uuid
+            AND office_id = ${officeKey}
+          LIMIT 1
+        `);
+        if (cRows[0]) row.client_name = cRows[0].full_name;
+      }
     }
 
     res.json(row);
@@ -625,7 +636,10 @@ router.post("/invoices/:id/payment-link", requireAuthWithTenant, async (req: Req
 
     let clientEmail: string | undefined;
     if (invoice.clientId) {
-      const [client] = await db.select().from(clientsTable).where(eq(clientsTable.id, invoice.clientId));
+      const [client] = await db.select().from(clientsTable).where(and(
+        eq(clientsTable.id, invoice.clientId),
+        eq((clientsTable as any).officeId, tenantId),
+      ));
       clientEmail = client?.email ?? undefined;
     }
 

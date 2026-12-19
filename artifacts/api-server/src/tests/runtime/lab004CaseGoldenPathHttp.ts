@@ -354,6 +354,20 @@ async function main() {
       assert.equal(r.json.assignedTo, LAWYER_A);
     });
 
+    await check("reject assignee from another office", async () => {
+      const r = await hit("/api/cases", {
+        method: "POST",
+        user: OWNER_A,
+        tenant: OFFICE_A,
+        body: {
+          title: "تعيين عبر المستأجرين",
+          caseType: "civil",
+          assignedTo: OWNER_B,
+        },
+      });
+      assert.equal(r.status, 400, r.text);
+    });
+
     await check("persistence: case row under office A", async () => {
       const c = await pool.connect();
       try {

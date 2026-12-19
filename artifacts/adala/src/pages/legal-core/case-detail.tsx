@@ -321,11 +321,44 @@ function MessagesChat({ caseId, open, setOpen }: { caseId: string; open: boolean
 /* ══════════════════ SIDEBAR CARDS ══════════════════ */
 
 /* Case info */
-function InfoCard({ c }: { c: any }) {
+function InfoCard({ c, caseId }: { c: any; caseId: string }) {
   const s = STATUS_CFG[c.status] ?? STATUS_CFG.open;
+  const qc = useQueryClient();
+  const updateCase = useUpdateCase();
+  const { toast } = useToast();
+  const { data: officeMembers = [] } = useQuery<{ user_id: string; full_name?: string; email?: string; status?: string }[]>({
+    queryKey: ["office-members-for-cases"],
+    queryFn: async () => {
+      const r = await authFetch(`${BASE}/api/rbac/members`);
+      if (!r.ok) return [];
+      const json = await r.json();
+      return Array.isArray(json) ? json.filter((m: any) => m.status !== "inactive") : [];
+    },
+    staleTime: 60_000,
+  });
+
+  const assigneeLabel = (() => {
+    if (!c.assignedTo) return "—";
+    const m = officeMembers.find(x => x.user_id === c.assignedTo);
+    return m?.full_name || m?.email || c.assignedTo;
+  })();
+
+  const setAssignee = (v: string) => {
+    const assignedTo = v === "__none__" ? "" : v;
+    updateCase.mutate(
+      { id: caseId, data: { assignedTo } as any },
+      {
+        onSuccess: () => {
+          qc.invalidateQueries({ queryKey: getGetCaseQueryKey(caseId) });
+          toast({ title: "✅ تم تحديث المحامي المسؤول" });
+        },
+        onError: () => toast({ variant: "destructive", title: "تعذر تحديث المحامي" }),
+      },
+    );
+  };
+
   const rows = [
     { icon: User,        label: "الموكل",       val: c.clientName ?? "—" },
-    { icon: Scale,       label: "المحامي",       val: c.assignedTo ?? "—" },
     { icon: FileText,    label: "نوع القضية",    val: TYPE_MAP[c.caseType] ?? c.caseType },
     { icon: Clock,       label: "تاريخ الإنشاء", val: c.createdAt ? new Date(c.createdAt).toLocaleDateString("ar-SA") : "—" },
   ];
@@ -345,6 +378,27 @@ function InfoCard({ c }: { c: any }) {
               <span className="text-xs font-medium ms-auto text-end max-w-[140px] truncate">{val}</span>
             </div>
           ))}
+          <div className="flex items-start gap-2.5">
+            <Scale className="h-3.5 w-3.5 text-muted-foreground shrink-0 mt-2" />
+            <span className="text-xs text-muted-foreground mt-2">المحامي</span>
+            <Select
+              value={c.assignedTo || "__none__"}
+              onValueChange={setAssignee}
+              disabled={updateCase.isPending}
+            >
+              <SelectTrigger className="h-8 text-xs ms-auto max-w-[160px]">
+                <SelectValue placeholder={assigneeLabel} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">بدون تعيين</SelectItem>
+                {officeMembers.map(m => (
+                  <SelectItem key={m.user_id} value={m.user_id}>
+                    {m.full_name || m.email || m.user_id}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       </CardContent>
     </Card>
@@ -1053,7 +1107,8 @@ function HearingsSection({
     try {
       await authFetch(`${BASE}/api/cases/${caseId}/hearings/${id}`, { method: "DELETE" });
       refetch();
-      qc.invalidateQueries({ queryKey: ["case", caseId] });
+      qc.invalidateQueries({ queryKey: getGetCaseQueryKey(caseId) });
+      qc.invalidateQueries({ queryKey: ["hearings-calendar"] });
       toast({ title: "تم الحذف" });
     } catch { toast({ variant: "destructive", title: "خطأ" }); }
   };
@@ -1110,7 +1165,8 @@ function HearingsSection({
         onClose={() => { setAddOpen(false); setEditTarget(null); }}
         onSaved={() => {
           refetch();
-          qc.invalidateQueries({ queryKey: ["case", caseId] });
+          qc.invalidateQueries({ queryKey: getGetCaseQueryKey(caseId) });
+          qc.invalidateQueries({ queryKey: ["hearings-calendar"] });
           setAddOpen(false);
           setEditTarget(null);
         }}
@@ -1253,6 +1309,8 @@ function sizeLabel(bytes?: number) {
 function DocumentRow({
   doc, caseId, onDelete,
 }: { doc: any; caseId: string; onDelete: (id: string) => void }) {
+  const { toast } = useToast();
+  const [downloading, setDownloading] = useState(false);
   const dt = new Date(doc.created_at);
   const dateStr = dt.toLocaleDateString("ar-SA", { day: "numeric", month: "short", year: "numeric" });
   const timeStr = dt.toLocaleTimeString("ar-SA", { hour: "2-digit", minute: "2-digit" });
@@ -1261,11 +1319,37 @@ function DocumentRow({
   const rawName: string = doc.file_name ?? "";
   const ext = rawName.split(".").pop()?.toUpperCase() ?? "FILE";
 
-  const download = () => {
-    const a = document.createElement("a");
-    a.href = `${BASE}/api/cases/${caseId}/documents/${doc.id}/download`;
-    a.download = rawName;
-    a.click();
+  // PAEC-001: must use authFetch — naked <a href> omits Clerk Bearer and gets 401.
+  const download = async () => {
+    if (downloading) return;
+    setDownloading(true);
+    try {
+      const r = await authFetch(
+        `${BASE}/api/cases/${caseId}/documents/${doc.id}/download`,
+      );
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({} as { error?: string }));
+        throw new Error(err.error ?? `HTTP ${r.status}`);
+      }
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      try {
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = rawName || "document";
+        a.rel = "noopener";
+        a.click();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    } catch (e: any) {
+      toast({
+        variant: "destructive",
+        title: e?.message ?? "تعذر تحميل المستند",
+      });
+    } finally {
+      setDownloading(false);
+    }
   };
 
   return (
@@ -1303,8 +1387,15 @@ function DocumentRow({
 
       {/* Actions */}
       <div className="flex gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-        <Button variant="ghost" size="sm" className="h-7 w-7 p-0" title="تحميل" onClick={download}>
-          <Download className="h-3.5 w-3.5" />
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 w-7 p-0"
+          title="تحميل"
+          disabled={downloading}
+          onClick={download}
+        >
+          {downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
         </Button>
         <Button
           variant="ghost" size="sm"
@@ -1333,7 +1424,7 @@ function DocumentsSection({
     try {
       await authFetch(`${BASE}/api/cases/${caseId}/documents/${id}`, { method: "DELETE" });
       refetch();
-      qc.invalidateQueries({ queryKey: ["case", caseId] });
+      qc.invalidateQueries({ queryKey: getGetCaseQueryKey(caseId) });
       toast({ title: "تم حذف المستند" });
     } catch { toast({ variant: "destructive", title: "خطأ في الحذف" }); }
   };
@@ -1370,7 +1461,7 @@ function DocumentsSection({
         onClose={() => setAddOpen(false)}
         onSaved={() => {
           refetch();
-          qc.invalidateQueries({ queryKey: ["case", caseId] });
+          qc.invalidateQueries({ queryKey: getGetCaseQueryKey(caseId) });
           setAddOpen(false);
         }}
       />
@@ -1806,7 +1897,7 @@ export default function CaseDetail({ id }: { id: string }) {
 
         {/* ── SIDEBAR ── */}
         <div className="space-y-4">
-          <InfoCard c={c} />
+          <InfoCard c={c} caseId={id} />
           <CourtInfoCard
             c={c}
             caseId={id}

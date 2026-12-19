@@ -33,12 +33,15 @@ async function ensureSchema() {
   } catch {}
 }
 
-async function getSettings() {
+async function getEnabledOfficeSettings(): Promise<any[]> {
   try {
-    return await sqlOne(sql`
-      SELECT * FROM email_notification_settings WHERE office_id = 'default' LIMIT 1
+    // Prefer per-office rows; include legacy 'default' only if present and enabled.
+    return await sqlAll(sql`
+      SELECT * FROM email_notification_settings
+      WHERE enabled = TRUE
+      ORDER BY (office_id = 'default') ASC, office_id ASC
     `);
-  } catch { return null; }
+  } catch { return []; }
 }
 
 function makeTransporter(settings: any) {
@@ -51,10 +54,10 @@ function makeTransporter(settings: any) {
   });
 }
 
-async function alreadySent(type: string, refId: string): Promise<boolean> {
+async function alreadySent(officeId: string, type: string, refId: string): Promise<boolean> {
   const row = await sqlOne(sql`
     SELECT id FROM email_notification_logs
-    WHERE office_id = 'default'
+    WHERE office_id = ${officeId}
       AND type       = ${type}
       AND recipient_ref = ${refId}
       AND sent_at    > NOW() - INTERVAL '23 hours'
@@ -64,6 +67,7 @@ async function alreadySent(type: string, refId: string): Promise<boolean> {
 }
 
 async function logSend(
+  officeId: string,
   type: string, recipient: string, subject: string,
   status: string, error: string | null, refId: string,
 ) {
@@ -71,7 +75,7 @@ async function logSend(
     await db.execute(sql`
       INSERT INTO email_notification_logs
         (office_id, type, recipient, subject, status, error, recipient_ref)
-      VALUES ('default', ${type}, ${recipient}, ${subject}, ${status}, ${error ?? null}, ${refId})
+      VALUES (${officeId}, ${type}, ${recipient}, ${subject}, ${status}, ${error ?? null}, ${refId})
     `);
   } catch {}
 }
@@ -98,7 +102,7 @@ function html(title: string, accent: string, rows: [string, string][], note?: st
     </div></body></html>`;
 }
 
-async function invoiceReminders(settings: any, tr: any) {
+async function invoiceReminders(settings: any, tr: any, officeId: string) {
   const triggers = settings.triggers ?? {};
   if (triggers.invoice_due === false) return 0;
 
@@ -106,8 +110,9 @@ async function invoiceReminders(settings: any, tr: any) {
     SELECT i.id, i.invoice_number, i.total, i.due_date,
            c.email AS client_email, c.full_name AS client_name
     FROM client_invoices i
-    LEFT JOIN clients c ON c.id = i.client_id
-    WHERE i.status NOT IN ('paid','cancelled')
+    LEFT JOIN clients c ON c.id = i.client_id AND c.office_id = i.office_id
+    WHERE i.office_id = ${officeId}
+      AND i.status NOT IN ('paid','cancelled')
       AND i.due_date IS NOT NULL
       AND i.due_date::date BETWEEN CURRENT_DATE + INTERVAL '1 day'
                                 AND CURRENT_DATE + INTERVAL '3 days'
@@ -118,7 +123,7 @@ async function invoiceReminders(settings: any, tr: any) {
     const email = inv.client_email;
     if (!email) continue;
     const refId = `invoice_${inv.id}_due3d`;
-    if (await alreadySent("invoice_due", refId)) continue;
+    if (await alreadySent(officeId, "invoice_due", refId)) continue;
 
     const daysLeft = Math.round(
       (new Date(inv.due_date).getTime() - Date.now()) / 86_400_000,
@@ -144,16 +149,16 @@ async function invoiceReminders(settings: any, tr: any) {
         from: `"${settings.from_name ?? "عدالة AI"}" <${settings.from_email ?? settings.smtp_user}>`,
         to: email, subject, html: body,
       });
-      await logSend("invoice_due", email, subject, "sent", null, refId);
+      await logSend(officeId, "invoice_due", email, subject, "sent", null, refId);
       sent++;
     } catch (e: any) {
-      await logSend("invoice_due", email, subject, "failed", e.message, refId);
+      await logSend(officeId, "invoice_due", email, subject, "failed", e.message, refId);
     }
   }
   return sent;
 }
 
-async function sessionReminders(settings: any, tr: any) {
+async function sessionReminders(settings: any, tr: any, officeId: string) {
   const triggers = settings.triggers ?? {};
   if (triggers.case_session === false) return 0;
 
@@ -162,7 +167,8 @@ async function sessionReminders(settings: any, tr: any) {
            er.email AS reminder_email
     FROM events e
     LEFT JOIN event_reminders er ON er.event_id = e.id
-    WHERE e.start_at::date = CURRENT_DATE + INTERVAL '1 day'
+    WHERE e.office_id = ${officeId}
+      AND e.start_at::date = CURRENT_DATE + INTERVAL '1 day'
       AND e.status != 'cancelled'
   `);
 
@@ -184,7 +190,7 @@ async function sessionReminders(settings: any, tr: any) {
     seen.add(dedup);
 
     const refId = `event_${ev.id}_${email}_tomorrow`;
-    if (await alreadySent("session_tomorrow", refId)) continue;
+    if (await alreadySent(officeId, "session_tomorrow", refId)) continue;
 
     const typeLabel = typeLabels[ev.event_type] ?? "حدث";
     const startTime = new Date(ev.start_at).toLocaleTimeString("ar-SA", {
@@ -207,16 +213,16 @@ async function sessionReminders(settings: any, tr: any) {
         from: `"${settings.from_name ?? "عدالة AI"}" <${settings.from_email ?? settings.smtp_user}>`,
         to: email, subject, html: body,
       });
-      await logSend("session_tomorrow", email, subject, "sent", null, refId);
+      await logSend(officeId, "session_tomorrow", email, subject, "sent", null, refId);
       sent++;
     } catch (e: any) {
-      await logSend("session_tomorrow", email, subject, "failed", e.message, refId);
+      await logSend(officeId, "session_tomorrow", email, subject, "failed", e.message, refId);
     }
   }
   return sent;
 }
 
-async function remindersDue(settings: any, tr: any) {
+async function remindersDue(settings: any, tr: any, officeId: string) {
   const triggers = settings.triggers ?? {};
   if (triggers.reminder_due === false) return 0;
 
@@ -227,7 +233,7 @@ async function remindersDue(settings: any, tr: any) {
     LEFT JOIN users u ON u.clerk_id = r.created_by
     WHERE r.done = FALSE
       AND r.due_date::date = CURRENT_DATE
-      AND r.office_id = 'default'
+      AND r.office_id = ${officeId}
   `);
 
   const priorityLabels: Record<string, string> = {
@@ -240,7 +246,7 @@ async function remindersDue(settings: any, tr: any) {
     const email = rem.user_email || officeEmail;
     if (!email) continue;
     const refId = `reminder_${rem.id}_today`;
-    if (await alreadySent("reminder_due", refId)) continue;
+    if (await alreadySent(officeId, "reminder_due", refId)) continue;
 
     const subject = `تذكير اليوم: ${rem.title}`;
     const detailRows: [string, string][] = [
@@ -258,16 +264,16 @@ async function remindersDue(settings: any, tr: any) {
         from: `"${settings.from_name ?? "عدالة AI"}" <${settings.from_email ?? settings.smtp_user}>`,
         to: email, subject, html: body,
       });
-      await logSend("reminder_due", email, subject, "sent", null, refId);
+      await logSend(officeId, "reminder_due", email, subject, "sent", null, refId);
       sent++;
     } catch (e: any) {
-      await logSend("reminder_due", email, subject, "failed", e.message, refId);
+      await logSend(officeId, "reminder_due", email, subject, "failed", e.message, refId);
     }
   }
   return sent;
 }
 
-async function caseDeadlineReminders(settings: any, tr: any) {
+async function caseDeadlineReminders(settings: any, tr: any, officeId: string) {
   const triggers = settings.triggers ?? {};
   if (triggers.case_deadline === false) return 0;
 
@@ -275,8 +281,9 @@ async function caseDeadlineReminders(settings: any, tr: any) {
     SELECT c.id, c.title, c.case_type, c.next_hearing_date AS next_hearing,
            cl.email AS client_email, cl.full_name AS client_name
     FROM cases c
-    LEFT JOIN clients cl ON cl.id::text = c.client_id::text
-    WHERE c.next_hearing_date IS NOT NULL
+    LEFT JOIN clients cl ON cl.id::text = c.client_id::text AND cl.office_id = c.office_id
+    WHERE c.office_id = ${officeId}
+      AND c.next_hearing_date IS NOT NULL
       AND c.next_hearing_date::date BETWEEN CURRENT_DATE + INTERVAL '1 day'
                                         AND CURRENT_DATE + INTERVAL '3 days'
       AND c.status != 'closed'
@@ -294,7 +301,7 @@ async function caseDeadlineReminders(settings: any, tr: any) {
     const email = cas.client_email || officeEmail;
     if (!email) continue;
     const refId = `case_${cas.id}_hearing`;
-    if (await alreadySent("case_deadline", refId)) continue;
+    if (await alreadySent(officeId, "case_deadline", refId)) continue;
 
     const daysLeft = Math.round(
       (new Date(cas.next_hearing).getTime() - Date.now()) / 86_400_000,
@@ -317,10 +324,10 @@ async function caseDeadlineReminders(settings: any, tr: any) {
         from: `"${settings.from_name ?? "عدالة AI"}" <${settings.from_email ?? settings.smtp_user}>`,
         to: email, subject, html: body,
       });
-      await logSend("case_deadline", email, subject, "sent", null, refId);
+      await logSend(officeId, "case_deadline", email, subject, "sent", null, refId);
       sent++;
     } catch (e: any) {
-      await logSend("case_deadline", email, subject, "failed", e.message, refId);
+      await logSend(officeId, "case_deadline", email, subject, "failed", e.message, refId);
     }
   }
   return sent;
@@ -328,18 +335,28 @@ async function caseDeadlineReminders(settings: any, tr: any) {
 
 export async function runEmailCron(): Promise<{ invoices: number; sessions: number; reminders: number; caseDeadlines: number }> {
   await ensureSchema();
-  const settings = await getSettings();
-  if (!settings?.enabled) return { invoices: 0, sessions: 0, reminders: 0, caseDeadlines: 0 };
+  const allSettings = await getEnabledOfficeSettings();
+  if (!allSettings.length) return { invoices: 0, sessions: 0, reminders: 0, caseDeadlines: 0 };
 
-  const tr = makeTransporter(settings);
-  if (!tr) return { invoices: 0, sessions: 0, reminders: 0, caseDeadlines: 0 };
+  let invoices = 0, sessions = 0, reminders = 0, caseDeadlines = 0;
 
-  const [invoices, sessions, reminders, caseDeadlines] = await Promise.all([
-    invoiceReminders(settings, tr),
-    sessionReminders(settings, tr),
-    remindersDue(settings, tr),
-    caseDeadlineReminders(settings, tr),
-  ]);
+  for (const settings of allSettings) {
+    const officeId = String(settings.office_id ?? "").trim();
+    if (!officeId) continue;
+    const tr = makeTransporter(settings);
+    if (!tr) continue;
+
+    const [inv, sess, rem, deadlines] = await Promise.all([
+      invoiceReminders(settings, tr, officeId),
+      sessionReminders(settings, tr, officeId),
+      remindersDue(settings, tr, officeId),
+      caseDeadlineReminders(settings, tr, officeId),
+    ]);
+    invoices += inv;
+    sessions += sess;
+    reminders += rem;
+    caseDeadlines += deadlines;
+  }
 
   logger.info({ invoices, sessions, reminders, caseDeadlines }, "Email cron run complete");
   return { invoices, sessions, reminders, caseDeadlines };
