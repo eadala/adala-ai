@@ -207,7 +207,8 @@ router.post("/branches/transfer-case", requireAuthWithTenant, async (req, res) =
     const { case_id, target_branch_id } = req.body;
     if (!case_id) return res.status(400).json({ error: "معرّف القضية مطلوب" });
 
-    const caseRow = await sqlOne(sql`SELECT id, title, branch_id FROM cases WHERE id = ${case_id}::uuid AND office_id = ${officeId}`);
+    const caseKey = String(case_id);
+    const caseRow = await sqlOne(sql`SELECT id, title, branch_id FROM cases WHERE id = ${caseKey} AND office_id = ${officeId}`);
     if (!caseRow) return res.status(404).json({ error: "القضية غير موجودة" });
 
     if (target_branch_id) {
@@ -216,8 +217,10 @@ router.post("/branches/transfer-case", requireAuthWithTenant, async (req, res) =
     }
 
     await db.execute(sql`
-      UPDATE cases SET branch_id = ${target_branch_id ? target_branch_id + '::uuid' : null}, updated_at = NOW()
-      WHERE id = ${case_id}::uuid AND office_id = ${officeId}
+      UPDATE cases
+      SET branch_id = ${target_branch_id ? sql`${String(target_branch_id)}::uuid` : sql`NULL`},
+          updated_at = NOW()
+      WHERE id = ${caseKey} AND office_id = ${officeId}
     `);
     res.json({ success: true, case_id, target_branch_id: target_branch_id ?? null });
   } catch (e: any) {
@@ -232,7 +235,8 @@ router.post("/branches/assign-client", requireAuthWithTenant, async (req, res) =
     const { client_id, branch_id } = req.body;
     if (!client_id) return res.status(400).json({ error: "معرّف العميل مطلوب" });
 
-    const client = await sqlOne(sql`SELECT id FROM clients WHERE id = ${parseInt(client_id)} AND office_id = ${officeId}`);
+    const clientKey = String(client_id);
+    const client = await sqlOne(sql`SELECT id FROM clients WHERE id = ${clientKey}::uuid AND office_id = ${officeId}`);
     if (!client) return res.status(404).json({ error: "العميل غير موجود" });
 
     if (branch_id) {
@@ -240,7 +244,11 @@ router.post("/branches/assign-client", requireAuthWithTenant, async (req, res) =
       if (!branch) return res.status(404).json({ error: "الفرع غير موجود" });
     }
 
-    await db.execute(sql`UPDATE clients SET branch_id = ${branch_id ? branch_id + '::uuid' : null} WHERE id = ${parseInt(client_id)} AND office_id = ${officeId}`);
+    await db.execute(sql`
+      UPDATE clients
+      SET branch_id = ${branch_id ? sql`${String(branch_id)}::uuid` : sql`NULL`}
+      WHERE id = ${clientKey}::uuid AND office_id = ${officeId}
+    `);
     res.json({ success: true });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
