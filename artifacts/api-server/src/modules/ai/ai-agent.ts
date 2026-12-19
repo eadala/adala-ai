@@ -185,7 +185,9 @@ async function executeAction(
       const q = params.query || "";
       const rows = await db.execute(sql`
         SELECT id, full_name, email, phone, type, status, created_at
-        FROM clients ${q ? sql`WHERE full_name ILIKE ${"%" + q + "%"} OR email ILIKE ${"%" + q + "%"}` : sql``}
+        FROM clients
+        WHERE office_id = ${officeId}
+          ${q ? sql`AND (full_name ILIKE ${"%" + q + "%"} OR email ILIKE ${"%" + q + "%"})` : sql``}
         ORDER BY created_at DESC LIMIT 10
       `);
       return { success: true, message: `وجدت ${rows.rows?.length ?? 0} عميل`, data: rows.rows };
