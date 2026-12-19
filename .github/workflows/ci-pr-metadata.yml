@@ -1,0 +1,106 @@
+name: CI — PR Metadata
+
+on:
+  pull_request:
+    branches: [main, develop]
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to revalidate
+        required: true
+
+concurrency:
+  group: pr-metadata-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+
+jobs:
+  commit-lint:
+    name: "Gate 10 — Commit Convention"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve pull request number
+        id: pr
+        env:
+          EVENT_PR: ${{ github.event.pull_request.number }}
+          INPUT_PR: ${{ inputs.pr_number }}
+        run: |
+          PR="${EVENT_PR:-$INPUT_PR}"
+          if [ -z "$PR" ]; then
+            echo "pull request number unavailable"
+            exit 1
+          fi
+          echo "number=$PR" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch authoritative PR metadata
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          gh api "repos/${REPO}/pulls/${PR_NUMBER}" > "$RUNNER_TEMP/pr.json"
+          node --input-type=module -e '
+            import { readFileSync, appendFileSync } from "node:fs";
+            const pr = JSON.parse(readFileSync(process.env.RUNNER_TEMP + "/pr.json", "utf8"));
+            if (!pr?.number || !pr?.head?.sha || !pr?.base?.sha || !pr?.base?.ref || typeof pr?.title !== "string") {
+              console.error("authoritative PR metadata incomplete");
+              process.exit(1);
+            }
+            const title = pr.title.replace(/\r?\n/g, " ");
+            appendFileSync(process.env.GITHUB_OUTPUT, `title<<SCDA_TITLE\n${title}\nSCDA_TITLE\nhead=${pr.head.sha}\nbase=${pr.base.ref}\nbasesha=${pr.base.sha}\n`);
+          '
+
+      - name: Load trusted validator
+        id: validator
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ steps.meta.outputs.basesha }}
+          HEAD_SHA: ${{ steps.meta.outputs.head }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/validate-pr-title.mjs"
+          if gh api "repos/${REPO}/contents/scripts/ci/validate-pr-title.mjs?ref=${BASE_SHA}" --jq .content > "$RUNNER_TEMP/validator.b64" 2>/dev/null; then
+            base64 -d "$RUNNER_TEMP/validator.b64" > "$OUT"
+            echo "source=base" >> "$GITHUB_OUTPUT"
+          else
+            # Bootstrap only: base does not yet contain the validator introduced by this repair.
+            gh api "repos/${REPO}/contents/scripts/ci/validate-pr-title.mjs?ref=${HEAD_SHA}" --jq .content > "$RUNNER_TEMP/validator.b64"
+            base64 -d "$RUNNER_TEMP/validator.b64" > "$OUT"
+            echo "source=bootstrap-head" >> "$GITHUB_OUTPUT"
+            echo "validator loaded from PR head because base does not contain it yet"
+          fi
+          test -s "$OUT"
+
+      - name: Recheck metadata did not change
+        id: recheck
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          EXPECT_TITLE: ${{ steps.meta.outputs.title }}
+          EXPECT_HEAD: ${{ steps.meta.outputs.head }}
+          EXPECT_BASE: ${{ steps.meta.outputs.base }}
+        run: |
+          gh api "repos/${REPO}/pulls/${PR_NUMBER}" > "$RUNNER_TEMP/pr2.json"
+          node --input-type=module -e '
+            import { readFileSync, appendFileSync } from "node:fs";
+            const pr = JSON.parse(readFileSync(process.env.RUNNER_TEMP + "/pr2.json", "utf8"));
+            const title = String(pr.title ?? "").replace(/\r?\n/g, " ");
+            if (title !== process.env.EXPECT_TITLE || pr.head?.sha !== process.env.EXPECT_HEAD || pr.base?.ref !== process.env.EXPECT_BASE) {
+              console.error("PR metadata changed during validation");
+              process.exit(1);
+            }
+            appendFileSync(process.env.GITHUB_OUTPUT, `title<<SCDA_TITLE\n${title}\nSCDA_TITLE\n`);
+          '
+
+      - name: Validate current title
+        env:
+          TITLE: ${{ steps.recheck.outputs.title }}
+        run: node "$RUNNER_TEMP/validate-pr-title.mjs"

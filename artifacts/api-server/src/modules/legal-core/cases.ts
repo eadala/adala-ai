@@ -372,7 +372,6 @@ router.get("/cases/:id/hub", requireAuthWithTenant, async (req, res) => {
   try {
     const tenantId = getTenant(req);
     const caseId   = String(req.params.id);
-    const isUuid   = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(caseId);
 
     const [caseRow, invoices, events, documents, tasks, revenues, expenses] = await Promise.all([
       db.execute(sql`SELECT * FROM cases WHERE id = ${caseId} AND office_id = ${tenantId} LIMIT 1`),
@@ -384,11 +383,8 @@ router.get("/cases/:id/hub", requireAuthWithTenant, async (req, res) => {
       db.execute(sql`SELECT id,title,category,amount,date,created_at FROM expenses WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY date DESC LIMIT 20`).catch(() => ({ rows: [] })),
     ]);
 
-    let contractRows: any[] = [];
-    if (isUuid) {
-      const cr = await db.execute(sql`SELECT id,title,type,status,expires_at,created_at FROM contracts WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY created_at DESC`).catch(() => ({ rows: [] }));
-      contractRows = (cr as any).rows ?? [];
-    }
+    const cr = await db.execute(sql`SELECT id,title,type,status,expires_at,created_at FROM contracts WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY created_at DESC`);
+    const contractRows: any[] = (cr as any).rows ?? [];
 
     const found = (caseRow as any).rows?.[0];
     if (!found) return res.status(404).json({ error: "غير موجود" });
@@ -1066,7 +1062,6 @@ router.get("/cases/:id/integration-report", requireAuthWithTenant, async (req, r
   try {
     const tenantId = getTenant(req);
     const caseId   = String(req.params.id);
-    const isUuid   = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(caseId);
 
     const [
       caseRow,
@@ -1096,9 +1091,7 @@ router.get("/cases/:id/integration-report", requireAuthWithTenant, async (req, r
       db.execute(sql`SELECT COUNT(*)::int AS n FROM revenues            WHERE case_id = ${caseId} AND office_id = ${tenantId}`).catch(() => ({ rows: [{ n: 0 }] })),
       db.execute(sql`SELECT COUNT(*)::int AS n FROM expenses            WHERE case_id = ${caseId} AND office_id = ${tenantId}`).catch(() => ({ rows: [{ n: 0 }] })),
       db.execute(sql`SELECT COUNT(*)::int AS n FROM audit_logs          WHERE resource_id = ${caseId}`).catch(() => ({ rows: [{ n: 0 }] })),
-      isUuid
-        ? db.execute(sql`SELECT COUNT(*)::int AS n FROM contracts       WHERE case_id = ${caseId} AND office_id = ${tenantId}`).catch(() => ({ rows: [{ n: 0 }] }))
-        : Promise.resolve({ rows: [{ n: 0 }] }),
+      db.execute(sql`SELECT COUNT(*)::int AS n FROM contracts       WHERE case_id = ${caseId} AND office_id = ${tenantId}`),
       db.execute(sql`SELECT COUNT(*)::int AS n FROM case_timeline       WHERE case_id = ${caseId}`).catch(() => ({ rows: [{ n: 0 }] })),
       db.execute(sql`SELECT COUNT(*)::int AS n FROM ai_tasks            WHERE case_id = ${caseId}`).catch(() => ({ rows: [{ n: 0 }] })),
       db.execute(sql`SELECT health_score FROM case_autopilot_reports    WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY created_at DESC LIMIT 1`).catch(() => ({ rows: [] })),

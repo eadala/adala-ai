@@ -12,6 +12,8 @@
 -- Skips tables with Migration 056 zta_tenant_isolation_* or vault_tenant_isolation.
 -- ENABLE only (no FORCE). Missing tables skipped. Idempotent.
 -- Fail-closed on incompatible rls_* qual. No DROP POLICY / no data rewrite.
+-- Re-apply after Migration 059 keeps an existing fail-closed nullif qual.
+-- 057 still creates the historical fail-open policy only when rls_* is absent.
 -- ═══════════════════════════════════════════════════════════════════════════
 
 BEGIN;
@@ -76,10 +78,18 @@ BEGIN
       AND p.policyname = pol_name;
 
     IF existing_qual IS NOT NULL THEN
-      IF existing_qual !~* tenant_col
-         OR existing_qual !~* 'current_setting'
-         OR existing_qual !~* 'coalesce'
-         OR existing_qual !~* 'bypass_rls' THEN
+      -- Fresh apply still requires the historical fail-open qual.
+      -- After 059, the same policy name is fail-closed (nullif, no empty coalesce).
+      -- Re-apply must leave that later qual in place.
+      IF NOT (
+        existing_qual ~* tenant_col
+        AND existing_qual ~* 'current_setting'
+        AND existing_qual ~* 'bypass_rls'
+        AND (
+          existing_qual ~* 'coalesce'
+          OR (existing_qual ~* 'nullif' AND existing_qual !~* 'coalesce')
+        )
+      ) THEN
         RAISE EXCEPTION
           '057_isolation_rls: BLOCK (reason_code=INCOMPATIBLE_POLICY) — %.%.% wrong qual. No DROP POLICY.',
           rec.tablename, pol_name, tenant_col;

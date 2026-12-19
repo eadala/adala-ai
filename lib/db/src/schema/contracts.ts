@@ -13,7 +13,7 @@ export const contractsTable = pgTable("contracts", {
   expiresAt:   timestamp("expires_at"),
   signedAt:    timestamp("signed_at"),
   clientId:    uuid("client_id"),
-  caseId:      uuid("case_id"),
+  caseId:      text("case_id"),
   officeId:    text("office_id"),
   createdAt:   timestamp("created_at").notNull().defaultNow(),
   updatedAt:   timestamp("updated_at").notNull().defaultNow(),

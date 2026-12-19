@@ -34,6 +34,14 @@ async function sqlAll<T = any>(q: string, params: any[] = []): Promise<T[]> {
   return ((r as any).rows ?? r) as T[];
 }
 
+async function caseBelongsToOffice(caseId: string, officeId: string): Promise<boolean> {
+  const row = await sqlOne(
+    "SELECT id FROM cases WHERE id = $1 AND office_id = $2 AND deleted_at IS NULL LIMIT 1",
+    [caseId, officeId],
+  );
+  return Boolean(row);
+}
+
 // Schema for contract_* tables + contracts column extensions:
 // artifacts/api-server/migrations/004_legal_core_extensions.sql (no Runtime DDL).
 
@@ -908,6 +916,10 @@ router.post("/contracts", requireAuthWithTenant, async (req, res) => {
   try {
     const tid = (req as any).tenantId;
     const { title, type, parties, details, aiGenerate, notes, expiresAt, clientId, caseId, content: bodyContent, templateId, valueAmount, paymentMethod, selectedClauses } = req.body;
+    if (caseId != null && String(caseId).trim() !== "") {
+      const owned = await caseBelongsToOffice(String(caseId), tid);
+      if (!owned) return res.status(404).json({ error: "القضية غير موجودة" });
+    }
     let content = bodyContent ?? "";
 
     if (aiGenerate && !content) {
@@ -933,7 +945,7 @@ ${selectedClauseTexts ? `أضف البنود الاختيارية التالية
       parties: Array.isArray(parties) ? parties : (parties ? String(parties).split(/[،,]/).map((s: string) => s.trim()) : []),
       content, aiGenerated: !!aiGenerate, notes,
       expiresAt: expiresAt ? new Date(expiresAt) : undefined,
-      clientId: clientId ?? undefined, caseId: caseId ?? undefined, officeId: tid,
+      clientId: clientId ?? undefined, caseId: caseId != null && String(caseId).trim() !== "" ? String(caseId) : undefined, officeId: tid,
     } as any).returning() as any);
 
     if (templateId || valueAmount || paymentMethod || selectedClauses) {
@@ -961,7 +973,15 @@ router.patch("/contracts/:id", requireAuthWithTenant, async (req, res) => {
     if (notes !== undefined) add("notes", notes);
     if (expiresAt !== undefined) add("expires_at", expiresAt ? new Date(expiresAt) : null);
     if (clientId !== undefined) add("client_id", clientId);
-    if (caseId !== undefined) add("case_id", caseId);
+    if (caseId !== undefined) {
+      if (caseId != null && String(caseId).trim() !== "") {
+        const owned = await caseBelongsToOffice(String(caseId), tid);
+        if (!owned) return res.status(404).json({ error: "القضية غير موجودة" });
+        add("case_id", String(caseId));
+      } else {
+        add("case_id", null);
+      }
+    }
     if (valueAmount !== undefined) add("value_amount", valueAmount);
     if (paymentMethod !== undefined) add("payment_method", paymentMethod);
     if (isLocked !== undefined) add("is_locked", isLocked);

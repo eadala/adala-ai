@@ -106,7 +106,7 @@ async function syncClientTwin(officeId: string, clientId: string) {
     SELECT
       COALESCE(SUM(total_amount),0)                       AS total_invoiced,
       COALESCE(SUM(total_amount) FILTER (WHERE status='paid'),0) AS total_paid
-    FROM client_invoices WHERE client_id = ${clientId} AND office_id = ${officeId}
+    FROM client_invoices WHERE client_id = ${clientId}::uuid AND office_id = ${officeId}
   `).catch(() => ({ rows: [{}] as any[] }));
 
   const cs = (caseStats[0] ?? {}) as any;

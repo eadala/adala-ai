@@ -110,7 +110,7 @@ async function invoiceReminders(settings: any, tr: any, officeId: string) {
     SELECT i.id, i.invoice_number, i.total, i.due_date,
            c.email AS client_email, c.full_name AS client_name
     FROM client_invoices i
-    LEFT JOIN clients c ON c.id::text = i.client_id AND c.office_id = i.office_id
+    LEFT JOIN clients c ON c.id = i.client_id AND c.office_id = i.office_id
     WHERE i.office_id = ${officeId}
       AND i.status NOT IN ('paid','cancelled')
       AND i.due_date IS NOT NULL

@@ -15,3 +15,4 @@ export * from "./office";
 export * from "./admin";
 export * from "./backup";
 export * from "./accounting";
+export * from "./reminders";
