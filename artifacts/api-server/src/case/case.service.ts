@@ -84,7 +84,7 @@ export class CaseService {
     const { sql } = await import("drizzle-orm");
     const r = await db.execute(sql`
       SELECT full_name FROM clients
-      WHERE id = ${clientId}::uuid
+      WHERE id::text = ${clientId}
         AND office_id = ${this.tenantId}
         AND deleted_at IS NULL
       LIMIT 1
@@ -103,7 +103,7 @@ export class CaseService {
       SELECT ${clientId}, ${caseId}, NULL, NULL, ${this.tenantId}
       WHERE EXISTS (
         SELECT 1 FROM clients
-        WHERE id = ${clientId}::uuid
+        WHERE id::text = ${clientId}
           AND office_id = ${this.tenantId}
           AND deleted_at IS NULL
       )
@@ -151,16 +151,43 @@ export class CaseService {
       const settings: any = ((settingsR as any).rows ?? settingsR)?.[0];
       if (!settings?.enabled) return;
 
-      if (!c.clientName || !String(c.clientName).trim()) return;
-
-      // ASEOD: bind office_id; fetch up to 2 rows so ambiguous same-tenant names fail closed.
-      const clientR = await db.execute(sql`
-        SELECT phone, office_id FROM clients
-        WHERE full_name = ${c.clientName}
-          AND office_id = ${this.tenantId}
-          AND phone IS NOT NULL
+      // Prefer the stable case-client link. Name match remains only for
+      // historical cases that have no link, and still fails closed on ambiguity.
+      const linkedR = await db.execute(sql`
+        SELECT DISTINCT cl.phone, cl.office_id
+        FROM client_case_links ccl
+        INNER JOIN clients cl
+          ON cl.office_id = ${this.tenantId}
+         AND (
+           cl.id::text = ccl.client_id
+           OR (
+             cl.client_account_id IS NOT NULL
+             AND cl.client_account_id <> ''
+             AND cl.client_account_id = ccl.client_id
+           )
+         )
+        WHERE ccl.case_id = ${c.id}
+          AND ccl.office_id = ${this.tenantId}
+          AND cl.deleted_at IS NULL
+          AND cl.phone IS NOT NULL
         LIMIT 2
       `);
+      const linkedRows = (((linkedR as any).rows ?? linkedR) ?? []) as Array<{
+        phone?: string | null;
+        office_id?: string | null;
+      }>;
+
+      let clientR = linkedR;
+      if (linkedRows.length === 0) {
+        if (!c.clientName || !String(c.clientName).trim()) return;
+        clientR = await db.execute(sql`
+          SELECT phone, office_id FROM clients
+          WHERE full_name = ${c.clientName}
+            AND office_id = ${this.tenantId}
+            AND phone IS NOT NULL
+          LIMIT 2
+        `);
+      }
       const rows = (((clientR as any).rows ?? clientR) ?? []) as Array<{
         phone?: string | null;
         office_id?: string | null;

@@ -664,6 +664,13 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
   -f artifacts/api-server/migrations/066_invoice_payments_invoice_id_text.sql
 
+# 67) client_case_links.client_id accepts an office clients.id
+#    Apply after 038. Drops only the portal-account foreign key so office case
+#    creation can store clients.id. Portal links keep storing client_accounts.id.
+#    Re-apply 067 after any replay of 038.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -f artifacts/api-server/migrations/067_client_case_links_office_client_id.sql
+
 # 54) تحقق بعد التنفيذ
 bash scripts/db/verify-schema.sh
 ```
@@ -731,6 +738,7 @@ bash scripts/db/verify-schema.sh
 | `062_reminders_case_id_text.sql` | Owns boot-created `reminders`. Creates the table with `case_id TEXT` to match `cases.id`. Converts legacy INTEGER/BIGINT `case_id` with exact `::text`. Preserves orphan and cross-office values; no validating FK. Adds `idx_reminders_office_due`. Preflight: `scripts/db/preflight-migration-062.sql`. |
 | `059_rls_fail_closed_empty_tenant.sql` | ADR-001. Replaces fail-open `rls_*` policies (empty/missing tenant OR) with `nullif` match + `bypass_rls`. Skips 056 vault/zta. No FORCE. Requires app fail-closed GUC + explicit SA/webhook bypass. Preflight: `scripts/db/preflight-migration-059.sql`. |
 | `060_vault_rls_fail_closed.sql` | Closes 056 `vault_tenant_isolation` empty/NULL OR (undercuts zta when both PERMISSIVE). Leaves `adala_tenant_ok` vaults untouched; zta_* unchanged. Preflight: `scripts/db/preflight-migration-060.sql`. |
+| `067_client_case_links_office_client_id.sql` | Drops `client_case_links_client_id_fkey` so the TEXT link column can store either `clients.id` or `client_accounts.id`. Keeps `UNIQUE (client_id, case_id)` and existing rows. Apply after 038; re-apply after any 038 replay. |
 
 > **Deferred indexes (not in 010):** `idx_tasks_office_due` and
 > `idx_tasks_status` are now owned by **015** with the formal `tasks` table.

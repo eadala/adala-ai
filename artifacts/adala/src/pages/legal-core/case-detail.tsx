@@ -358,7 +358,9 @@ function InfoCard({ c, caseId }: { c: any; caseId: string }) {
   };
 
   const rows = [
-    { icon: User,        label: "الموكل",       val: c.clientName ?? "—" },
+    { icon: User,        label: "الموكل",       val: c.clientId ? (
+      <Link href={`/clients/${c.clientId}`} className="text-primary hover:underline">{c.clientName ?? "ملف العميل"}</Link>
+    ) : (c.clientName ?? "—") },
     { icon: FileText,    label: "نوع القضية",    val: TYPE_MAP[c.caseType] ?? c.caseType },
     { icon: Clock,       label: "تاريخ الإنشاء", val: c.createdAt ? new Date(c.createdAt).toLocaleDateString("ar-SA") : "—" },
   ];
@@ -1833,9 +1835,15 @@ export default function CaseDetail({ id }: { id: string }) {
             </span>
             <Badge variant="outline" className="text-xs">{TYPE_MAP[c.caseType as string] ?? c.caseType}</Badge>
             {c.clientName && (
-              <span className="text-xs text-muted-foreground flex items-center gap-1">
-                <User className="h-3 w-3" />{c.clientName as string}
-              </span>
+              c.clientId ? (
+                <Link href={`/clients/${c.clientId}`} className="text-xs text-primary hover:underline flex items-center gap-1">
+                  <User className="h-3 w-3" />{c.clientName as string}
+                </Link>
+              ) : (
+                <span className="text-xs text-muted-foreground flex items-center gap-1">
+                  <User className="h-3 w-3" />{c.clientName as string}
+                </span>
+              )
             )}
           </div>
         </div>

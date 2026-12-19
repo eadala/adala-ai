@@ -19,6 +19,9 @@ export interface Case {
   /** @nullable */
   clientName?: string | null;
   /** @nullable */
+  clientId?: string | null;
+  clientIds?: string[];
+  /** @nullable */
   assignedTo?: string | null;
   createdAt: string;
   /** @nullable */
@@ -32,6 +35,7 @@ export interface CaseInput {
   caseType: string;
   status?: string;
   clientName?: string;
+  clientId?: string;
   assignedTo?: string;
 }
 

@@ -173,10 +173,8 @@ router.get("/cases/stats", requireAuthWithTenant, async (req, res) => {
 router.post("/cases", requireAuthWithTenant, async (req, res) => {
   try {
     const body    = CreateCaseBody.parse(req.body);
-    /* clientId not yet in generated CreateCaseBody — read from raw body */
-    const clientIdRaw = (req.body as { clientId?: unknown } | undefined)?.clientId;
-    const clientId = typeof clientIdRaw === "string" && clientIdRaw.trim()
-      ? clientIdRaw.trim()
+    const clientId = typeof body.clientId === "string" && body.clientId.trim()
+      ? body.clientId.trim()
       : undefined;
     const created = await getService(req).createCase({
       title:       body.title,
@@ -227,6 +225,27 @@ router.get("/cases/:id", requireAuthWithTenant, async (req, res) => {
     const c = raw[0];
     if (!c) return res.status(404).json({ error: "غير موجود" });
 
+    const linked = await db.execute(sql`
+      SELECT DISTINCT cl.id::text AS client_id
+      FROM client_case_links ccl
+      INNER JOIN clients cl
+        ON cl.office_id = ${tenantId}
+       AND (
+         cl.id::text = ccl.client_id
+         OR (
+           cl.client_account_id IS NOT NULL
+           AND cl.client_account_id <> ''
+           AND cl.client_account_id = ccl.client_id
+         )
+       )
+      WHERE ccl.case_id = ${id}
+        AND ccl.office_id = ${tenantId}
+        AND cl.deleted_at IS NULL
+    `);
+    const clientIds = (((linked as any).rows ?? []) as Array<{ client_id: string }>)
+      .map((row) => String(row.client_id));
+    const clientId = clientIds.length === 1 ? clientIds[0] : null;
+
     const orderDetails = c.order_db_id ? {
       id:            c.order_db_id,
       serviceName:   c.order_service_name ?? null,
@@ -241,7 +260,7 @@ router.get("/cases/:id", requireAuthWithTenant, async (req, res) => {
     res.json({
       id: c.id, title: c.title, description: c.description,
       caseType: c.case_type, status: c.status,
-      clientName: c.client_name, assignedTo: c.assigned_to,
+      clientName: c.client_name, clientId, clientIds, assignedTo: c.assigned_to,
       source: c.source ?? "manual",
       storeOrderId: c.store_order_id ?? null,
       createdBy: c.created_by ?? null,
@@ -378,9 +397,9 @@ router.get("/cases/:id/hub", requireAuthWithTenant, async (req, res) => {
       db.execute(sql`SELECT id,invoice_number,title,total,status,due_date,created_at FROM client_invoices WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY created_at DESC`),
       db.execute(sql`SELECT id,title,event_type,start_at,location,status FROM events WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY start_at DESC LIMIT 20`),
       db.execute(sql`SELECT id,file_name,file_type,file_size,created_at FROM documents WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY created_at DESC LIMIT 20`),
-      db.execute(sql`SELECT id,title,status,priority,assignee_name,due_date,created_at FROM tasks WHERE case_id = ${caseId} AND office_id::text = ${tenantId} ORDER BY created_at DESC LIMIT 30`).catch(() => ({ rows: [] })),
-      db.execute(sql`SELECT id,title,category,amount,date,created_at FROM revenues WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY date DESC LIMIT 20`).catch(() => ({ rows: [] })),
-      db.execute(sql`SELECT id,title,category,amount,date,created_at FROM expenses WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY date DESC LIMIT 20`).catch(() => ({ rows: [] })),
+      db.execute(sql`SELECT id,title,status,priority,assignee_name,due_date,created_at FROM tasks WHERE case_id = ${caseId} AND office_id::text = ${tenantId} ORDER BY created_at DESC LIMIT 30`),
+      db.execute(sql`SELECT id,title,category,amount,date,created_at FROM revenues WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY date DESC LIMIT 20`),
+      db.execute(sql`SELECT id,title,category,amount,date,created_at FROM expenses WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY date DESC LIMIT 20`),
     ]);
 
     const cr = await db.execute(sql`SELECT id,title,type,status,expires_at,created_at FROM contracts WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY created_at DESC`);
