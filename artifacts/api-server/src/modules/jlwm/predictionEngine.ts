@@ -22,15 +22,24 @@ async function getCaseContext(officeId: string, caseId: string) {
   const { rows } = await db.execute(sql`
     SELECT
       c.id, c.title, c.status, c.case_type, c.description,
-      c.created_at, c.hearing_date, c.next_hearing_date,
-      cl.name AS client_name,
+      c.created_at, c.next_hearing_date,
+      cl.full_name AS client_name,
       (SELECT COUNT(*) FROM tasks t WHERE t.case_id::text=c.id::text AND t.office_id=${officeId}) AS task_count,
       (SELECT COUNT(*) FROM tasks t WHERE t.case_id::text=c.id::text AND t.status IN ('done','completed','مكتملة') AND t.office_id=${officeId}) AS completed_tasks,
       (SELECT COUNT(*) FROM events e WHERE e.case_id::text=c.id::text AND e.type IN ('hearing','جلسة') AND e.office_id=${officeId}) AS hearing_count,
-      (SELECT COALESCE(SUM(total_amount),0) FROM client_invoices i WHERE i.case_id::text=c.id::text AND i.office_id=${officeId}) AS invoiced_amount,
+      (SELECT COALESCE(SUM(total),0) FROM client_invoices i WHERE i.case_id::text=c.id::text AND i.office_id=${officeId}) AS invoiced_amount,
       (SELECT COUNT(*) FROM documents d WHERE d.case_id::text=c.id::text AND d.office_id=${officeId}) AS document_count
     FROM cases c
-    LEFT JOIN clients cl ON cl.id::text = c.client_id::text
+    LEFT JOIN LATERAL (
+      SELECT linked.full_name
+      FROM client_case_links ccl
+      INNER JOIN clients linked
+        ON linked.office_id = c.office_id
+       AND (linked.id::text = ccl.client_id OR (linked.client_account_id IS NOT NULL AND linked.client_account_id = ccl.client_id))
+      WHERE ccl.case_id = c.id AND ccl.office_id = c.office_id
+      ORDER BY linked.full_name, linked.id
+      LIMIT 1
+    ) cl ON TRUE
     WHERE c.id::text = ${caseId} AND c.office_id = ${officeId}
     LIMIT 1
   `).catch(() => ({ rows: [] }));
@@ -131,11 +140,23 @@ async function generateCasePredictions(officeId: string, caseId: string): Promis
 
 async function generateChurnPrediction(officeId: string, clientId: string): Promise<Record<string, any>> {
   const { rows: [client] } = await db.execute(sql`
-    SELECT c.id, c.name,
-      (SELECT COUNT(*) FROM cases cs WHERE cs.client_id::text=c.id::text AND cs.office_id=${officeId}) AS total_cases,
-      (SELECT COUNT(*) FROM cases cs WHERE cs.client_id::text=c.id::text AND cs.status='closed' AND cs.office_id=${officeId}) AS closed_cases,
-      (SELECT COALESCE(SUM(total_amount),0) FROM client_invoices i WHERE i.client_id::text=c.id::text AND i.office_id=${officeId}) AS total_invoiced,
-      (SELECT COALESCE(SUM(total_amount),0) FROM client_invoices i WHERE i.client_id::text=c.id::text AND i.status='paid' AND i.office_id=${officeId}) AS total_paid,
+    SELECT c.id, c.full_name AS name,
+      (SELECT COUNT(*) FROM cases cs
+        WHERE cs.office_id=${officeId}
+          AND EXISTS (
+            SELECT 1 FROM client_case_links ccl
+            WHERE ccl.case_id = cs.id AND ccl.office_id = ${officeId}
+              AND (ccl.client_id = c.id::text OR (c.client_account_id IS NOT NULL AND ccl.client_id = c.client_account_id))
+          )) AS total_cases,
+      (SELECT COUNT(*) FROM cases cs
+        WHERE cs.office_id=${officeId} AND cs.status='closed'
+          AND EXISTS (
+            SELECT 1 FROM client_case_links ccl
+            WHERE ccl.case_id = cs.id AND ccl.office_id = ${officeId}
+              AND (ccl.client_id = c.id::text OR (c.client_account_id IS NOT NULL AND ccl.client_id = c.client_account_id))
+          )) AS closed_cases,
+      (SELECT COALESCE(SUM(total),0) FROM client_invoices i WHERE i.client_id::text=c.id::text AND i.office_id=${officeId}) AS total_invoiced,
+      (SELECT COALESCE(SUM(total),0) FROM client_invoices i WHERE i.client_id::text=c.id::text AND i.status='paid' AND i.office_id=${officeId}) AS total_paid,
       (SELECT COUNT(*) FROM client_invoices i WHERE i.client_id::text=c.id::text AND i.status='overdue' AND i.office_id=${officeId}) AS overdue_count
     FROM clients c WHERE c.id::text=${clientId} AND c.office_id=${officeId} LIMIT 1
   `).catch(() => ({ rows: [null] }));

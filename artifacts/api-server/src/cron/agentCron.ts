@@ -162,12 +162,13 @@ async function runInvoiceReminderAgent() {
     const overdueInvoices = await sqlAll(sql`
       SELECT
         ci.id, ci.invoice_number, ci.office_id,
-        ci.total_amount, ci.due_date, ci.status,
-        cl.name AS client_name
+        ci.total, ci.due_date, ci.status,
+        cl.full_name AS client_name
       FROM client_invoices ci
       LEFT JOIN clients cl ON cl.id = ci.client_id
       WHERE ci.status IN ('sent','overdue','partially_paid')
-        AND ci.due_date < NOW()
+        AND ci.due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'
+        AND ci.due_date::date < CURRENT_DATE
       ORDER BY ci.due_date ASC
       LIMIT 100
     `).catch(() => []);
@@ -177,11 +178,12 @@ async function runInvoiceReminderAgent() {
       UPDATE client_invoices
       SET status = 'overdue'
       WHERE status = 'sent'
-        AND due_date < NOW()
+        AND due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'
+        AND due_date::date < CURRENT_DATE
     `);
 
     const totalOverdue = (overdueInvoices as any[]).reduce((sum: number, inv: any) =>
-      sum + parseFloat(String(inv.total_amount ?? "0")), 0
+      sum + parseFloat(String(inv.total ?? "0")), 0
     );
 
     const groupedByOffice = (overdueInvoices as any[]).reduce((acc: Record<string, number>, inv: any) => {

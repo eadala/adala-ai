@@ -123,9 +123,19 @@ router.post("/jlwm/simulate/case/:caseId", requireAuthWithTenant, async (req, re
 
     /* Get case data */
     const { rows: [caseData] } = await db.execute(sql`
-      SELECT c.*, cl.name AS client_name,
-        (SELECT COALESCE(SUM(total_amount),0) FROM client_invoices i WHERE i.case_id::text=c.id::text AND i.office_id=${officeId}) AS invoiced_amount
-      FROM cases c LEFT JOIN clients cl ON cl.id::text=c.client_id::text
+      SELECT c.*, cl.full_name AS client_name,
+        (SELECT COALESCE(SUM(total),0) FROM client_invoices i WHERE i.case_id::text=c.id::text AND i.office_id=${officeId}) AS invoiced_amount
+      FROM cases c
+      LEFT JOIN LATERAL (
+        SELECT linked.full_name
+        FROM client_case_links ccl
+        INNER JOIN clients linked
+          ON linked.office_id = c.office_id
+         AND (linked.id::text = ccl.client_id OR (linked.client_account_id IS NOT NULL AND linked.client_account_id = ccl.client_id))
+        WHERE ccl.case_id = c.id AND ccl.office_id = c.office_id
+        ORDER BY linked.full_name, linked.id
+        LIMIT 1
+      ) cl ON TRUE
       WHERE c.id::text=${caseId} AND c.office_id=${officeId} LIMIT 1
     `).catch(() => ({ rows: [null] }));
 

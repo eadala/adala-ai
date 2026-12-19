@@ -174,7 +174,7 @@ router.post("/jlwm/memory/rebuild", requireAuthWithTenant, async (req, res) => {
 
     /* ── Pull clients ───────────────────────────────────────── */
     const { rows: clients } = await db.execute(sql`
-      SELECT id, name, phone, city
+      SELECT id, full_name AS name, phone
       FROM   clients WHERE office_id = ${officeId} LIMIT 300
     `).catch(() => ({ rows: [] as any[] }));
 
@@ -183,7 +183,7 @@ router.post("/jlwm/memory/rebuild", requireAuthWithTenant, async (req, res) => {
         INSERT INTO jlwm_memory_nodes (office_id, node_type, node_ref, label, properties, importance_score)
         VALUES (${officeId}, 'client', ${String(cl.id)},
                 ${cl.name ?? "عميل"},
-                ${JSON.stringify({ city: cl.city })}::jsonb, 0.8)
+                ${JSON.stringify({})}::jsonb, 0.8)
         ON CONFLICT (office_id, node_type, node_ref)
         DO UPDATE SET label=EXCLUDED.label, properties=EXCLUDED.properties, updated_at=NOW()
         RETURNING id
@@ -192,9 +192,17 @@ router.post("/jlwm/memory/rebuild", requireAuthWithTenant, async (req, res) => {
 
     /* ── Link cases → clients via case_clients join ─────────── */
     const { rows: caseClients } = await db.execute(sql`
-      SELECT c.id AS case_id, c.client_id
+      SELECT c.id AS case_id, cl.id::text AS client_id
       FROM   cases c
-      WHERE  c.office_id = ${officeId} AND c.client_id IS NOT NULL LIMIT 500
+      INNER JOIN client_case_links ccl
+        ON ccl.case_id = c.id AND ccl.office_id = ${officeId}
+      INNER JOIN clients cl
+        ON cl.office_id = ${officeId}
+       AND (
+         cl.id::text = ccl.client_id
+         OR (cl.client_account_id IS NOT NULL AND cl.client_account_id = ccl.client_id)
+       )
+      WHERE  c.office_id = ${officeId} AND c.deleted_at IS NULL LIMIT 500
     `).catch(() => ({ rows: [] as any[] }));
 
     for (const cc of caseClients as any[]) {
