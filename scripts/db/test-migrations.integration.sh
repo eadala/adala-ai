@@ -554,6 +554,10 @@ cleanup_migration_templates() {
     sudo -u postgres psql -c "DROP DATABASE IF EXISTS \"${MIG_TEMPLATE_ALL}\";" >/dev/null 2>&1 || true
     MIG_TEMPLATE_ALL=""
   fi
+  if [[ -n "${MIG_TEMPLATE_038:-}" ]]; then
+    sudo -u postgres psql -c "DROP DATABASE IF EXISTS \"${MIG_TEMPLATE_038}\";" >/dev/null 2>&1 || true
+    MIG_TEMPLATE_038=""
+  fi
 }
 
 ensure_full_schema_template() {
@@ -628,6 +632,67 @@ apply_required_migrations() {
     return 1
   fi
   rm -f "$required" "$applied"
+}
+
+# Historical Migration 038 qualification stops before later migrations.
+# 067 drops client_case_links_client_id_fkey, so the full-schema template is
+# not a valid 038 boundary.
+MIG_APPLY_038_REAL=0
+MIG_TEMPLATE_038=""
+
+apply_required_migrations_through_038() {
+  local base num
+  while IFS= read -r base; do
+    num="${base%%_*}"
+    [[ "$num" =~ ^[0-9]+$ ]] || continue
+    ((10#$num <= 38)) || continue
+    if [[ "$base" == "021_rag_schema_foundation.sql" ]]; then
+      apply_migration_021
+      continue
+    fi
+    if [[ "$base" == "037_financial_remaining_schema_authority.sql" ]]; then
+      prepare_037_payment_invoice_id
+    fi
+    psql_db -f "$ROOT/artifacts/api-server/migrations/$base" >/dev/null
+  done < <(list_required_migrations "$ROOT/artifacts/api-server/migrations")
+}
+
+ensure_038_schema_template() {
+  [[ -n "$MIG_TEMPLATE_038" ]] && return 0
+  local saved_db="$TEST_DB"
+  local saved_url="${DATABASE_URL:-}"
+  MIG_TEMPLATE_038="adala_mig_tmpl_038_$$"
+  sudo -u postgres psql -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"${MIG_TEMPLATE_038}\";" >/dev/null
+  sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"${MIG_TEMPLATE_038}\";" >/dev/null
+  TEST_DB="$MIG_TEMPLATE_038"
+  export DATABASE_URL="$(db_url)"
+  MIG_APPLY_038_REAL=1
+  apply_migrations_through_038
+  MIG_APPLY_038_REAL=0
+  TEST_DB="$saved_db"
+  if [[ -n "$saved_url" ]]; then
+    export DATABASE_URL="$saved_url"
+  else
+    unset DATABASE_URL
+  fi
+}
+
+clone_038_schema_template() {
+  sudo -u postgres psql -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"${TEST_DB}\";" >/dev/null
+  sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"${TEST_DB}\" TEMPLATE \"${MIG_TEMPLATE_038}\";" >/dev/null
+}
+
+apply_migrations_through_038() {
+  if [[ "${MIG_APPLY_038_REAL}" != "1" && -n "${TEST_DB:-}" ]]; then
+    local tables
+    tables="$(public_table_count)"
+    if [[ "$tables" == "0" ]]; then
+      ensure_038_schema_template
+      clone_038_schema_template
+      return 0
+    fi
+  fi
+  apply_required_migrations_through_038
 }
 
 assert_latest_required_migration_applied() {
@@ -2994,10 +3059,10 @@ scenario_migration_038_marketplace_client_portal() {
   trap - EXIT
   teardown_db
 
-  # A: greenfield + idempotent + ALREADY + FK/UNIQUE + client_account_id no invent
+  # A: historical 038 boundary, before 067 drops the portal case-link FK
   setup_db "mig038_fresh"
   trap teardown_db EXIT
-  apply_all_migrations
+  apply_migrations_through_038
   local table_count fk_cnt uq_cnt ca_col
   table_count=$(psql_db -At -c "
     SELECT COUNT(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -3045,7 +3110,7 @@ scenario_migration_038_marketplace_client_portal() {
   # B: missing table SAFE + restore
   setup_db "mig038_miss_tbl"
   trap teardown_db EXIT
-  apply_all_migrations
+  apply_migrations_through_038
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE portal_uploads CASCADE;" >/dev/null
   psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-misstbl.log 2>&1
   grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA' ${MIG_TMP}/preflight038-misstbl.log \
@@ -3059,7 +3124,7 @@ scenario_migration_038_marketplace_client_portal() {
   # B2: missing extension column SAFE
   setup_db "mig038_miss_ext"
   trap teardown_db EXIT
-  apply_all_migrations
+  apply_migrations_through_038
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE clients DROP COLUMN IF EXISTS client_account_id;" >/dev/null
   psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-missext.log 2>&1
   grep -q 'SAFE_AUTO_REPAIR\|PARTIAL_SCHEMA' ${MIG_TMP}/preflight038-missext.log \
@@ -3075,7 +3140,7 @@ scenario_migration_038_marketplace_client_portal() {
   # C: missing UNIQUE + clean data SAFE
   setup_db "mig038_miss_uq"
   trap teardown_db EXIT
-  apply_all_migrations
+  apply_migrations_through_038
   psql_db -v ON_ERROR_STOP=1 -c "
     ALTER TABLE client_accounts DROP CONSTRAINT IF EXISTS client_accounts_email_key;
   " >/dev/null
@@ -3094,7 +3159,7 @@ scenario_migration_038_marketplace_client_portal() {
   # D: incompatible type BLOCK
   setup_db "mig038_badtype"
   trap teardown_db EXIT
-  apply_all_migrations
+  apply_migrations_through_038
   psql_db -v ON_ERROR_STOP=1 -c "
     ALTER TABLE marketplace_services DROP COLUMN title;
     ALTER TABLE marketplace_services ADD COLUMN title INTEGER;
@@ -3117,7 +3182,7 @@ scenario_migration_038_marketplace_client_portal() {
   # E: wrong PK BLOCK
   setup_db "mig038_wrongpk"
   trap teardown_db EXIT
-  apply_all_migrations
+  apply_migrations_through_038
   psql_db -v ON_ERROR_STOP=1 -c "
     ALTER TABLE marketplace_orders DROP CONSTRAINT marketplace_orders_pkey;
     ALTER TABLE marketplace_orders ADD PRIMARY KEY (seller_id, id);
@@ -3140,7 +3205,7 @@ scenario_migration_038_marketplace_client_portal() {
   # F: duplicate UNIQUE email BLOCK
   setup_db "mig038_dup_email"
   trap teardown_db EXIT
-  apply_all_migrations
+  apply_migrations_through_038
   psql_db -v ON_ERROR_STOP=1 -c "
     ALTER TABLE client_accounts DROP CONSTRAINT IF EXISTS client_accounts_email_key;
     INSERT INTO client_accounts (id, email) VALUES ('a1','dup038@example.com'), ('a2','dup038@example.com');
@@ -3165,7 +3230,7 @@ scenario_migration_038_marketplace_client_portal() {
   # G: orphan FK BLOCK
   setup_db "mig038_orphan_fk"
   trap teardown_db EXIT
-  apply_all_migrations
+  apply_migrations_through_038
   psql_db -v ON_ERROR_STOP=1 -c "
     ALTER TABLE client_sessions DROP CONSTRAINT IF EXISTS client_sessions_client_id_fkey;
     INSERT INTO client_sessions (id, client_id, token, expires_at)
@@ -3191,7 +3256,7 @@ scenario_migration_038_marketplace_client_portal() {
   # G2: correct-shape FK NOT VALID → never ALREADY; SAFE FK_VALIDATION_PENDING → validate → READY
   setup_db "mig038_fk_notvalid"
   trap teardown_db EXIT
-  apply_all_migrations
+  apply_migrations_through_038
   psql_db -v ON_ERROR_STOP=1 -c "
     ALTER TABLE client_sessions DROP CONSTRAINT IF EXISTS client_sessions_client_id_fkey;
     ALTER TABLE client_case_links DROP CONSTRAINT IF EXISTS client_case_links_client_id_fkey;
@@ -3227,7 +3292,7 @@ scenario_migration_038_marketplace_client_portal() {
   # G3: incompatible FK (wrong ON DELETE) → BLOCK INCOMPATIBLE_FK; no data rewrite
   setup_db "mig038_fk_badshape"
   trap teardown_db EXIT
-  apply_all_migrations
+  apply_migrations_through_038
   psql_db -v ON_ERROR_STOP=1 -c "
     INSERT INTO client_accounts (id, email) VALUES ('acct-fk038', 'fk038@example.com');
     INSERT INTO client_sessions (id, client_id, token, expires_at)
@@ -3257,7 +3322,7 @@ scenario_migration_038_marketplace_client_portal() {
   # G4: marketplace_orders.notes missing → SAFE PARTIAL; apply restores; READY
   setup_db "mig038_notes_miss"
   trap teardown_db EXIT
-  apply_all_migrations
+  apply_migrations_through_038
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE marketplace_orders DROP COLUMN IF EXISTS notes;" >/dev/null
   psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-notesmiss.log 2>&1
   grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight038-notesmiss.log \
@@ -3280,7 +3345,7 @@ scenario_migration_038_marketplace_client_portal() {
   # G5: marketplace_orders.notes wrong type → BLOCK INCOMPATIBLE_TYPE
   setup_db "mig038_notes_type"
   trap teardown_db EXIT
-  apply_all_migrations
+  apply_migrations_through_038
   psql_db -v ON_ERROR_STOP=1 -c "
     ALTER TABLE marketplace_orders DROP COLUMN notes;
     ALTER TABLE marketplace_orders ADD COLUMN notes INTEGER;
@@ -3303,7 +3368,7 @@ scenario_migration_038_marketplace_client_portal() {
   # F2: duplicate portal token UNIQUE BLOCK + rows preserved
   setup_db "mig038_dup_token"
   trap teardown_db EXIT
-  apply_all_migrations
+  apply_migrations_through_038
   psql_db -v ON_ERROR_STOP=1 -c "
     ALTER TABLE client_portal_tokens DROP CONSTRAINT IF EXISTS client_portal_tokens_token_key;
     INSERT INTO client_portal_tokens (id, case_id, token)
@@ -3329,7 +3394,7 @@ scenario_migration_038_marketplace_client_portal() {
   # F3: duplicate client_case_links(client_id, case_id) BLOCK + rows preserved
   setup_db "mig038_dup_link"
   trap teardown_db EXIT
-  apply_all_migrations
+  apply_migrations_through_038
   psql_db -v ON_ERROR_STOP=1 -c "
     ALTER TABLE client_case_links DROP CONSTRAINT IF EXISTS client_case_links_client_id_case_id_key;
     INSERT INTO client_accounts (id, email) VALUES ('link-acct','link038@example.com');
@@ -3390,6 +3455,19 @@ scenario_migration_038_marketplace_client_portal() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
+  local session_fk case_link_fk link_uq office_link
+  session_fk=$(psql_db -At -c "
+    SELECT COUNT(*) FROM pg_constraint
+    WHERE conname='client_sessions_client_id_fkey' AND contype='f' AND convalidated")
+  case_link_fk=$(psql_db -At -c "
+    SELECT COUNT(*) FROM pg_constraint
+    WHERE conname='client_case_links_client_id_fkey'")
+  link_uq=$(psql_db -At -c "
+    SELECT COUNT(*) FROM pg_constraint
+    WHERE conname='client_case_links_client_id_case_id_key' AND contype='u'")
+  [[ "$session_fk" == "1" ]] && ok "J: session FK remains after the required path" || bad "J: session fk=$session_fk"
+  [[ "$case_link_fk" == "0" ]] && ok "J: required path through 067 drops the portal case-link FK" || bad "J: case-link fk=$case_link_fk"
+  [[ "$link_uq" == "1" ]] && ok "J: client_case_links unique key remains" || bad "J: unique=$link_uq"
   if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig038-p0-present.log 2>&1; then
     ok "J: verify-schema passes with 038 objects"
   else
@@ -3403,6 +3481,25 @@ scenario_migration_038_marketplace_client_portal() {
       && ok "J: P0 fails when client_portal_tokens absent" || bad "J: verify log"
   fi
   apply_migration_038
+  # 038 recreates the portal-only FK. The required path ends at 067, so restore that contract.
+  # Do this before storing an office clients.id link: a later 038 replay fails closed on that row.
+  psql_db -v ON_ERROR_STOP=1 -f "$ROOT/artifacts/api-server/migrations/067_client_case_links_office_client_id.sql" >/dev/null
+  case_link_fk=$(psql_db -At -c "
+    SELECT COUNT(*) FROM pg_constraint
+    WHERE conname='client_case_links_client_id_fkey'")
+  [[ "$case_link_fk" == "0" ]] && ok "J: 067 restored after 038 replay" || bad "J: case-link fk after restore=$case_link_fk"
+  psql_db -v ON_ERROR_STOP=1 -c "
+    INSERT INTO cases (id, office_id, title)
+    VALUES ('legacy-case-067', 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 'قضية ربط');
+    INSERT INTO clients (id, office_id, full_name)
+    VALUES ('33333333-3333-4333-8333-333333333333', 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 'موكل المكتب');
+    INSERT INTO client_case_links (client_id, case_id, office_id)
+    VALUES ('33333333-3333-4333-8333-333333333333', 'legacy-case-067', 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
+  " >/dev/null
+  office_link=$(psql_db -At -c "
+    SELECT client_id FROM client_case_links WHERE case_id='legacy-case-067'")
+  [[ "$office_link" == "33333333-3333-4333-8333-333333333333" ]] \
+    && ok "J: office clients.id link stores after 067" || bad "J: office link=$office_link"
   if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig038-p0-restored.log 2>&1; then
     ok "J: verify-schema passes after 038 restore"
   else
