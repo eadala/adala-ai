@@ -111,6 +111,8 @@
     "test:jlwm-demo-seed-guard": "node --test src/tests/jlwmDemoSeedProdGuard.test.mjs",
     "test:case-autopilot-events-tenant": "node --test src/tests/caseAutopilotEventsTenant.test.mjs",
     "test:case-autopilot-ownership": "node --test src/tests/caseAutopilotOwnership.test.mjs src/tests/caseAutopilotEventsTenant.test.mjs",
+    "test:case-whatsapp-client-tenant": "node --test src/tests/caseWhatsAppClientTenant.test.mjs",
+    "test:aseod-tenant-notify": "node --import tsx --test src/tests/resolveTenantClientPhone.test.mjs src/tests/caseWhatsAppClientTenant.test.mjs src/tests/invoicePublicClientTenant.test.mjs src/tests/telegramCaseNotifyTenant.test.mjs",
     "test:me003-security-negatives": "node --import tsx --test src/tests/me003SecurityNegatives.test.mjs",
     "test:calendar-office-scope": "node --test src/tests/calendarOfficeScopeTenant.test.mjs",
     "test:lab004-case-http": "node --import tsx src/tests/runtime/lab004CaseGoldenPathHttp.ts"
