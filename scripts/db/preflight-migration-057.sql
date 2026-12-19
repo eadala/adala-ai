@@ -46,10 +46,16 @@ BEGIN
 
     IF sample_qual IS NULL THEN
       missing_policies := array_append(missing_policies, 'rls_office_branches');
+    -- Historical 057 qual is fail-open and contains coalesce.
+    -- After 059 the same policy is fail-closed: nullif, bypass_rls, no coalesce.
+    -- Either qual is already correct. Any other qual stays incompatible.
     ELSIF sample_qual !~* 'office_id'
        OR sample_qual !~* 'current_setting'
-       OR sample_qual !~* 'coalesce'
-       OR sample_qual !~* 'bypass_rls' THEN
+       OR sample_qual !~* 'bypass_rls'
+       OR NOT (
+         sample_qual ~* 'coalesce'
+         OR (sample_qual ~* 'nullif' AND sample_qual !~* 'coalesce')
+       ) THEN
       incompatible_policies := array_append(incompatible_policies, 'rls_office_branches');
     END IF;
   END IF;

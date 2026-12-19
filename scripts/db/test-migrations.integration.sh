@@ -8868,7 +8868,9 @@ scenario_migration_057_monitoring_isolation_rls() {
   [[ "$branch_ok" == "t" ]] && ok "A: rls_office_branches present" || bad "A: rls_office_branches missing"
   apply_migration_057
   ok "A: re-run 057 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_057" >/tmp/preflight057-ready.log 2>&1
+  if ! psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_057" >/tmp/preflight057-ready.log 2>&1; then
+    bad "A: preflight failed: $(tail -n 3 /tmp/preflight057-ready.log | tr '\n' ' ')"
+  fi
   grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight057-ready.log \
     && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight057-ready.log | tail -1)"
   grep -q 'MONITORING_ISOLATION_RLS_SCHEMA_READY' /tmp/preflight057-ready.log \
