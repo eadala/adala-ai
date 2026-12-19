@@ -7,6 +7,7 @@ Durable directives (read in order):
 3. `docs/engineering/ADALA_AUTONOMOUS_OPERATIONS_007.md`
 4. `docs/engineering/ADALA_ZERO_TOUCH_DEPLOYMENT_009.md`
 5. **ADALA-MAEE-004** (this file §MAEE) — continuous autonomous delivery; supersedes session-only ASEOD/PAEC prompts for day-to-day execution.
+6. **ADALA-AUPE-041** (this file §AUPE) — standing unified product engineering. It replaces session-only 039/040 instructions and does not replace the non-negotiables above.
 
 ## Non-negotiables
 
@@ -34,16 +35,16 @@ Durable directives (read in order):
 
 Only for: unavailable access, mandatory independent review, Class C / irreversible ops, security incidents needing owner authority, paid infrastructure changes.
 
-## Live checkpoint (update each batch)
+## AUPE-041 — durable platform rules
 
-- Active: land #210/#211/#212 + case vertical slice (LAB-04)
-- Calendar office scope: `47e10d99` on `cursor/maee-calendar-office-scope-da81` → develop
-- Integration tip `develop`: `0bff6714` (#208)
-- Open → `develop`: #210 docs · #211 WhatsApp · #212 unscoped (`44007111`) · calendar PR (this tip)
-- CD path: #209 open (Coolify activation external)
-- Production: **NO-GO** / SHA unverified
-- Next: case workflow gaps (hearings/tasks/status contracts)
-- External blocker: independent review on develop PRs; Coolify via OWNER_CD_ACTIVATION_008
+These are verified contracts. Confirm the current schema before changing them. Do not store batch status, open PR lists, or temporary SHAs in this file.
+
+- Identity: `cases.id` is TEXT. `clients.id` is UUID. `client_accounts.id` is TEXT. `client_case_links.client_id` is TEXT and may hold either `clients.id` or `client_accounts.id`.
+- Relationship: `cases` has no `client_id`. `office_messages` has no `client_id`. The case-client relationship is `client_case_links`, scoped by `office_id`. Match an office client by `clients.id::text` or `clients.client_account_id`.
+- Names and amounts: the client display column is `clients.full_name`. The invoice amount column is `client_invoices.total`. The case hearing column is `cases.next_hearing_date`. `cases.id` has no database default.
+- Confidentiality: a case-client link does not authorize the client portal to read `office_messages`. Portal messages are `messages` rows with `channel = 'portal'`.
+- Authorization: reuse `requireAuthWithTenant`, active `office_members`, and the existing role permissions. Frontend visibility is not authorization. RLS is defense in depth. Do not create a second permission system or duplicate roles.
+- Delivery: land application work on `develop`. Do not merge without the required independent review. Production stays NO-GO until the activation gates pass.
 
 ## Release SHAs (historical)
 
