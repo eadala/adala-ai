@@ -221,7 +221,8 @@ console.log("\n═══ Stage 15.2e source: no unsafe business fallbacks ══
   assert.match(notifListener, /deliverOwnedNotification|notificationOwnership/);
 
   assert.match(tasks, /resolveTaskOfficeId/);
-  assert.match(tasks, /\$\{officeId\}::uuid/);
+  assert.match(tasks, /office_id = \$\{officeId\}/);
+  assert.doesNotMatch(tasks, /\$\{officeId\}::uuid/);
   assert.doesNotMatch(tasks, /office_id IS NULL/);
 
   assert.match(caseTasks, /resolveTaskOfficeId/);
@@ -438,13 +439,16 @@ console.log("\n═══ no office_id NULL is created ═══");
   const tasksSrc = readSrc("modules/operations/tasks.ts");
   const creationSrc = readSrc("agents/autopilotTaskCreation.ts");
   const caseTasksSrc = readSrc("case/modules/tasks.ts");
-  assert.match(tasksSrc, /\$\{officeId\}::uuid/);
+  assert.match(tasksSrc, /VALUES \(\s*\$\{officeId\},/s);
+  assert.doesNotMatch(tasksSrc, /\$\{officeId\}::uuid/);
   assert.doesNotMatch(tasksSrc, /officeId \? sql`\$\{officeId\}::uuid` : sql`NULL`/);
-  assert.match(creationSrc, /\$\{officeId\}::uuid/);
+  assert.match(creationSrc, /\$\{officeId\},/);
+  assert.doesNotMatch(creationSrc, /\$\{officeId\}::uuid/);
   assert.match(creationSrc, /MISSING_CANONICAL_OFFICE_UUID/);
-  assert.match(caseTasksSrc, /\$\{officeId\}::uuid/);
+  assert.match(caseTasksSrc, /\$\{officeId\},/);
+  assert.doesNotMatch(caseTasksSrc, /\$\{officeId\}::uuid/);
   assert.ok(isUuid(OFFICE_UUID));
-  console.log("  ✅ INSERT paths require UUID; NULL office_id never written");
+  console.log("  ✅ INSERT paths write the resolved office id as text; NULL office_id never written");
 }
 
 console.log("\n✅ stage152eIntegration tests passed\n");
