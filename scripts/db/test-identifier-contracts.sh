@@ -21,7 +21,10 @@ for f in \
   066_invoice_payments_invoice_id_text.sql \
   067_client_case_links_office_client_id.sql \
   068_clients_deleted_at_store_case_office.sql \
-  069_case_messages_schema_authority.sql
+  069_case_messages_schema_authority.sql \
+  070_marketplace_buyer_id.sql \
+  071_office_members_self_read.sql \
+  072_documents_case_upload_columns.sql
 do
   [[ -f "$MIG/$f" ]] && ok "migration present: $f" || bad "migration missing: $f"
 done

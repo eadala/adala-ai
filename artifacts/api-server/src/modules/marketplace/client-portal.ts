@@ -11,6 +11,8 @@ import nodemailer from "nodemailer";
 import { getStorageProvider, isObjectStorageConfigured, entityIdToObjectKey, getObjectStorageBucket } from "../../core/storage";
 import { validateUpload } from "../../lib/uploadGuard";
 import { logEndpointError } from "../../lib/endpointErrorLog";
+import { runWithTenant } from "../../core/tenantContext";
+import { setOfficeTenantSession } from "../../lib/tenantSession";
 
 const router = Router();
 
@@ -72,7 +74,10 @@ async function getOfficeUser(req: any) {
     const headerTenant = req.headers?.["x-tenant-id"] as string | undefined;
     const officeId = await resolveTenantId(userId, headerTenant);
     if (!officeId) return null; // fail closed — never substitute auth.userId
-    const mRows = sqlAll(await db.execute(sql`SELECT role FROM office_members WHERE user_id=${userId} AND office_id=${officeId} AND status='active' LIMIT 1`));
+    const { runWithResolvingUser } = await import("../../lib/tenantSession");
+    const mRows = await runWithResolvingUser(userId, async () =>
+      sqlAll(await db.execute(sql`SELECT role FROM office_members WHERE user_id=${userId} AND office_id=${officeId} AND status='active' LIMIT 1`)),
+    );
     let email = "";
     let metaRole: string | undefined;
     let isSA = false;
@@ -156,10 +161,19 @@ router.post("/portal/create-token", requireAuth, async (req: Request, res: Respo
   if (!await checkCommPerm(u, "portal")) {
     res.status(403).json({ error: "ليس لديك صلاحية إنشاء بوابة العملاء — تواصل مع مدير المكتب", code: "NO_PORTAL_PERM" }); return;
   }
+  await setOfficeTenantSession(u.officeId);
+  await runWithTenant({ userId: u.userId, officeId: u.officeId }, async () => {
   try {
     const { caseId, clientEmail, clientName, expiryDays = 30,
             showInvoices = true, showTimeline = true, allowedToUpload = false } = req.body;
     if (!caseId) { res.status(400).json({ error: "caseId مطلوب" }); return; }
+
+    const owned = sqlOne(await db.execute(sql`
+      SELECT id FROM cases
+      WHERE id = ${caseId} AND office_id = ${u.officeId} AND deleted_at IS NULL
+      LIMIT 1
+    `));
+    if (!owned) { res.status(404).json({ error: "القضية غير موجودة" }); return; }
 
     const token = randomUUID().replace(/-/g, "");
     const expiresAt = new Date(Date.now() + expiryDays * 86400000);
@@ -167,10 +181,10 @@ router.post("/portal/create-token", requireAuth, async (req: Request, res: Respo
     await db.execute(sql`
       INSERT INTO client_portal_tokens
         (id, case_id, token, client_email, client_name, expires_at,
-         show_invoices, show_timeline, allowed_to_upload, shared_documents, created_at)
+         show_invoices, show_timeline, allowed_to_upload, shared_documents, office_id, created_at)
       VALUES
         (${randomUUID()}, ${caseId}, ${token}, ${clientEmail ?? null}, ${clientName ?? null},
-         ${expiresAt.toISOString()}, ${showInvoices}, ${showTimeline}, ${allowedToUpload}, '[]', NOW())
+         ${expiresAt.toISOString()}, ${showInvoices}, ${showTimeline}, ${allowedToUpload}, '[]', ${u.officeId}, NOW())
     `);
 
     const baseUrl = `${req.protocol}://${req.get("host")}`;
@@ -178,6 +192,7 @@ router.post("/portal/create-token", requireAuth, async (req: Request, res: Respo
   } catch (e: any) {
         res.status(500).json({ error: e.message });
   }
+  });
 });
 
 // ─── GET /portal/:token (PUBLIC — client-facing) ──────────────────────────────
@@ -304,13 +319,24 @@ router.get("/portal/:token", async (req: Request, res: Response) => {
 
 // ─── GET /portal/tokens/:caseId ───────────────────────────────────────────────
 router.get("/portal/tokens/:caseId", requireAuth, async (req: Request, res: Response) => {
+  const u = await getOfficeUser(req);
+  if (!u) { res.status(401).json({ error: "غير مصادق" }); return; }
   try {
+    const owned = sqlOne(await db.execute(sql`
+      SELECT id FROM cases
+      WHERE id = ${String(req.params.caseId)} AND office_id = ${u.officeId} AND deleted_at IS NULL
+      LIMIT 1
+    `));
+    if (!owned) { res.status(404).json({ error: "القضية غير موجودة" }); return; }
     const rows = await db.execute(sql`
-      SELECT * FROM client_portal_tokens WHERE case_id = ${String(req.params.caseId)} ORDER BY created_at DESC
+      SELECT * FROM client_portal_tokens
+      WHERE case_id = ${String(req.params.caseId)}
+        AND (office_id = ${u.officeId} OR office_id IS NULL)
+      ORDER BY created_at DESC
     `);
     res.json(sqlAll(rows));
-  } catch {
-    res.json([]);
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
   }
 });
 
@@ -322,7 +348,16 @@ router.delete("/portal/tokens/:id", requireAuth, async (req: Request, res: Respo
     res.status(403).json({ error: "ليس لديك صلاحية إلغاء بوابة العملاء", code: "NO_PORTAL_PERM" }); return;
   }
   try {
-    await db.execute(sql`DELETE FROM client_portal_tokens WHERE id = ${String(req.params.id)}`);
+    const removed = await db.execute(sql`
+      DELETE FROM client_portal_tokens
+      WHERE id = ${String(req.params.id)}
+        AND case_id IN (
+          SELECT id FROM cases
+          WHERE office_id = ${u.officeId} AND deleted_at IS NULL
+        )
+      RETURNING id
+    `);
+    if (sqlAll(removed).length === 0) { res.status(404).json({ error: "رابط البوابة غير موجود" }); return; }
     res.json({ success: true });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
@@ -596,6 +631,8 @@ router.get("/portal/case/:caseId/messages", requireAuth, async (req: Request, re
   if (!await checkCommPerm(u, "reply")) {
     res.status(403).json({ error: "ليس لديك صلاحية الرد", code: "NO_REPLY_PERM" }); return;
   }
+  await setOfficeTenantSession(u.officeId);
+  await runWithTenant({ userId: u.userId, officeId: u.officeId }, async () => {
   try {
     const caseId = String(req.params.caseId);
     const c = sqlOne(await db.execute(sql`
@@ -613,6 +650,7 @@ router.get("/portal/case/:caseId/messages", requireAuth, async (req: Request, re
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
+  });
 });
 
 // ─── POST /portal/case/:caseId/reply — lawyer reply to client ────────────────
@@ -622,6 +660,8 @@ router.post("/portal/case/:caseId/reply", requireAuth, async (req: Request, res:
   if (!await checkCommPerm(u, "reply")) {
     res.status(403).json({ error: "ليس لديك صلاحية الرد", code: "NO_REPLY_PERM" }); return;
   }
+  await setOfficeTenantSession(u.officeId);
+  await runWithTenant({ userId: u.userId, officeId: u.officeId }, async () => {
   try {
     const caseId = String(req.params.caseId);
     const message = String(req.body?.message ?? "").trim();
@@ -647,6 +687,7 @@ router.post("/portal/case/:caseId/reply", requireAuth, async (req: Request, res:
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
+  });
 });
 
 async function loadPortalForPublic(token: string) {

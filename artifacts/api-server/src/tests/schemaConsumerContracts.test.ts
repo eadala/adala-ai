@@ -86,8 +86,11 @@ assert.doesNotMatch(marketplace, /INSERT INTO cases \([^)]*\bnotes\b/);
 assert.match(marketplace, /INSERT INTO cases \(id, title, case_type, client_name, status, description, office_id/);
 assert.match(marketplace, /db\.transaction/);
 assert.match(marketplace, /seller_id = \$\{userId\}/);
-assert.match(marketplace, /INSERT INTO client_case_links/);
-assert.match(marketplace, /LIMIT 2/);
+assert.match(marketplace, /buyer_id = \$\{userId\}/);
+assert.match(marketplace, /buyer_id, buyer_name/);
+assert.doesNotMatch(marketplace, /INSERT INTO client_case_links/);
+assert.doesNotMatch(marketplace, /LOWER\(email\)/);
+assert.doesNotMatch(marketplace, /LIMIT 2/);
 assert.doesNotMatch(marketplace, /catch \{ return \[\]; \}/);
 
 const caseTasks = readFileSync(join(SRC, "case/modules/tasks.ts"), "utf8");

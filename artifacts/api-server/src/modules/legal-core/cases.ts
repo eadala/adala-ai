@@ -1134,9 +1134,9 @@ router.post("/cases/:id/documents", requireAuthWithTenant, async (req, res) => {
 
     const { rows } = await db.execute(sql`
       INSERT INTO documents
-        (case_id, office_id, file_url, file_type, file_name, file_size, uploaded_by, uploaded_by_name)
+        (id, case_id, office_id, file_url, file_type, file_name, file_size, uploaded_by, uploaded_by_name)
       VALUES
-        (${caseId}, ${tenantId}, ${fileData}, ${fileType ?? "application/octet-stream"},
+        (gen_random_uuid()::text, ${caseId}, ${tenantId}, ${fileData}, ${fileType ?? "application/octet-stream"},
          ${fileName}, ${fileSize}, ${userId}, ${uploadedByName ?? ""})
       RETURNING id, case_id, file_name, file_type, file_size, uploaded_by, uploaded_by_name, created_at
     `);

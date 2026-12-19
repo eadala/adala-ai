@@ -198,6 +198,14 @@ export async function resolveTenantId(
   const checkSA = deps?.isSuperAdmin ?? isSuperAdminUser;
   const provision = deps?.provision ?? ((input) => provisionOfficeForUser(input));
 
+  if (!deps?.db) {
+    const { runWithResolvingUser } = await import("../lib/tenantSession");
+    return runWithResolvingUser(userId, () => resolveTenantId(userId, headerTenantId, {
+      ...deps,
+      db: client,
+    }));
+  }
+
   /* 1. Explicit header — membership-validated; SA may target a UUID office only */
   if (headerTenantId) {
     try {

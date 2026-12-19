@@ -1284,6 +1284,14 @@ assert.match(readRepo("artifacts/api-server/migrations/068_clients_deleted_at_st
 assert.ok(migrationFiles.includes("069_case_messages_schema_authority.sql"));
 assert.match(readRepo("artifacts/api-server/migrations/069_case_messages_schema_authority.sql"), /CREATE TABLE IF NOT EXISTS case_messages/);
 assert.match(readRepo("artifacts/api-server/migrations/069_case_messages_schema_authority.sql"), /office_id TEXT NOT NULL/);
+assert.ok(migrationFiles.includes("070_marketplace_buyer_id.sql"));
+assert.match(readRepo("artifacts/api-server/migrations/070_marketplace_buyer_id.sql"), /ADD COLUMN IF NOT EXISTS buyer_id/);
+assert.doesNotMatch(readRepo("artifacts/api-server/migrations/070_marketplace_buyer_id.sql"), /SET buyer_id/);
+assert.ok(migrationFiles.includes("071_office_members_self_read.sql"));
+assert.match(readRepo("artifacts/api-server/migrations/071_office_members_self_read.sql"), /office_members_self_read/);
+assert.match(readRepo("artifacts/api-server/migrations/071_office_members_self_read.sql"), /app\.current_user_id/);
+assert.ok(migrationFiles.includes("072_documents_case_upload_columns.sql"));
+assert.match(readRepo("artifacts/api-server/migrations/072_documents_case_upload_columns.sql"), /uploaded_by/);
 assert.doesNotMatch(readSrc("case/modules/communications.ts"), /CREATE TABLE IF NOT EXISTS case_messages/);
 assert.match(readRepo("lib/db/src/schema/clients.ts"), /deleted_at/);
 assert.match(readSrc("modules/marketplace/marketplace.ts"), /to_regclass\('public\.marketplace_services'\)/);
