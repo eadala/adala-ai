@@ -31,15 +31,23 @@ test("createCase resolves owned client and inserts client_case_links", () => {
   );
 });
 
-test("POST /cases forwards clientId from raw body", () => {
-  assert.match(router, /clientIdRaw/);
+test("POST /cases forwards clientId from the parsed body", () => {
+  assert.match(router, /body\.clientId/);
   assert.match(router, /clientId,/);
 });
 
 test("GET /cases/:id returns the office-scoped linked client id", () => {
   assert.match(router, /FROM client_case_links ccl/);
   assert.match(router, /ccl\.office_id = \$\{tenantId\}/);
+  assert.match(router, /cl\.id::text = ccl\.client_id/);
+  assert.match(router, /cl\.client_account_id = ccl\.client_id/);
+  assert.doesNotMatch(router, /cl\.id = ccl\.client_id/);
   assert.match(router, /clientId, clientIds/);
+});
+
+test("case create compares office client ids as text", () => {
+  assert.match(service, /id::text = \$\{clientId\}/);
+  assert.doesNotMatch(service, /id = \$\{clientId\}::uuid/);
 });
 
 test("case hub does not turn failed financial queries into zero balances", () => {

@@ -173,10 +173,8 @@ router.get("/cases/stats", requireAuthWithTenant, async (req, res) => {
 router.post("/cases", requireAuthWithTenant, async (req, res) => {
   try {
     const body    = CreateCaseBody.parse(req.body);
-    /* clientId not yet in generated CreateCaseBody — read from raw body */
-    const clientIdRaw = (req.body as { clientId?: unknown } | undefined)?.clientId;
-    const clientId = typeof clientIdRaw === "string" && clientIdRaw.trim()
-      ? clientIdRaw.trim()
+    const clientId = typeof body.clientId === "string" && body.clientId.trim()
+      ? body.clientId.trim()
       : undefined;
     const created = await getService(req).createCase({
       title:       body.title,
@@ -228,9 +226,18 @@ router.get("/cases/:id", requireAuthWithTenant, async (req, res) => {
     if (!c) return res.status(404).json({ error: "غير موجود" });
 
     const linked = await db.execute(sql`
-      SELECT ccl.client_id
+      SELECT DISTINCT cl.id::text AS client_id
       FROM client_case_links ccl
-      INNER JOIN clients cl ON cl.id = ccl.client_id AND cl.office_id = ${tenantId}
+      INNER JOIN clients cl
+        ON cl.office_id = ${tenantId}
+       AND (
+         cl.id::text = ccl.client_id
+         OR (
+           cl.client_account_id IS NOT NULL
+           AND cl.client_account_id <> ''
+           AND cl.client_account_id = ccl.client_id
+         )
+       )
       WHERE ccl.case_id = ${id}
         AND ccl.office_id = ${tenantId}
         AND cl.deleted_at IS NULL

@@ -13,5 +13,6 @@ export interface CaseInput {
   caseType: string;
   status?: string;
   clientName?: string;
+  clientId?: string;
   assignedTo?: string;
 }

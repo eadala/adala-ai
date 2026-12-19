@@ -84,7 +84,7 @@ export class CaseService {
     const { sql } = await import("drizzle-orm");
     const r = await db.execute(sql`
       SELECT full_name FROM clients
-      WHERE id = ${clientId}::uuid
+      WHERE id::text = ${clientId}
         AND office_id = ${this.tenantId}
         AND deleted_at IS NULL
       LIMIT 1
@@ -103,7 +103,7 @@ export class CaseService {
       SELECT ${clientId}, ${caseId}, NULL, NULL, ${this.tenantId}
       WHERE EXISTS (
         SELECT 1 FROM clients
-        WHERE id = ${clientId}::uuid
+        WHERE id::text = ${clientId}
           AND office_id = ${this.tenantId}
           AND deleted_at IS NULL
       )
@@ -154,9 +154,18 @@ export class CaseService {
       // Prefer the stable case-client link. Name match remains only for
       // historical cases that have no link, and still fails closed on ambiguity.
       const linkedR = await db.execute(sql`
-        SELECT cl.phone, cl.office_id
+        SELECT DISTINCT cl.phone, cl.office_id
         FROM client_case_links ccl
-        INNER JOIN clients cl ON cl.id = ccl.client_id AND cl.office_id = ${this.tenantId}
+        INNER JOIN clients cl
+          ON cl.office_id = ${this.tenantId}
+         AND (
+           cl.id::text = ccl.client_id
+           OR (
+             cl.client_account_id IS NOT NULL
+             AND cl.client_account_id <> ''
+             AND cl.client_account_id = ccl.client_id
+           )
+         )
         WHERE ccl.case_id = ${c.id}
           AND ccl.office_id = ${this.tenantId}
           AND cl.deleted_at IS NULL
