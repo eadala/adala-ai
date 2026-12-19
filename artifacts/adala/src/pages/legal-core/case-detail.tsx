@@ -1253,6 +1253,8 @@ function sizeLabel(bytes?: number) {
 function DocumentRow({
   doc, caseId, onDelete,
 }: { doc: any; caseId: string; onDelete: (id: string) => void }) {
+  const { toast } = useToast();
+  const [downloading, setDownloading] = useState(false);
   const dt = new Date(doc.created_at);
   const dateStr = dt.toLocaleDateString("ar-SA", { day: "numeric", month: "short", year: "numeric" });
   const timeStr = dt.toLocaleTimeString("ar-SA", { hour: "2-digit", minute: "2-digit" });
@@ -1261,11 +1263,37 @@ function DocumentRow({
   const rawName: string = doc.file_name ?? "";
   const ext = rawName.split(".").pop()?.toUpperCase() ?? "FILE";
 
-  const download = () => {
-    const a = document.createElement("a");
-    a.href = `${BASE}/api/cases/${caseId}/documents/${doc.id}/download`;
-    a.download = rawName;
-    a.click();
+  // PAEC-001: must use authFetch — naked <a href> omits Clerk Bearer and gets 401.
+  const download = async () => {
+    if (downloading) return;
+    setDownloading(true);
+    try {
+      const r = await authFetch(
+        `${BASE}/api/cases/${caseId}/documents/${doc.id}/download`,
+      );
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({} as { error?: string }));
+        throw new Error(err.error ?? `HTTP ${r.status}`);
+      }
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      try {
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = rawName || "document";
+        a.rel = "noopener";
+        a.click();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    } catch (e: any) {
+      toast({
+        variant: "destructive",
+        title: e?.message ?? "تعذر تحميل المستند",
+      });
+    } finally {
+      setDownloading(false);
+    }
   };
 
   return (
@@ -1303,8 +1331,15 @@ function DocumentRow({
 
       {/* Actions */}
       <div className="flex gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-        <Button variant="ghost" size="sm" className="h-7 w-7 p-0" title="تحميل" onClick={download}>
-          <Download className="h-3.5 w-3.5" />
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 w-7 p-0"
+          title="تحميل"
+          disabled={downloading}
+          onClick={download}
+        >
+          {downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
         </Button>
         <Button
           variant="ghost" size="sm"
