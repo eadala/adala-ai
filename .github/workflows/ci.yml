@@ -106,6 +106,8 @@ jobs:
           pnpm --filter @workspace/adala run test:auth-fetch
           pnpm --filter @workspace/adala run test:create-routes
           pnpm --filter @workspace/adala run test:documents-create-folder
+      - name: Integration engine tests
+        run: node scripts/integration/smart-integrate.test.mjs
 
   # ─────────────────────────────────────────
   # DB Migrations — existing test:db-migrations
