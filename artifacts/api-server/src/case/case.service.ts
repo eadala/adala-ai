@@ -63,15 +63,13 @@ export class CaseService {
       if (!clientName?.trim()) clientName = owned.fullName;
     }
 
-    const created = await this.repo.create({
-      ...data,
-      clientName,
-      createdBy: this.userId,
-    });
-
-    if (clientId) {
-      await this.linkOwnedClient(clientId, created.id);
-    }
+    const created = clientId
+      ? await this.createCaseWithClientLink({ ...data, clientName, createdBy: this.userId }, clientId)
+      : await this.repo.create({
+          ...data,
+          clientName,
+          createdBy: this.userId,
+        });
 
     CaseEvents.emit("CASE_CREATED", created);
     auditLog({ userId: this.userId, action: "create", resource: "cases", resourceId: created.id, details: created.title }).catch(() => {});
@@ -94,11 +92,26 @@ export class CaseService {
     return { fullName: String(row.full_name ?? "") };
   }
 
+  /** Persist the case and its office client link together. */
+  private async createCaseWithClientLink(data: CreateCaseInput, clientId: string): Promise<CaseEntity> {
+    const { db } = await import("@workspace/db");
+    return db.transaction(async (tx) => {
+      const created = await this.repo.create(data, tx);
+      await this.linkOwnedClient(clientId, created.id, tx);
+      return created;
+    });
+  }
+
   /** Persist durable client↔case link for this office only. */
-  private async linkOwnedClient(clientId: string, caseId: string): Promise<void> {
+  private async linkOwnedClient(
+    clientId: string,
+    caseId: string,
+    executor?: { execute: (query: unknown) => Promise<unknown> },
+  ): Promise<void> {
     const { db } = await import("@workspace/db");
     const { sql } = await import("drizzle-orm");
-    await db.execute(sql`
+    const client = executor ?? db;
+    const linked = await client.execute(sql`
       INSERT INTO client_case_links (client_id, case_id, portal_token_id, portal_token, office_id)
       SELECT ${clientId}, ${caseId}, NULL, NULL, ${this.tenantId}
       WHERE EXISTS (
@@ -108,7 +121,12 @@ export class CaseService {
           AND deleted_at IS NULL
       )
       ON CONFLICT (client_id, case_id) DO NOTHING
+      RETURNING client_id
     `);
+    const rows = Array.isArray(linked) ? linked : ((linked as { rows?: unknown[] })?.rows ?? []);
+    if (rows.length === 0) {
+      throw Object.assign(new Error("تعذر ربط الموكل بالقضية"), { statusCode: 409 });
+    }
   }
 
   /* ── Update ── */

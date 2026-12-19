@@ -124,10 +124,13 @@ export class CaseRepository {
   }
 
   /* ── create ── */
-  async create(data: CreateCaseInput): Promise<CaseEntity> {
+  async create(
+    data: CreateCaseInput,
+    executor: { insert: typeof db.insert } = db,
+  ): Promise<CaseEntity> {
     const assignedTo = normalizeAssignee(data.assignedTo) ?? null;
     if (assignedTo) await this.assertAssigneeInOffice(assignedTo);
-    const [created] = await db.insert(casesTable).values({
+    const [created] = await executor.insert(casesTable).values({
       title:       data.title,
       description: data.description ?? null,
       caseType:    data.caseType,

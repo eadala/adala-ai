@@ -21,6 +21,7 @@ test("CreateCaseInput includes optional clientId", () => {
 test("createCase resolves owned client and inserts client_case_links", () => {
   assert.match(service, /resolveOwnedClient/);
   assert.match(service, /linkOwnedClient/);
+  assert.match(service, /db\.transaction/);
   assert.match(
     service,
     /FROM clients[\s\S]{0,120}office_id = \$\{this\.tenantId\}/,
