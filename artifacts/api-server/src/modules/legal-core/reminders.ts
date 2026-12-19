@@ -11,7 +11,19 @@ function rowsOf(result: any): any[] {
   return Array.isArray(result) ? result : (result?.rows ?? []);
 }
 
+const DB_UNAVAILABLE = "تعذر تحميل التذكيرات الآن";
+const DB_WRITE_FAILED = "تعذر حفظ التذكير الآن";
+
+function reminderId(raw: string): number | null {
+  if (!/^[0-9]+$/.test(raw)) return null;
+  const id = Number(raw);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 async function ensureTable() {
+  /* Compatibility for databases that have not applied migration 062 yet.
+     Creates the TEXT case_id shape and converts legacy INTEGER values exactly.
+     Does not remap or delete orphan case links. */
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS reminders (
       id            SERIAL PRIMARY KEY,
@@ -101,7 +113,7 @@ router.get("/reminders", requireAuthWithTenant, async (req, res) => {
         ${doneCond}
     `);
     res.json(listPageEnvelope(rows, Number(countRow?.total ?? 0), page, limit));
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
+  } catch { res.status(500).json({ error: DB_UNAVAILABLE }); }
 });
 
 router.get("/reminders/count", requireAuthWithTenant, async (req, res) => {
@@ -115,7 +127,7 @@ router.get("/reminders/count", requireAuthWithTenant, async (req, res) => {
         AND (due_date IS NULL OR due_date >= CURRENT_DATE - INTERVAL '1 day')
     `);
     res.json({ count: row?.count ?? 0 });
-  } catch { res.json({ count: 0 }); }
+  } catch { res.status(500).json({ error: DB_UNAVAILABLE }); }
 });
 
 router.post("/reminders", requireAuthWithTenant, async (req, res) => {
@@ -139,9 +151,9 @@ router.post("/reminders", requireAuthWithTenant, async (req, res) => {
               ${priority ?? "medium"}, ${category ?? "general"}, ${provenCaseId}, ${userId ?? null})
       RETURNING *
     `);
-    if (!row) { res.status(500).json({ error: "تعذر حفظ التذكير" }); return; }
+    if (!row) { res.status(500).json({ error: DB_WRITE_FAILED }); return; }
     res.json(row);
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
+  } catch { res.status(500).json({ error: DB_WRITE_FAILED }); }
 });
 
 router.patch("/reminders/:id", requireAuthWithTenant, async (req, res) => {
@@ -149,6 +161,8 @@ router.patch("/reminders/:id", requireAuthWithTenant, async (req, res) => {
   try {
     const tenantId = (req as any).tenantId;
     const { id } = req.params as Record<string, string>;
+    const reminderKey = reminderId(String(id));
+    if (reminderKey == null) { res.status(400).json({ error: "معرّف التذكير غير صالح" }); return; }
     const { title, body, dueDate, dueTime, priority, category, done, caseId } = req.body;
     const caseProvided = Object.prototype.hasOwnProperty.call(req.body ?? {}, "caseId");
     let provenCaseId: string | null = null;
@@ -171,7 +185,7 @@ router.patch("/reminders/:id", requireAuthWithTenant, async (req, res) => {
             category = COALESCE(${category ?? null}, category),
             done     = COALESCE(${done ?? null}, done),
             case_id  = ${provenCaseId}
-          WHERE id = ${parseInt(id)} AND office_id = ${tenantId}
+          WHERE id = ${reminderKey} AND office_id = ${tenantId}
           RETURNING *
         `)
       : await sqlOne(sql`
@@ -183,21 +197,28 @@ router.patch("/reminders/:id", requireAuthWithTenant, async (req, res) => {
             priority = COALESCE(${priority ?? null}, priority),
             category = COALESCE(${category ?? null}, category),
             done     = COALESCE(${done ?? null}, done)
-          WHERE id = ${parseInt(id)} AND office_id = ${tenantId}
+          WHERE id = ${reminderKey} AND office_id = ${tenantId}
           RETURNING *
         `);
     if (!row) { res.status(404).json({ error: "التذكير غير موجود" }); return; }
     res.json(row);
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
+  } catch { res.status(500).json({ error: DB_WRITE_FAILED }); }
 });
 
 router.delete("/reminders/:id", requireAuthWithTenant, async (req, res) => {
   await ensureTable();
   try {
     const tenantId = (req as any).tenantId;
-    await db.execute(sql`DELETE FROM reminders WHERE id = ${parseInt(String(req.params.id))} AND office_id = ${tenantId}`);
+    const reminderKey = reminderId(String(req.params.id));
+    if (reminderKey == null) { res.status(400).json({ error: "معرّف التذكير غير صالح" }); return; }
+    const deleted = await sqlOne(sql`
+      DELETE FROM reminders
+      WHERE id = ${reminderKey} AND office_id = ${tenantId}
+      RETURNING id
+    `);
+    if (!deleted) { res.status(404).json({ error: "التذكير غير موجود" }); return; }
     res.json({ ok: true });
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
+  } catch { res.status(500).json({ error: DB_WRITE_FAILED }); }
 });
 
 export default router;

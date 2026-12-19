@@ -49,6 +49,7 @@
     "test:message-fts-config": "node --import tsx src/tests/messageFtsConfig.test.ts",
     "test:schema-authority": "node --import tsx src/tests/schemaAuthority.test.ts && node --import tsx src/tests/messageFtsConfig.test.ts && node --import tsx src/tests/demoSeedPolicy.test.ts && node --import tsx src/tests/moneyNumericBatch1.test.ts && node --import tsx src/tests/moneyNumericBatch2.test.ts && node --import tsx src/tests/remindersCaseLink.test.ts",
     "test:reminders-case-link": "node --import tsx src/tests/remindersCaseLink.test.ts",
+    "test:reminders-case-link-db": "node --import tsx src/tests/remindersCaseLink.db.test.ts",
     "test:office-tasks-mutate": "node --import tsx src/tests/officeTasksMutate.test.ts",
     "test:autopilot": "node --import tsx src/tests/autopilotFailureSignaling.test.ts",
     "test:stage152e": "node --import tsx src/tests/stage152eIntegration.test.ts",

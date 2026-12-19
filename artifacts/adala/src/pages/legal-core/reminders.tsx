@@ -245,10 +245,13 @@ export default function RemindersPage() {
                             {today && !overdue && ` (${tx("اليوم", "Today")})`}
                           </span>
                         )}
-                        {r.case_title && (
-                          <span className="text-[10px] text-muted-foreground flex items-center gap-1">
+                        {r.case_id && r.case_title && (
+                          <a
+                            href={`${BASE}/cases/${encodeURIComponent(String(r.case_id))}`}
+                            className="text-[10px] text-muted-foreground flex items-center gap-1 hover:text-foreground"
+                          >
                             <Clock className="h-2.5 w-2.5" />{r.case_title}
-                          </span>
+                          </a>
                         )}
                       </div>
                     </div>
