@@ -696,7 +696,7 @@ router.get("/cases/hearings/calendar", requireAuthWithTenant, async (req, res) =
         c.title AS case_title, c.case_number, c.court_name, c.case_type, c.status AS case_status,
         c.client_name, c.assigned_to
       FROM case_hearings h
-      JOIN cases c ON c.id = h.case_id
+      JOIN cases c ON c.id = h.case_id AND c.office_id = h.office_id
       WHERE h.office_id = ${tenantId}
         AND h.hearing_date >= NOW() - INTERVAL '7 days'
       ORDER BY h.hearing_date ASC
@@ -711,6 +711,19 @@ router.get("/cases/hearings/calendar", requireAuthWithTenant, async (req, res) =
 /* ══════════════════════════════════════════════════════
    HEARINGS CRUD — /cases/:id/hearings
 ══════════════════════════════════════════════════════ */
+
+async function assertCaseOwned(caseId: string, tenantId: string): Promise<boolean> {
+  try {
+    const r = await db.execute(sql`
+      SELECT 1 FROM cases
+      WHERE id = ${caseId} AND office_id = ${tenantId} AND deleted_at IS NULL
+      LIMIT 1
+    `);
+    return (((r as any).rows ?? []) as unknown[]).length > 0;
+  } catch {
+    return false;
+  }
+}
 
 async function getCaseTitle(caseId: string, tenantId: string): Promise<string> {
   try {
@@ -747,9 +760,13 @@ async function syncHearingToCalendar(
   } catch { /* non-blocking */ }
 }
 
-async function deleteHearingFromCalendar(hearingId: string) {
+async function deleteHearingFromCalendar(hearingId: string, tenantId: string) {
   try {
-    await db.execute(sql`DELETE FROM events WHERE id = ${"hearing-" + hearingId}`);
+    await db.execute(sql`
+      DELETE FROM events
+      WHERE id = ${"hearing-" + hearingId}
+        AND office_id = ${tenantId}
+    `);
   } catch { /* non-blocking */ }
 }
 
@@ -793,6 +810,9 @@ router.get("/cases/:id/hearings", requireAuthWithTenant, async (req, res) => {
   try {
     const caseId   = String(req.params.id);
     const tenantId = getTenant(req);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
     const rows = await db.execute(sql`
       SELECT id, case_id, hearing_date, court_room, status, notes, outcome, created_at
       FROM case_hearings
@@ -810,6 +830,9 @@ router.post("/cases/:id/hearings", requireAuthWithTenant, async (req, res) => {
   try {
     const caseId   = String(req.params.id);
     const tenantId = getTenant(req);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
     const { hearingDate, courtRoom, status = "scheduled", notes } = req.body;
     if (!hearingDate) return res.status(400).json({ error: "تاريخ الجلسة مطلوب" });
 
@@ -845,6 +868,9 @@ router.patch("/cases/:id/hearings/:hid", requireAuthWithTenant, async (req, res)
     const caseId   = String(req.params.id);
     const hid      = String(req.params.hid);
     const tenantId = getTenant(req);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
     const { hearingDate, courtRoom, status, notes, outcome } = req.body;
     await db.execute(sql`
       UPDATE case_hearings SET
@@ -884,12 +910,15 @@ router.delete("/cases/:id/hearings/:hid", requireAuthWithTenant, async (req, res
     const caseId   = String(req.params.id);
     const hid      = String(req.params.hid);
     const tenantId = getTenant(req);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
     await db.execute(sql`
       DELETE FROM case_hearings
       WHERE id = ${hid}::uuid AND case_id = ${caseId} AND office_id = ${tenantId}
     `);
     await syncNextHearing(caseId, tenantId);
-    await deleteHearingFromCalendar(hid);
+    await deleteHearingFromCalendar(hid, tenantId);
     res.status(204).end();
   } catch (e: any) {
     res.status(500).json({ error: e.message });
