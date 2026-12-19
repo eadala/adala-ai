@@ -21,8 +21,14 @@ test("cases create dialog loads office members and sends assignedTo", () => {
 
 test("case detail InfoCard can PATCH assignedTo", () => {
   assert.match(detail, /function InfoCard\(\{ c, caseId \}/);
-  assert.match(detail, /data: \{ assignedTo:/);
+  assert.match(detail, /data: \{ assignedTo \}/);
   assert.match(detail, /\/api\/rbac\/members/);
+  assert.doesNotMatch(detail, /assignedTo: assignedTo \|\| null/);
+});
+
+test("cases list resolves assignee user ids to member names", () => {
+  assert.match(casesPage, /function assigneeLabel/);
+  assert.match(casesPage, /assigneeLabel\(c\.assignedTo, officeMembers\)/);
 });
 
 console.log("PASS caseAssigneeUi");

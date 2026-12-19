@@ -346,7 +346,7 @@ function InfoCard({ c, caseId }: { c: any; caseId: string }) {
   const setAssignee = (v: string) => {
     const assignedTo = v === "__none__" ? "" : v;
     updateCase.mutate(
-      { id: caseId, data: { assignedTo: assignedTo || null } as any },
+      { id: caseId, data: { assignedTo } as any },
       {
         onSuccess: () => {
           qc.invalidateQueries({ queryKey: getGetCaseQueryKey(caseId) });
