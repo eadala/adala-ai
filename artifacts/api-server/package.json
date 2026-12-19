@@ -112,7 +112,11 @@
     "test:case-autopilot-events-tenant": "node --test src/tests/caseAutopilotEventsTenant.test.mjs",
     "test:case-autopilot-ownership": "node --test src/tests/caseAutopilotOwnership.test.mjs src/tests/caseAutopilotEventsTenant.test.mjs",
     "test:me003-security-negatives": "node --import tsx --test src/tests/me003SecurityNegatives.test.mjs",
+<<<<<<< HEAD
     "test:calendar-office-scope": "node --test src/tests/calendarOfficeScopeTenant.test.mjs",
+=======
+    "test:case-client-link": "node --test src/tests/caseClientLinkCreate.test.mjs",
+>>>>>>> 0deabd3b (fix(cases): bind stable clientId on case create with tenant link)
     "test:lab004-case-http": "node --import tsx src/tests/runtime/lab004CaseGoldenPathHttp.ts"
   },
   "dependencies": {
