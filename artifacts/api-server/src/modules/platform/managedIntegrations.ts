@@ -295,7 +295,7 @@ router.post("/integrations/request", requireAuth, async (req: Request, res: Resp
     if (!integration_key) return res.status(422).json({ error: "integration_key مطلوب" });
 
     /* Get office name */
-    const office = await one(sql`SELECT name FROM offices WHERE id = ${officeId} LIMIT 1`).catch(() => null);
+    const office = await one(sql`SELECT office_name AS name FROM office_registry WHERE id = ${officeId} LIMIT 1`).catch(() => null);
 
     /* Check for existing pending request */
     const existing = await one(sql`

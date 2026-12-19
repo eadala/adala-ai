@@ -25,7 +25,7 @@ async function gatherPlatformDiagnostics() {
       LIMIT 12`),
     db.execute(sql`
       SELECT
-        (SELECT COUNT(*) FROM offices)::int               AS offices,
+        (SELECT COUNT(*) FROM office_registry)::int               AS offices,
         (SELECT COUNT(*) FROM office_members)::int        AS users,
         (SELECT COUNT(*) FROM cases)::int                 AS cases,
         (SELECT COUNT(*) FROM client_invoices WHERE status='unpaid')::int AS unpaid_invoices`),

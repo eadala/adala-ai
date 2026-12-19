@@ -61,7 +61,8 @@ async function runAutonomousScan(officeId: string) {
       FROM client_invoices
       WHERE office_id = ${officeId}
         AND status IN ('sent', 'draft')
-        AND due_date < NOW() - INTERVAL '7 days'
+        AND due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'
+        AND due_date::date < CURRENT_DATE - 7
     `);
     const cnt = Number(sqlRows(res)[0]?.cnt ?? 0);
     if (cnt > 0) {
@@ -78,10 +79,11 @@ async function runAutonomousScan(officeId: string) {
   try {
     const res = await db.execute(sql`
       SELECT COUNT(*) as cnt
-      FROM case_sessions cs
-      JOIN cases c ON c.id = cs.case_id
-      WHERE c.office_id = ${officeId}
-        AND cs.session_date BETWEEN NOW() AND NOW() + INTERVAL '3 days'
+      FROM case_hearings h
+      JOIN cases c ON c.id = h.case_id AND c.office_id = h.office_id
+      WHERE h.office_id = ${officeId}
+        AND h.status IS DISTINCT FROM 'cancelled'
+        AND h.hearing_date BETWEEN NOW() AND NOW() + INTERVAL '3 days'
     `);
     const cnt = Number(sqlRows(res)[0]?.cnt ?? 0);
     if (cnt > 0) {
@@ -117,11 +119,12 @@ async function runAutonomousScan(officeId: string) {
   /* 4. High outstanding balance */
   try {
     const res = await db.execute(sql`
-      SELECT COALESCE(SUM(amount), 0) as total
+      SELECT COALESCE(SUM(total), 0) as total
       FROM client_invoices
       WHERE office_id = ${officeId}
         AND status IN ('sent', 'draft')
-        AND due_date < NOW()
+        AND due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'
+        AND due_date::date < CURRENT_DATE
     `);
     const total = Number(sqlRows(res)[0]?.total ?? 0);
     if (total > 50000) {

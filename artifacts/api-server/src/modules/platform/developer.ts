@@ -179,14 +179,14 @@ router.get("/developer/offices", devOnly, async (_req, res) => {
     const offices = await safeRows(sql`
       SELECT
         op.id::text AS id,
-        op.office_name,
+        op.name AS office_name,
         op.plan,
         op.created_at,
         (SELECT COUNT(*)::int  FROM office_members  om WHERE om.office_id = op.id::text)                                    AS member_count,
         (SELECT COUNT(*)::int  FROM cases           c  WHERE c.office_id  = op.id::text)                                    AS case_count,
         (SELECT COUNT(*)::int  FROM clients         cl WHERE cl.office_id = op.id::text)                                    AS client_count,
         (SELECT COUNT(*)::int  FROM client_invoices ci WHERE ci.office_id = op.id::text)                                    AS invoice_count,
-        (SELECT COALESCE(SUM(ci.amount),0)::float   FROM client_invoices ci WHERE ci.office_id = op.id::text AND ci.status='paid') AS revenue_total,
+        (SELECT COALESCE(SUM(ci.total),0)::float   FROM client_invoices ci WHERE ci.office_id = op.id::text AND ci.status='paid') AS revenue_total,
         (SELECT MAX(c.updated_at) FROM cases c WHERE c.office_id = op.id::text)                                             AS last_activity
       FROM office_page op
       ORDER BY op.created_at DESC

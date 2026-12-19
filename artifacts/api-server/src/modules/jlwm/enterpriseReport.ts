@@ -713,7 +713,7 @@ export async function rebuildJLWMFromLiveData(officeIdRaw: string, triggeredBy =
         FROM revenues WHERE office_id=${officeId}`),
       qOne(sql`
         SELECT COUNT(*)::int AS pending_invoices,
-               COALESCE(SUM(total_amount),0)::float AS pending_amount
+               COALESCE(SUM(total),0)::float AS pending_amount
         FROM client_invoices WHERE office_id=${officeId} AND status IN ('pending','overdue','متأخرة')`),
       qOne(sql`
         SELECT COUNT(*)::int AS upcoming_hearings
@@ -813,7 +813,7 @@ export async function rebuildJLWMFromLiveData(officeIdRaw: string, triggeredBy =
       SELECT COUNT(*)::int AS cnt FROM documents WHERE case_id=${c.id} AND office_id=${officeId}
     `).catch(() => ({}));
     const invRow = await qOne(sql`
-      SELECT COALESCE(SUM(total_amount),0)::float AS exposure
+      SELECT COALESCE(SUM(total),0)::float AS exposure
       FROM client_invoices
       WHERE case_id=${c.id}
         AND office_id=${officeId}

@@ -1,0 +1,70 @@
+/**
+ * Recurrence guard for demonstrated schema-consumer mismatches.
+ * Migrations remain the DDL authority; this check only rejects SQL that
+ * reads relations or columns the migrated catalog does not provide.
+ *
+ * Run: pnpm --filter @workspace/api-server run test:schema-consumer-contracts
+ */
+
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const SRC = join(fileURLToPath(new URL(".", import.meta.url)), "..");
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    const stat = statSync(path);
+    if (stat.isDirectory()) {
+      if (name === "tests" || name === "node_modules") continue;
+      walk(path, out);
+      continue;
+    }
+    if (name.endsWith(".ts") || name.endsWith(".mjs") || name.endsWith(".js")) out.push(path);
+  }
+  return out;
+}
+
+const files = walk(SRC);
+assert.ok(files.length > 20, "expected application sources");
+
+const forbidden: { name: string; pattern: RegExp }[] = [
+  { name: "offices relation", pattern: /\b(?:FROM|JOIN|INTO|UPDATE)\s+offices\b/i },
+  { name: "case_sessions relation", pattern: /\b(?:FROM|JOIN|INTO|UPDATE)\s+case_sessions\b/i },
+  { name: "case_documents relation", pattern: /\b(?:FROM|JOIN)\s+case_documents\b/i },
+  { name: "organization_unit_id column", pattern: /\borganization_unit_id\b/ },
+  { name: "cases.next_session_date column", pattern: /(?<!AS\s)next_session_date/ },
+  { name: "clients.name SQL column", pattern: /(?:COALESCE\(\s*cl\.name|\bcl\.name\s+AS\b|\bc\.name\s+AS\s+client_name\b|\bclients\.name\b)/ },
+  { name: "client invoice total_amount column", pattern: /\b(?:ci|i)\.total_amount\b|SUM\(\s*total_amount\s*\)[\s\S]{0,120}FROM\s+client_invoices|FROM\s+client_invoices[\s\S]{0,80}SUM\(\s*total_amount\s*\)|THEN\s+(?:inv\.)?total_amount/i },
+  { name: "revenues.total_amount column", pattern: /FROM\s+revenues[\s\S]{0,80}\btotal_amount\b|\btotal_amount\b[\s\S]{0,80}FROM\s+revenues/i },
+  { name: "office_page.office_name column", pattern: /\bop\.office_name\b/ },
+];
+
+const failures: string[] = [];
+for (const file of files) {
+  const text = readFileSync(file, "utf8");
+  const rel = relative(SRC, file);
+  for (const rule of forbidden) {
+    if (rule.pattern.test(text)) failures.push(`${rel}: ${rule.name}`);
+  }
+}
+
+assert.equal(failures.length, 0, `schema consumer mismatches:\n${failures.join("\n")}`);
+
+const financial = readFileSync(join(SRC, "modules/financial/financial-completions.ts"), "utf8");
+assert.match(financial, /cl\.full_name/);
+assert.doesNotMatch(financial, /cl\.name/);
+
+const twins = readFileSync(join(SRC, "modules/jlwm/digitalTwins.ts"), "utf8");
+assert.match(twins, /c\.full_name AS client_name/);
+
+const prediction = readFileSync(join(SRC, "modules/jlwm/predictionEngine.ts"), "utf8");
+assert.match(prediction, /SUM\(amount\)[\s\S]{0,40}FROM revenues/);
+
+const orgs = readFileSync(join(SRC, "modules/platform/orgStructure.ts"), "utf8");
+assert.match(orgs, /firm_id = \$\{tid\}/);
+assert.doesNotMatch(orgs, /organization_units[\s\S]{0,80}office_id/);
+
+console.log("schemaConsumerContracts: migrated consumer contracts hold");

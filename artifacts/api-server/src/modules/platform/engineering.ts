@@ -1044,18 +1044,15 @@ router.post("/engineering/legal-cycle-test", engineeringOnly, async (req: any, r
     /* 2. إضافة جلسة */
     if (ids.caseId) await runStep("إضافة جلسة محكمة", async () => {
       await safeRows(sql`
-        INSERT INTO case_sessions (office_id, case_id, session_date, court, notes, status)
+        INSERT INTO case_hearings (office_id, case_id, hearing_date, court_room, notes, status)
         VALUES (
-          ${TEST_OFFICE}::uuid, ${ids.caseId}::uuid,
+          ${TEST_OFFICE}, ${ids.caseId},
           NOW() + INTERVAL '14 days',
           'المحكمة الابتدائية — اختبار آلي',
           'جلسة اختبار الدورة القانونية',
           'scheduled'
         )
-      `).catch(() => {
-        // case_sessions may not exist — check alternate table
-        return safeRows(sql`SELECT 1`);
-      });
+      `);
       return "جلسة مجدولة بعد 14 يوماً ✅";
     });
 
@@ -1117,7 +1114,7 @@ router.post("/engineering/legal-cycle-test", engineeringOnly, async (req: any, r
     /* 8. تنظيف البيانات التجريبية */
     await runStep("تنظيف البيانات التجريبية", async () => {
       if (ids.taskId) await safeRows(sql`DELETE FROM tasks WHERE id=${ids.taskId}::uuid`);
-      await safeRows(sql`DELETE FROM case_sessions WHERE case_id=${ids.caseId}::uuid AND office_id=${TEST_OFFICE}::uuid`).catch(() => {});
+      await safeRows(sql`DELETE FROM case_hearings WHERE case_id=${ids.caseId} AND office_id=${TEST_OFFICE}`).catch(() => {});
       if (ids.caseId) await safeRows(sql`DELETE FROM cases WHERE id=${ids.caseId}::uuid`);
       return "تم حذف جميع البيانات التجريبية ✅";
     });

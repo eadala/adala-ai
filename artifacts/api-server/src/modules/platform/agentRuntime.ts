@@ -84,14 +84,14 @@ async function runLegalAgent(): Promise<AgentResult[]> {
   try {
     // Approaching deadlines (next 72h)
     const upcoming = await q(sql`
-      SELECT c.id, c.title, c.next_session_date, o.name AS office
+      SELECT c.id, c.title, c.next_hearing_date, o.office_name AS office
       FROM cases c
-      LEFT JOIN offices o ON o.id = c.office_id
-      WHERE c.next_session_date BETWEEN NOW() AND NOW() + INTERVAL '72 hours'
+      LEFT JOIN office_registry o ON o.id = c.office_id
+      WHERE c.next_hearing_date BETWEEN NOW() AND NOW() + INTERVAL '72 hours'
         AND c.status = 'open'
     `);
     for (const c of upcoming) {
-      const hrs = Math.round((new Date(c.next_session_date).getTime() - Date.now()) / 3600000);
+      const hrs = Math.round((new Date(c.next_hearing_date).getTime() - Date.now()) / 3600000);
       results.push({
         agentId: "legal", eventType: "CASE_SESSION_APPROACHING",
         title: `جلسة قضية خلال ${hrs} ساعة`,
@@ -104,9 +104,9 @@ async function runLegalAgent(): Promise<AgentResult[]> {
 
     // Cases with no update for 30+ days
     const stale = await q(sql`
-      SELECT c.id, c.title, c.updated_at, o.name AS office
+      SELECT c.id, c.title, c.updated_at, o.office_name AS office
       FROM cases c
-      LEFT JOIN offices o ON o.id = c.office_id
+      LEFT JOIN office_registry o ON o.id = c.office_id
       WHERE c.status = 'open'
         AND c.updated_at < NOW() - INTERVAL '30 days'
       LIMIT 10
@@ -132,17 +132,18 @@ async function runFinanceAgent(): Promise<AgentResult[]> {
   try {
     // Overdue invoices > 7 days
     const overdue = await q(sql`
-      SELECT i.id, i.invoice_number, i.total_amount, i.due_date, o.name AS office
+      SELECT i.id, i.invoice_number, i.total, i.due_date, o.office_name AS office
       FROM client_invoices i
-      LEFT JOIN offices o ON o.id = i.office_id
+      LEFT JOIN office_registry o ON o.id = i.office_id
       WHERE i.status IN ('unpaid', 'overdue')
-        AND i.due_date < NOW() - INTERVAL '7 days'
-      ORDER BY i.total_amount DESC
+        AND i.due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'
+        AND i.due_date::date < CURRENT_DATE - 7
+      ORDER BY i.total DESC
       LIMIT 15
     `);
     for (const inv of overdue) {
       const days = Math.round((Date.now() - new Date(inv.due_date).getTime()) / 86400000);
-      const amt  = Number(inv.total_amount ?? 0);
+      const amt  = Number(inv.total ?? 0);
       results.push({
         agentId: "finance", eventType: "INVOICE_OVERDUE",
         title: `فاتورة متأخرة ${days} يوم — ${amt.toLocaleString("ar-SA")} ر.س`,
@@ -155,12 +156,12 @@ async function runFinanceAgent(): Promise<AgentResult[]> {
 
     // High outstanding per office
     const outstanding = await q(sql`
-      SELECT o.id, o.name,
-        SUM(i.total_amount) FILTER (WHERE i.status IN ('unpaid','overdue')) AS total_out
-      FROM offices o
+      SELECT o.id, o.office_name AS name,
+        SUM(i.total) FILTER (WHERE i.status IN ('unpaid','overdue')) AS total_out
+      FROM office_registry o
       LEFT JOIN client_invoices i ON i.office_id = o.id
-      GROUP BY o.id, o.name
-      HAVING SUM(i.total_amount) FILTER (WHERE i.status IN ('unpaid','overdue')) > 50000
+      GROUP BY o.id, o.office_name
+      HAVING SUM(i.total) FILTER (WHERE i.status IN ('unpaid','overdue')) > 50000
       ORDER BY total_out DESC
       LIMIT 5
     `);
@@ -186,15 +187,15 @@ async function runRiskAgent(): Promise<AgentResult[]> {
     // Composite risk: cases with session + no documents + overdue invoices
     const highRisk = await q(sql`
       SELECT
-        c.id, c.title, c.office_id, o.name AS office,
-        c.next_session_date,
-        (SELECT COUNT(*) FROM case_documents cd WHERE cd.case_id = c.id) AS doc_count,
-        (SELECT COUNT(*) FROM client_invoices i WHERE i.case_id = c.id AND i.status IN ('unpaid','overdue')) AS overdue_inv
+        c.id, c.title, c.office_id, o.office_name AS office,
+        c.next_hearing_date,
+        (SELECT COUNT(*) FROM documents d WHERE d.case_id = c.id AND d.office_id = c.office_id) AS doc_count,
+        (SELECT COUNT(*) FROM client_invoices i WHERE i.case_id = c.id AND i.office_id = c.office_id AND i.status IN ('unpaid','overdue')) AS overdue_inv
       FROM cases c
-      LEFT JOIN offices o ON o.id = c.office_id
+      LEFT JOIN office_registry o ON o.id = c.office_id
       WHERE c.status = 'open'
-        AND c.next_session_date IS NOT NULL
-        AND c.next_session_date < NOW() + INTERVAL '7 days'
+        AND c.next_hearing_date IS NOT NULL
+        AND c.next_hearing_date < NOW() + INTERVAL '7 days'
       LIMIT 10
     `);
     for (const c of highRisk) {
@@ -217,12 +218,12 @@ async function runRiskAgent(): Promise<AgentResult[]> {
 
     // Offices with no login in 14+ days
     const dormant = await q(sql`
-      SELECT o.id, o.name,
+      SELECT o.id, o.office_name AS name,
         MAX(ll.created_at) AS last_login
-      FROM offices o
+      FROM office_registry o
       LEFT JOIN login_logs ll ON ll.office_id = o.id
-      WHERE o.subscription_plan NOT IN ('free') OR o.subscription_plan IS NULL
-      GROUP BY o.id, o.name
+      WHERE o.plan_name IS NULL OR o.plan_name NOT IN ('free')
+      GROUP BY o.id, o.office_name
       HAVING MAX(ll.created_at) < NOW() - INTERVAL '14 days'
          OR  MAX(ll.created_at) IS NULL
       LIMIT 10
@@ -277,7 +278,7 @@ async function runSystemAgent(): Promise<AgentResult[]> {
     // DB: check for orphaned records / data integrity
     const [orphan] = await q(sql`
       SELECT COUNT(*) AS cnt FROM cases c
-      WHERE NOT EXISTS (SELECT 1 FROM offices o WHERE o.id = c.office_id)
+      WHERE NOT EXISTS (SELECT 1 FROM office_registry o WHERE o.id = c.office_id)
     `).catch(() => [{ cnt: 0 }]);
     if (Number(orphan?.cnt ?? 0) > 0) {
       results.push({

@@ -42,8 +42,8 @@ router.get("/finance/dashboard", requireAuthWithTenant, async (req, res) => {
       sqlOne(sql`SELECT COALESCE(SUM(net_salary),0) AS total FROM payroll WHERE status='paid' AND office_id=${tenantId}`),
       sqlOne(sql`SELECT COALESCE(SUM(amount),0) AS total FROM cash_advances WHERE status NOT IN ('repaid','rejected') AND office_id=${tenantId}`),
       sqlOne(sql`SELECT COUNT(*) AS cnt, COALESCE(SUM(total),0) AS amt FROM client_invoices WHERE status='paid' AND office_id=${tenantId}`),
-      sqlOne(sql`SELECT COUNT(*) AS cnt, COALESCE(SUM(total),0) AS amt FROM client_invoices WHERE (status='overdue' OR (status='sent' AND due_date < NOW())) AND office_id=${tenantId}`),
-      sqlOne(sql`SELECT COUNT(*) AS cnt, COALESCE(SUM(total),0) AS amt FROM client_invoices WHERE status='sent' AND (due_date IS NULL OR due_date >= NOW()) AND office_id=${tenantId}`),
+      sqlOne(sql`SELECT COUNT(*) AS cnt, COALESCE(SUM(total),0) AS amt FROM client_invoices WHERE (status='overdue' OR (status='sent' AND due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND due_date::date < CURRENT_DATE)) AND office_id=${tenantId}`),
+      sqlOne(sql`SELECT COUNT(*) AS cnt, COALESCE(SUM(total),0) AS amt FROM client_invoices WHERE status='sent' AND (due_date IS NULL OR (due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND due_date::date >= CURRENT_DATE)) AND office_id=${tenantId}`),
       sqlOne(sql`SELECT COUNT(*) AS cnt FROM cash_advances WHERE status='pending' AND office_id=${tenantId}`),
     ]);
 
@@ -93,8 +93,8 @@ router.get("/finance/collections", requireAuthWithTenant, async (req, res) => {
     const { status = "all" } = req.query as any;
 
     let statusClause = sql`i.status IN ('sent','overdue')`;
-    if (status === "overdue") statusClause = sql`(i.status='overdue' OR (i.status='sent' AND i.due_date < NOW()))`;
-    else if (status === "pending") statusClause = sql`(i.status='sent' AND (i.due_date IS NULL OR i.due_date >= NOW()))`;
+    if (status === "overdue") statusClause = sql`(i.status='overdue' OR (i.status='sent' AND i.due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND i.due_date::date < CURRENT_DATE))`;
+    else if (status === "pending") statusClause = sql`(i.status='sent' AND (i.due_date IS NULL OR (i.due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND i.due_date::date >= CURRENT_DATE)))`;
 
     const rows = await sqlAll(sql`
       SELECT
@@ -112,10 +112,10 @@ router.get("/finance/collections", requireAuthWithTenant, async (req, res) => {
 
     const summary = await sqlOne(sql`
       SELECT
-        COUNT(*) FILTER (WHERE status='overdue' OR (status='sent' AND due_date < NOW())) AS overdue_count,
-        COALESCE(SUM(total) FILTER (WHERE status='overdue' OR (status='sent' AND due_date < NOW())),0) AS overdue_amount,
-        COUNT(*) FILTER (WHERE status='sent' AND (due_date IS NULL OR due_date >= NOW())) AS pending_count,
-        COALESCE(SUM(total) FILTER (WHERE status='sent' AND (due_date IS NULL OR due_date >= NOW())),0) AS pending_amount
+        COUNT(*) FILTER (WHERE status='overdue' OR (status='sent' AND due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND due_date::date < CURRENT_DATE)) AS overdue_count,
+        COALESCE(SUM(total) FILTER (WHERE status='overdue' OR (status='sent' AND due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND due_date::date < CURRENT_DATE)),0) AS overdue_amount,
+        COUNT(*) FILTER (WHERE status='sent' AND (due_date IS NULL OR (due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND due_date::date >= CURRENT_DATE))) AS pending_count,
+        COALESCE(SUM(total) FILTER (WHERE status='sent' AND (due_date IS NULL OR (due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND due_date::date >= CURRENT_DATE))),0) AS pending_amount
       FROM client_invoices
       WHERE status IN ('sent','overdue') AND office_id = ${tenantId}
     `);

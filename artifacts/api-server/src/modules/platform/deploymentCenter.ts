@@ -76,12 +76,12 @@ router.get("/admin/deployment/overview", adminOnly, async (_req, res) => {
 
     /* SaaS stats */
     const [offices, users, cases, contracts, mrr, aiCredits, recentErrors] = await Promise.all([
-      sqlOne(sql`SELECT COUNT(*)::int AS cnt FROM offices`).catch(() => ({ cnt: 0 })),
+      sqlOne(sql`SELECT COUNT(*)::int AS cnt FROM office_registry`).catch(() => ({ cnt: 0 })),
       sqlOne(sql`SELECT COUNT(*)::int AS cnt FROM office_members WHERE status = 'active'`).catch(() => ({ cnt: 0 })),
       sqlOne(sql`SELECT COUNT(*)::int AS cnt FROM cases`).catch(() => ({ cnt: 0 })),
       sqlOne(sql`SELECT COUNT(*)::int AS cnt FROM contracts`).catch(() => ({ cnt: 0 })),
       sqlOne(sql`
-        SELECT COALESCE(SUM(amount)::numeric, 0) AS total
+        SELECT COALESCE(SUM(total)::numeric, 0) AS total
         FROM client_invoices
         WHERE status = 'paid'
           AND paid_at >= date_trunc('month', CURRENT_DATE)
