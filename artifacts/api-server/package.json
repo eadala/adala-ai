@@ -121,6 +121,7 @@
     "test:case-hearing-ownership": "node --test src/tests/caseHearingOwnershipTenant.test.mjs",
     "test:lab004-case-http": "node --import tsx src/tests/runtime/lab004CaseGoldenPathHttp.ts",
     "test:branch-assign-ids": "node --import tsx src/tests/runtime/branchAssignIdsHttp.ts",
+    "test:client-overview-links": "node --import tsx src/tests/runtime/clientOverviewLinksHttp.ts",
     "test:case-brief-text-id": "node --import tsx src/tests/runtime/caseBriefTextIdHttp.ts",
     "test:case-timeline-contract": "node --test src/tests/caseTimelineContractTenant.test.mjs",
     "test:case-client-link": "node --test src/tests/caseClientLinkCreate.test.mjs"

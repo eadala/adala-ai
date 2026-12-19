@@ -282,12 +282,59 @@ router.get("/clients/:id/overview", requireAuthWithTenant, async (req, res) => {
       } catch { return []; }
     }
 
+    const accountRows = await db.execute(sql`
+      SELECT client_account_id
+      FROM clients
+      WHERE id = ${id}::uuid AND office_id = ${tenantId}
+      LIMIT 1
+    `);
+    const accountId = String((((accountRows as any).rows ?? [])[0]?.client_account_id as string | null) ?? "");
+
     const [cases, invoices, contracts, events, messages] = await Promise.all([
-      safeRows(sql`SELECT * FROM cases WHERE client_id = ${id} AND office_id = ${tenantId} ORDER BY created_at DESC LIMIT 20`),
+      safeRows(sql`
+        SELECT c.*
+        FROM cases c
+        WHERE c.office_id = ${tenantId}
+          AND c.deleted_at IS NULL
+          AND EXISTS (
+            SELECT 1
+            FROM client_case_links ccl
+            WHERE ccl.case_id = c.id
+              AND ccl.office_id = ${tenantId}
+              AND (
+                ccl.client_id = ${id}
+                OR (${accountId} <> '' AND ccl.client_id = ${accountId})
+              )
+          )
+        ORDER BY c.created_at DESC
+        LIMIT 20
+      `),
       safeRows(sql`SELECT * FROM client_invoices WHERE client_id = ${id}::uuid AND office_id = ${tenantId} ORDER BY created_at DESC LIMIT 20`),
       safeRows(sql`SELECT * FROM contracts WHERE client_id = ${id}::uuid AND office_id = ${tenantId} ORDER BY created_at DESC LIMIT 20`),
       safeRows(sql`SELECT * FROM events WHERE client_id = ${id} AND office_id = ${tenantId} ORDER BY start_at DESC LIMIT 10`),
-      safeRows(sql`SELECT * FROM office_messages WHERE client_id = ${id} AND office_id = ${tenantId} ORDER BY created_at DESC LIMIT 10`),
+      safeRows(sql`
+        SELECT m.*
+        FROM office_messages m
+        WHERE m.office_id = ${tenantId}
+          AND m.deleted_at IS NULL
+          AND m.case_id IS NOT NULL
+          AND EXISTS (
+            SELECT 1
+            FROM client_case_links ccl
+            INNER JOIN cases c
+              ON c.id = ccl.case_id
+             AND c.office_id = ${tenantId}
+             AND c.deleted_at IS NULL
+            WHERE ccl.case_id = m.case_id
+              AND ccl.office_id = ${tenantId}
+              AND (
+                ccl.client_id = ${id}
+                OR (${accountId} <> '' AND ccl.client_id = ${accountId})
+              )
+          )
+        ORDER BY m.created_at DESC
+        LIMIT 10
+      `),
     ]);
 
     const paidTotal = invoices
@@ -468,17 +515,23 @@ router.get("/clients/:id/portal-activity", requireAuthWithTenant, async (req, re
       db.execute(sql`UPDATE clients SET client_account_id = ${portalAccount.id as string} WHERE id = ${id}::uuid`).catch(() => {});
     }
 
-    /* portal case links */
-    const caseLinks = portalAccount
-      ? await db.execute(sql`
+    /* Case links may store clients.id or the portal account id. */
+    const portalAccountId = portalAccount ? String(portalAccount.id) : accountId;
+    const caseLinks = await db.execute(sql`
           SELECT ccl.case_id, ccl.portal_token, ccl.office_id, ccl.linked_at,
                  c.title, c.status, c.case_type
           FROM   client_case_links ccl
-          LEFT JOIN cases c ON c.id::text = ccl.case_id
-          WHERE  ccl.client_id = ${portalAccount.id as string} AND ccl.office_id = ${tenantId}
+          INNER JOIN cases c
+            ON c.id = ccl.case_id
+           AND c.office_id = ${tenantId}
+           AND c.deleted_at IS NULL
+          WHERE  ccl.office_id = ${tenantId}
+            AND (
+              ccl.client_id = ${id}
+              OR (${portalAccountId} <> '' AND ccl.client_id = ${portalAccountId})
+            )
           ORDER BY ccl.linked_at DESC LIMIT 20
-        `).then(r => (r as any).rows ?? []).catch(() => [])
-      : [];
+        `).then(r => (r as any).rows ?? []).catch(() => []);
 
     /* store orders (office_orders) by client email — must bind this office */
     const storeOrders = email
