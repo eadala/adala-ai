@@ -61,4 +61,11 @@ test("mutation evidence: removing assertCaseOwned from POST fails guard", () => 
   );
 });
 
+test("document GET/POST/download/DELETE call assertCaseOwned", () => {
+  assert.match(src, /router\.get\("\/cases\/:id\/documents"[\s\S]{0,350}assertCaseOwned/);
+  assert.match(src, /router\.post\("\/cases\/:id\/documents"[\s\S]{0,350}assertCaseOwned/);
+  assert.match(src, /documents\/:did\/download[\s\S]{0,350}assertCaseOwned/);
+  assert.match(src, /router\.delete\("\/cases\/:id\/documents\/:did"[\s\S]{0,350}assertCaseOwned/);
+});
+
 console.log("PASS caseHearingOwnershipTenant");

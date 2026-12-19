@@ -937,6 +937,9 @@ router.get("/cases/:id/documents", requireAuthWithTenant, async (req, res) => {
   try {
     const caseId   = String(req.params.id);
     const tenantId = getTenant(req);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
     /* Exclude file_url from list (heavy) — only sent on /download */
     const { rows } = await db.execute(sql`
       SELECT id, case_id, file_name, file_type, file_size,
@@ -956,6 +959,9 @@ router.post("/cases/:id/documents", requireAuthWithTenant, async (req, res) => {
   try {
     const caseId   = String(req.params.id);
     const tenantId = getTenant(req);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
     const userId   = (req as any).auth?.userId ?? "";
     const { fileName, fileType, fileData, uploadedByName } = req.body ?? {};
 
@@ -998,6 +1004,9 @@ router.get("/cases/:id/documents/:did/download", requireAuthWithTenant, async (r
     const caseId   = String(req.params.id);
     const did      = String(req.params.did);
     const tenantId = getTenant(req);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
     const { rows } = await db.execute(sql`
       SELECT file_url, file_name, file_type
       FROM documents
@@ -1029,6 +1038,9 @@ router.delete("/cases/:id/documents/:did", requireAuthWithTenant, async (req, re
     const caseId   = String(req.params.id);
     const did      = String(req.params.did);
     const tenantId = getTenant(req);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
     await db.execute(sql`
       DELETE FROM documents
       WHERE id = ${did} AND case_id = ${caseId} AND office_id = ${tenantId}
