@@ -1281,6 +1281,10 @@ assert.doesNotMatch(readSrc("modules/legal-core/clients.ts"), /ALTER TABLE clien
 assert.doesNotMatch(readSrc("modules/legal-core/cases.ts"), /ALTER TABLE clients ADD COLUMN IF NOT EXISTS deleted_at/);
 assert.ok(migrationFiles.includes("068_clients_deleted_at_store_case_office.sql"));
 assert.match(readRepo("artifacts/api-server/migrations/068_clients_deleted_at_store_case_office.sql"), /ADD COLUMN IF NOT EXISTS deleted_at/);
+assert.ok(migrationFiles.includes("069_case_messages_schema_authority.sql"));
+assert.match(readRepo("artifacts/api-server/migrations/069_case_messages_schema_authority.sql"), /CREATE TABLE IF NOT EXISTS case_messages/);
+assert.match(readRepo("artifacts/api-server/migrations/069_case_messages_schema_authority.sql"), /office_id TEXT NOT NULL/);
+assert.doesNotMatch(readSrc("case/modules/communications.ts"), /CREATE TABLE IF NOT EXISTS case_messages/);
 assert.match(readRepo("lib/db/src/schema/clients.ts"), /deleted_at/);
 assert.match(readSrc("modules/marketplace/marketplace.ts"), /to_regclass\('public\.marketplace_services'\)/);
 assert.match(readSrc("modules/marketplace/homeCms.ts"), /INSERT INTO home_cms \(id\) VALUES \(1\) ON CONFLICT DO NOTHING/);

@@ -20,7 +20,8 @@ for f in \
   065_case_hearings_schema_authority.sql \
   066_invoice_payments_invoice_id_text.sql \
   067_client_case_links_office_client_id.sql \
-  068_clients_deleted_at_store_case_office.sql
+  068_clients_deleted_at_store_case_office.sql \
+  069_case_messages_schema_authority.sql
 do
   [[ -f "$MIG/$f" ]] && ok "migration present: $f" || bad "migration missing: $f"
 done
@@ -451,6 +452,10 @@ fk_present=$(q "SELECT COUNT(*) FROM pg_constraint WHERE conname = 'client_case_
 [[ "$fk_present" == "0" ]] && ok "067 removed the portal-only case-link foreign key" || bad "case-link foreign key still present count=$fk_present"
 deleted_at_col=$(q "SELECT COUNT(*) FROM information_schema.columns WHERE table_name='clients' AND column_name='deleted_at'")
 [[ "$deleted_at_col" == "1" ]] && ok "068 owns clients.deleted_at" || bad "clients.deleted_at missing after required migrations"
+[[ "$(q "SELECT to_regclass('public.case_messages') IS NOT NULL")" == "t" ]] \
+  && ok "069 owns case_messages" || bad "case_messages missing after required migrations"
+[[ "$(q "SELECT data_type FROM information_schema.columns WHERE table_name='case_messages' AND column_name='office_id'")" == "text" ]] \
+  && ok "case_messages.office_id is text" || bad "case_messages.office_id is not text"
 if sudo -u postgres psql -d "$DB" -v ON_ERROR_STOP=1 -c "INSERT INTO client_case_links (client_id, case_id, office_id) VALUES ('$CLIENT_A', '$CASE_A', '$OFFICE_A');" >/tmp/contract-guard-link.log 2>&1; then
   ok "office clients.id can be stored on client_case_links"
 else

@@ -77,13 +77,42 @@ const webhook = readFileSync(join(SRC, "webhookHandlers.ts"), "utf8");
 assert.match(webhook, /INSERT INTO cases \(id, title, description, case_type, status, client_name, office_id, created_by, source, store_order_id\)/);
 assert.doesNotMatch(webhook, /officeId \?\? 'default'/);
 assert.match(webhook, /metadataOfficeId/);
+assert.match(webhook, /db\.transaction/);
+assert.match(webhook, /INSERT INTO client_case_links/);
+assert.doesNotMatch(webhook, /INSERT INTO case_timeline[\s\S]{0,400}\.catch\(\(\) => \{\}\)/);
 
 const marketplace = readFileSync(join(SRC, "modules/marketplace/marketplace.ts"), "utf8");
 assert.doesNotMatch(marketplace, /INSERT INTO cases \([^)]*\bnotes\b/);
 assert.match(marketplace, /INSERT INTO cases \(id, title, case_type, client_name, status, description, office_id/);
 assert.match(marketplace, /db\.transaction/);
 assert.match(marketplace, /seller_id = \$\{userId\}/);
+assert.match(marketplace, /INSERT INTO client_case_links/);
+assert.match(marketplace, /LIMIT 2/);
 assert.doesNotMatch(marketplace, /catch \{ return \[\]; \}/);
+
+const caseTasks = readFileSync(join(SRC, "case/modules/tasks.ts"), "utf8");
+assert.match(caseTasks, /office_id = \$\{officeId\}/);
+assert.doesNotMatch(caseTasks, /office_id = \$\{officeId\}::uuid/);
+assert.doesNotMatch(caseTasks, /\.catch\(\(\) => \(\{ rows: \[\] \}\)\)/);
+
+const officeTasks = readFileSync(join(SRC, "modules/operations/tasks.ts"), "utf8");
+assert.match(officeTasks, /office_id = \$\{officeId\}/);
+assert.doesNotMatch(officeTasks, /office_id = \$\{officeId\}::uuid/);
+
+const aiAssistant = readFileSync(join(SRC, "modules/ai/ai-assistant.ts"), "utf8");
+assert.doesNotMatch(aiAssistant, /office_id = \$\{tenantId\}::uuid/);
+assert.match(aiAssistant, /deleted_at IS NULL/);
+
+const aiChat = readFileSync(join(SRC, "modules/ai/aiChat.ts"), "utf8");
+assert.doesNotMatch(aiChat, /office_id = \$\{tenantId\}::uuid/);
+
+const casesRouter = readFileSync(join(SRC, "modules/legal-core/cases.ts"), "utf8");
+assert.match(casesRouter, /c\.deleted_at IS NULL/);
+assert.match(casesRouter, /FROM client_case_links ccl/);
+assert.doesNotMatch(casesRouter, /catch\(\(\) => \(\{ rows: \[\{ cnt: 0 \}\] \}\)\)/);
+assert.doesNotMatch(casesRouter, /catch\(\(\) => \(\{ rows: \[\{ n: 0 \}\] \}\)\)/);
+assert.doesNotMatch(casesRouter, /integrated: true/);
+assert.match(casesRouter, /WHERE case_id = \$\{caseId\} AND office_id = \$\{tenantId\}/);
 
 const imports = readFileSync(join(SRC, "modules/platform/importData.ts"), "utf8");
 assert.doesNotMatch(imports, /'default'/);

@@ -45,8 +45,15 @@ test("deleteHearingFromCalendar binds office_id", () => {
 test("hearings calendar join binds case office_id", () => {
   assert.match(
     src,
-    /JOIN cases c ON c\.id = h\.case_id AND c\.office_id = h\.office_id/,
+    /JOIN cases c ON c\.id = h\.case_id AND c\.office_id = h\.office_id AND c\.deleted_at IS NULL/,
   );
+});
+
+test("hearing side effects are not swallowed and updates must change an owned row", () => {
+  assert.doesNotMatch(src, /catch \{ \/\* non-blocking \*\/ \}/);
+  assert.match(src, /RETURNING hearing_date, court_room, status/);
+  assert.match(src, /الجلسة غير موجودة/);
+  assert.match(src, /db\.transaction/);
 });
 
 test("mutation evidence: removing assertCaseOwned from POST fails guard", () => {

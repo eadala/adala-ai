@@ -55,8 +55,18 @@ test("case hub does not turn failed financial queries into zero balances", () =>
   const hub = router.split('router.get("/cases/:id/hub"')[1]?.split("router.get")[0] ?? "";
   assert.match(hub, /FROM revenues/);
   assert.match(hub, /FROM expenses/);
+  assert.match(hub, /assertCaseOwned/);
+  assert.match(hub, /FROM case_hearings/);
+  assert.match(hub, /FROM client_case_links ccl/);
   assert.doesNotMatch(hub, /FROM revenues[\s\S]{0,180}catch\(\(\) => \(\{ rows: \[\] \}\)\)/);
   assert.doesNotMatch(hub, /FROM expenses[\s\S]{0,180}catch\(\(\) => \(\{ rows: \[\] \}\)\)/);
+});
+
+test("case detail and close checklist require a live office case", () => {
+  assert.match(router, /c\.deleted_at IS NULL/);
+  const close = router.split('router.patch("/cases/:id"')[1]?.split("router.delete")[0] ?? "";
+  assert.match(close, /await svc\.getCase\(caseId\)/);
+  assert.doesNotMatch(close, /catch\(\(\) => \(\{ rows: \[\{ cnt: 0 \}\] \}\)\)/);
 });
 
 test("case detail links the client by id", () => {

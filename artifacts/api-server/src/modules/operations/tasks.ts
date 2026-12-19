@@ -34,7 +34,7 @@ function rejectMissingOffice(res: any, action: string): void {
 
 /** Strict ownership predicate: office_id = :officeId only. */
 function taskOfficePred(officeId: string) {
-  return sql`office_id = ${officeId}::uuid`;
+  return sql`office_id = ${officeId}`;
 }
 
 const TASK_ORDER = sql`
@@ -149,7 +149,7 @@ router.post("/office-tasks", requireAuthWithTenant, async (req, res) => {
     const r = await db.execute(sql`
       INSERT INTO tasks (office_id, title, description, status, priority, assignee_name, due_date, case_title, created_by)
       VALUES (
-        ${officeId}::uuid,
+        ${officeId},
         ${title},
         ${description || null},
         ${status},

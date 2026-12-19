@@ -93,7 +93,7 @@ export async function getKernelSnapshot(officeId?: string): Promise<OSKernelSnap
         COUNT(*) FILTER (WHERE status = 'in_progress')::int                 AS in_progress,
         COUNT(*) FILTER (WHERE status = 'closed')::int                      AS closed,
         COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '7 days')::int AS last7days
-      FROM cases WHERE 1=1 ${tf}
+      FROM cases WHERE deleted_at IS NULL ${tf}
     `, [{}]),
 
     /* tasks summary */
@@ -135,9 +135,11 @@ export async function getKernelSnapshot(officeId?: string): Promise<OSKernelSnap
 
     /* recent timeline events (event bus) */
     sq<any[]>(sql`
-      SELECT id, case_id, entry_type, title, description, happened_at
-      FROM case_timeline WHERE 1=1 ${tf}
-      ORDER BY happened_at DESC LIMIT 12
+      SELECT t.id, t.case_id, t.entry_type, t.title, t.description, t.happened_at
+      FROM case_timeline t
+      JOIN cases c ON c.id = t.case_id AND c.deleted_at IS NULL
+      WHERE 1=1 ${officeId ? sql`AND c.office_id = ${officeId}` : sql``}
+      ORDER BY t.happened_at DESC LIMIT 12
     `, []),
 
     /* AI insights (with safe sub-query for pending approvals) */
@@ -160,10 +162,12 @@ export async function getKernelSnapshot(officeId?: string): Promise<OSKernelSnap
     sq<any[]>(sql`
       SELECT
         c.id, c.title, c.case_type, c.status, c.client_name, c.created_at,
-        (SELECT COUNT(*)::int FROM tasks      WHERE case_id::text = c.id)  AS task_count,
-        (SELECT COUNT(*)::int FROM case_messages WHERE case_id = c.id)     AS msg_count
+        (SELECT COUNT(*)::int FROM tasks
+          WHERE case_id = c.id AND office_id = c.office_id) AS task_count,
+        (SELECT COUNT(*)::int FROM case_messages
+          WHERE case_id = c.id AND office_id = c.office_id) AS msg_count
       FROM cases c
-      WHERE c.status != 'closed' ${tf}
+      WHERE c.status != 'closed' AND c.deleted_at IS NULL ${tf}
       ORDER BY c.created_at DESC
       LIMIT 15
     `, []),

@@ -40,6 +40,45 @@ function resultRows(result: unknown): any[] {
   return Array.isArray(rows) ? rows : [];
 }
 
+/** Link a marketplace case only when the buyer email matches exactly one office client. */
+async function linkUniqueOfficeClient(
+  tx: { execute: (query: ReturnType<typeof sql>) => Promise<unknown> },
+  officeId: string,
+  caseId: string,
+  buyerEmail: unknown,
+): Promise<void> {
+  if (typeof buyerEmail !== "string" || !buyerEmail.trim()) return;
+  const matches = resultRows(await tx.execute(sql`
+    SELECT id::text AS client_id
+    FROM clients
+    WHERE office_id = ${officeId}
+      AND deleted_at IS NULL
+      AND email IS NOT NULL
+      AND LOWER(email) = ${buyerEmail.trim().toLowerCase()}
+    LIMIT 2
+  `));
+  if (matches.length !== 1) return;
+  const clientId = String(matches[0].client_id);
+  const linked = resultRows(await tx.execute(sql`
+    INSERT INTO client_case_links (client_id, case_id, portal_token_id, portal_token, office_id)
+    SELECT ${clientId}, ${caseId}, NULL, NULL, ${officeId}
+    WHERE EXISTS (
+      SELECT 1 FROM cases
+      WHERE id = ${caseId} AND office_id = ${officeId} AND deleted_at IS NULL
+    )
+    ON CONFLICT (client_id, case_id) DO NOTHING
+    RETURNING client_id
+  `));
+  if (linked.length === 0) {
+    const existing = resultRows(await tx.execute(sql`
+      SELECT client_id FROM client_case_links
+      WHERE client_id = ${clientId} AND case_id = ${caseId} AND office_id = ${officeId}
+      LIMIT 1
+    `));
+    if (existing.length === 0) throw new Error("تعذر ربط موكل الطلب بالقضية");
+  }
+}
+
 /** SELECT-only readiness — schema owned by Migration 038. */
 async function ensureMarketplaceTablesReady() {
   const r = await db.execute(sql`
@@ -297,6 +336,7 @@ router.patch("/marketplace/orders/:id", requireAuth, async (req: Request, res: R
                  ${"طلب عبر المتجر · " + (order.buyer_email ?? "") + " · " + (order.buyer_phone ?? "")},
                  ${sellerOfficeId}, NOW(), NOW())
         `);
+        await linkUniqueOfficeClient(tx, sellerOfficeId, caseId, order.buyer_email);
         const linked = resultRows(await tx.execute(sql`
           UPDATE marketplace_orders
           SET case_id = ${caseId}
@@ -450,6 +490,7 @@ router.post("/marketplace/deals/:id/accept", requireAuth, async (req: Request, r
                ${"صفقة متفق عليها · " + finalPrice + " ر.س · " + (deal.buyer_email ?? "") + " · " + (deal.buyer_phone ?? "")},
                ${dealOfficeId}, NOW(), NOW())
       `);
+      await linkUniqueOfficeClient(tx, dealOfficeId, caseId, deal.buyer_email);
       const linked = resultRows(await tx.execute(sql`
         UPDATE marketplace_deals
         SET case_id = ${caseId}

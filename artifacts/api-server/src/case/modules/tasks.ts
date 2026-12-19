@@ -12,16 +12,26 @@ export class CaseTasks {
 
   async getTasks(caseId: string): Promise<any[]> {
     const officeId = resolveTaskOfficeId(this.tenantId);
-    if (!officeId) return [];
+    if (!officeId) {
+      throw Object.assign(new Error("تعذر تحديد المكتب — صلاحية العرض مرفوضة"), { statusCode: 403 });
+    }
 
-    /* tasks.case_id is TEXT (was UUID, migrated). Compare as text. */
+    /* tasks.case_id and tasks.office_id are TEXT. Compare as text. */
+    const owned = await db.execute(sql`
+      SELECT 1 FROM cases
+      WHERE id = ${caseId} AND office_id = ${this.tenantId} AND deleted_at IS NULL
+      LIMIT 1
+    `);
+    if ((((owned as any).rows ?? []) as unknown[]).length === 0) {
+      throw Object.assign(new Error("القضية غير موجودة"), { statusCode: 404 });
+    }
     const r = await db.execute(sql`
       SELECT id, title, description, status, priority, assignee_name, due_date, created_at
       FROM tasks
       WHERE case_id = ${caseId}
-        AND office_id = ${officeId}::uuid
+        AND office_id = ${officeId}
       ORDER BY created_at DESC
-    `).catch(() => ({ rows: [] }));
+    `);
     return (r as any).rows ?? (r as any) ?? [];
   }
 
@@ -42,7 +52,7 @@ export class CaseTasks {
       VALUES (
         ${caseId},
         ${caseTitle},
-        ${officeId}::uuid,
+        ${officeId},
         ${data.title},
         ${data.description ?? null},
         ${data.priority ?? "medium"},
@@ -63,7 +73,7 @@ export class CaseTasks {
 
     await db.execute(sql`
       UPDATE tasks SET status = ${status}, updated_at = NOW()
-      WHERE id = ${taskId}::uuid AND office_id = ${officeId}::uuid
+      WHERE id = ${taskId}::uuid AND office_id = ${officeId}
     `);
   }
 }
