@@ -122,7 +122,8 @@
     "test:lab004-case-http": "node --import tsx src/tests/runtime/lab004CaseGoldenPathHttp.ts",
     "test:branch-assign-ids": "node --import tsx src/tests/runtime/branchAssignIdsHttp.ts",
     "test:case-timeline-contract": "node --test src/tests/caseTimelineContractTenant.test.mjs",
-    "test:case-client-link": "node --test src/tests/caseClientLinkCreate.test.mjs"
+    "test:case-client-link": "node --test src/tests/caseClientLinkCreate.test.mjs",
+    "test:case-client-relationship": "node --import tsx src/tests/runtime/caseClientRelationshipHttp.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1080.0",

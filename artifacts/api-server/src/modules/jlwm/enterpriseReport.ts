@@ -859,7 +859,7 @@ export async function rebuildJLWMFromLiveData(officeIdRaw: string, triggeredBy =
 
   /* ── 5. Rebuild client twins from real clients ───────────────── */
   const liveClients = await qAll(sql`
-    SELECT id, full_name, client_type, created_at
+    SELECT id, full_name, type AS client_type, created_at
     FROM clients WHERE office_id=${officeId}
     ORDER BY created_at DESC LIMIT 200
   `).catch(() => []);
@@ -871,11 +871,22 @@ export async function rebuildJLWMFromLiveData(officeIdRaw: string, triggeredBy =
              COUNT(*) FILTER (WHERE status IN ('won','فاز','كسبنا','ربحنا'))::int AS won_cases,
              COUNT(*) FILTER (WHERE status IN ('lost','خسر','خسرنا'))::int         AS lost_cases,
              COUNT(*) FILTER (WHERE status NOT IN ('closed','منتهية','won','فاز','lost','خسر'))::int AS active_cases
-      FROM cases WHERE client_id=${cl.id} AND office_id=${officeId}
+      FROM cases c
+      WHERE c.office_id=${officeId}
+        AND c.deleted_at IS NULL
+        AND EXISTS (
+          SELECT 1 FROM client_case_links ccl
+          INNER JOIN clients linked
+            ON linked.office_id = ${officeId}
+           AND (linked.id::text = ccl.client_id OR (linked.client_account_id IS NOT NULL AND linked.client_account_id = ccl.client_id))
+          WHERE ccl.case_id = c.id
+            AND ccl.office_id = ${officeId}
+            AND linked.id = ${cl.id}
+        )
     `).catch(() => ({}));
     const invRow = await qOne(sql`
-      SELECT COALESCE(SUM(total_amount),0)::float AS total_invoiced,
-             COALESCE(SUM(total_amount) FILTER (WHERE status='paid'),0)::float AS total_paid
+      SELECT COALESCE(SUM(total),0)::float AS total_invoiced,
+             COALESCE(SUM(total) FILTER (WHERE status='paid'),0)::float AS total_paid
       FROM client_invoices WHERE client_id=${cl.id} AND office_id=${officeId}
     `).catch(() => ({}));
     const totCases   = Number(caseRow.total_cases  ?? 0);

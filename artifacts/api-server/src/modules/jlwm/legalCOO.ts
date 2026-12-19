@@ -41,20 +41,28 @@ async function scanDeadlines(officeId: string) {
   const { rows } = await db.execute(sql`
     SELECT
       c.id AS case_id, c.title AS case_title,
-      c.hearing_date, c.next_hearing_date,
+      c.next_hearing_date,
       t.id AS task_id, t.title AS task_title, t.due_date,
-      cl.name AS client_name,
-      EXTRACT(EPOCH FROM (COALESCE(t.due_date, c.hearing_date) - NOW()))/3600 AS hours_remaining
+      cl.full_name AS client_name,
+      EXTRACT(EPOCH FROM (COALESCE(t.due_date, c.next_hearing_date) - NOW()))/3600 AS hours_remaining
     FROM cases c
     LEFT JOIN tasks t ON t.case_id::text = c.id::text AND t.office_id = ${officeId}
               AND t.status NOT IN ('done','completed','مكتملة')
               AND t.due_date IS NOT NULL
-    LEFT JOIN clients cl ON cl.id::text = c.client_id::text
+    LEFT JOIN LATERAL (
+      SELECT linked.full_name
+      FROM client_case_links ccl
+      INNER JOIN clients linked
+        ON linked.office_id = c.office_id
+       AND (linked.id::text = ccl.client_id OR (linked.client_account_id IS NOT NULL AND linked.client_account_id = ccl.client_id))
+      WHERE ccl.case_id = c.id AND ccl.office_id = c.office_id
+      ORDER BY linked.full_name, linked.id
+      LIMIT 1
+    ) cl ON TRUE
     WHERE c.office_id = ${officeId}
       AND c.status NOT IN ('closed','منتهية')
       AND (
         t.due_date BETWEEN NOW() AND NOW()+INTERVAL '72 hours'
-        OR c.hearing_date BETWEEN NOW() AND NOW()+INTERVAL '72 hours'
         OR c.next_hearing_date BETWEEN NOW() AND NOW()+INTERVAL '72 hours'
       )
     ORDER BY hours_remaining ASC
@@ -67,13 +75,22 @@ async function scanLitigationRisks(officeId: string) {
   const { rows } = await db.execute(sql`
     SELECT
       c.id, c.title, c.case_type, c.status,
-      c.hearing_date, c.next_hearing_date,
+      c.next_hearing_date,
       EXTRACT(EPOCH FROM (NOW() - c.updated_at))/86400 AS days_since_update,
       (SELECT COUNT(*) FROM tasks t WHERE t.case_id::text=c.id::text AND t.office_id=${officeId} AND t.status NOT IN ('done','completed','مكتملة') AND t.due_date < NOW())::int AS overdue_tasks,
       (SELECT COUNT(*) FROM documents d WHERE d.case_id::text=c.id::text AND d.office_id=${officeId})::int AS doc_count,
-      cl.name AS client_name
+      cl.full_name AS client_name
     FROM cases c
-    LEFT JOIN clients cl ON cl.id::text = c.client_id::text
+    LEFT JOIN LATERAL (
+      SELECT linked.full_name
+      FROM client_case_links ccl
+      INNER JOIN clients linked
+        ON linked.office_id = c.office_id
+       AND (linked.id::text = ccl.client_id OR (linked.client_account_id IS NOT NULL AND linked.client_account_id = ccl.client_id))
+      WHERE ccl.case_id = c.id AND ccl.office_id = c.office_id
+      ORDER BY linked.full_name, linked.id
+      LIMIT 1
+    ) cl ON TRUE
     WHERE c.office_id = ${officeId}
       AND c.status NOT IN ('closed','منتهية','won','فاز')
       AND (
@@ -89,17 +106,17 @@ async function scanLitigationRisks(officeId: string) {
 async function scanFinancialAnomalies(officeId: string) {
   const { rows } = await db.execute(sql`
     SELECT
-      cl.id AS client_id, cl.name AS client_name,
+      cl.id AS client_id, cl.full_name AS client_name,
       COUNT(DISTINCT ci.id)::int AS invoice_count,
-      COALESCE(SUM(ci.total_amount) FILTER (WHERE ci.status='pending'),0)::float AS unpaid_amount,
-      COALESCE(SUM(ci.total_amount) FILTER (WHERE ci.status='paid'),0)::float AS paid_amount,
+      COALESCE(SUM(ci.total) FILTER (WHERE ci.status='pending'),0)::float AS unpaid_amount,
+      COALESCE(SUM(ci.total) FILTER (WHERE ci.status='paid'),0)::float AS paid_amount,
       MAX(ci.due_date) AS latest_due_date,
       EXTRACT(EPOCH FROM (NOW() - MAX(ci.due_date FILTER (WHERE ci.status='pending'))))/86400 AS days_overdue
     FROM clients cl
     LEFT JOIN client_invoices ci ON ci.client_id::text = cl.id::text AND ci.office_id = ${officeId}
     WHERE cl.office_id = ${officeId}
-    GROUP BY cl.id, cl.name
-    HAVING COALESCE(SUM(ci.total_amount) FILTER (WHERE ci.status='pending'),0) > 0
+    GROUP BY cl.id, cl.full_name
+    HAVING COALESCE(SUM(ci.total) FILTER (WHERE ci.status='pending'),0) > 0
     ORDER BY unpaid_amount DESC
     LIMIT 10
   `).catch(() => ({ rows: [] }));

@@ -160,10 +160,20 @@ router.post("/jlwm/future/case/:caseId", requireAuthWithTenant, async (req, res)
 
     /* Gather case data */
     const { rows: [caseData] } = await db.execute(sql`
-      SELECT c.*, cl.name AS client_name,
+      SELECT c.*, cl.full_name AS client_name,
         (SELECT COUNT(*) FROM tasks t WHERE t.case_id::text=c.id::text AND t.office_id=${officeId}) AS task_count,
-        (SELECT COALESCE(SUM(total_amount),0) FROM client_invoices i WHERE i.case_id::text=c.id::text AND i.office_id=${officeId}) AS invoiced_amount
-      FROM cases c LEFT JOIN clients cl ON cl.id::text=c.client_id::text
+        (SELECT COALESCE(SUM(total),0) FROM client_invoices i WHERE i.case_id::text=c.id::text AND i.office_id=${officeId}) AS invoiced_amount
+      FROM cases c
+      LEFT JOIN LATERAL (
+        SELECT linked.full_name
+        FROM client_case_links ccl
+        INNER JOIN clients linked
+          ON linked.office_id = c.office_id
+         AND (linked.id::text = ccl.client_id OR (linked.client_account_id IS NOT NULL AND linked.client_account_id = ccl.client_id))
+        WHERE ccl.case_id = c.id AND ccl.office_id = c.office_id
+        ORDER BY linked.full_name, linked.id
+        LIMIT 1
+      ) cl ON TRUE
       WHERE c.id::text=${caseId} AND c.office_id=${officeId} LIMIT 1
     `).catch(() => ({ rows: [null] }));
 
@@ -216,8 +226,14 @@ router.post("/jlwm/future/client/:clientId", requireAuthWithTenant, async (req, 
 
     const { rows: [clientData] } = await db.execute(sql`
       SELECT c.*,
-        (SELECT COUNT(*) FROM cases cs WHERE cs.client_id::text=c.id::text AND cs.office_id=${officeId}) AS total_cases,
-        (SELECT COALESCE(SUM(total_amount),0) FROM client_invoices i WHERE i.client_id::text=c.id::text AND i.status='paid' AND i.office_id=${officeId}) AS total_paid
+        (SELECT COUNT(*) FROM cases cs
+          WHERE cs.office_id=${officeId}
+            AND EXISTS (
+              SELECT 1 FROM client_case_links ccl
+              WHERE ccl.case_id = cs.id AND ccl.office_id = ${officeId}
+                AND (ccl.client_id = c.id::text OR (c.client_account_id IS NOT NULL AND ccl.client_id = c.client_account_id))
+            )) AS total_cases,
+        (SELECT COALESCE(SUM(total),0) FROM client_invoices i WHERE i.client_id::text=c.id::text AND i.status='paid' AND i.office_id=${officeId}) AS total_paid
       FROM clients c WHERE c.id::text=${clientId} AND c.office_id=${officeId} LIMIT 1
     `).catch(() => ({ rows: [null] }));
 

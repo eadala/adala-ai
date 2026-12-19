@@ -160,16 +160,26 @@ router.post("/jlwm/litigation/:caseId/analyze", requireAuthWithTenant, async (re
     const { rows: [caseCtx] } = await db.execute(sql`
       SELECT
         c.id, c.title, c.status, c.case_type, c.description,
-        c.created_at, c.hearing_date, c.next_hearing_date,
-        cl.name AS client_name,
+        c.created_at, c.next_hearing_date,
+        cl.full_name AS client_name,
         (SELECT COUNT(*) FROM tasks t WHERE t.case_id::text=c.id::text AND t.office_id=${officeId}) AS task_count,
         (SELECT COUNT(*) FROM tasks t WHERE t.case_id::text=c.id::text AND t.status IN ('done','completed','مكتملة') AND t.office_id=${officeId}) AS completed_tasks,
         (SELECT COUNT(*) FROM events e WHERE e.case_id::text=c.id::text AND e.type IN ('hearing','جلسة') AND e.office_id=${officeId}) AS hearing_count,
         (SELECT COUNT(*) FROM documents d WHERE d.case_id::text=c.id::text AND d.office_id=${officeId}) AS document_count,
-        (SELECT COALESCE(SUM(total_amount),0) FROM client_invoices i WHERE i.case_id::text=c.id::text AND i.office_id=${officeId}) AS invoiced_amount,
+        (SELECT COALESCE(SUM(total),0) FROM client_invoices i WHERE i.case_id::text=c.id::text AND i.office_id=${officeId}) AS invoiced_amount,
         (SELECT json_agg(json_build_object('title', t.title, 'status', t.status, 'due_date', t.due_date))
          FROM tasks t WHERE t.case_id::text=c.id::text AND t.office_id=${officeId} LIMIT 10) AS recent_tasks
-      FROM cases c LEFT JOIN clients cl ON cl.id::text=c.client_id::text
+      FROM cases c
+      LEFT JOIN LATERAL (
+        SELECT linked.full_name
+        FROM client_case_links ccl
+        INNER JOIN clients linked
+          ON linked.office_id = c.office_id
+         AND (linked.id::text = ccl.client_id OR (linked.client_account_id IS NOT NULL AND linked.client_account_id = ccl.client_id))
+        WHERE ccl.case_id = c.id AND ccl.office_id = c.office_id
+        ORDER BY linked.full_name, linked.id
+        LIMIT 1
+      ) cl ON TRUE
       WHERE c.id::text=${caseId} AND c.office_id=${officeId} LIMIT 1
     `).catch(() => ({ rows: [null] }));
 
