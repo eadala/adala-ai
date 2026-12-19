@@ -31,6 +31,8 @@ export interface CreateCaseInput {
   caseType:     CaseType;
   status?:      CaseStatus;
   clientName?:  string;
+  /** Stable client id — when set, creates client_case_links after insert */
+  clientId?:    string;
   assignedTo?:  string;
   source?:      CaseSource;
   createdBy?:   string;

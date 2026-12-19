@@ -15,6 +15,7 @@ import { auditLog }               from "../lib/auditLogger";
 import { notifyTelegramCaseStatus } from "../modules/integrations/telegram";
 import type { CreateCaseInput, UpdateCaseInput, CaseFilters, CaseEntity } from "./case.entity";
 import { STATUS_LABELS }          from "./case.entity";
+import { selectUniqueTenantPhone } from "./resolveTenantClientPhone";
 
 export class CaseService {
   private repo: CaseRepository;
@@ -51,10 +52,63 @@ export class CaseService {
   /* ── Create ── */
   async createCase(data: CreateCaseInput): Promise<CaseEntity> {
     if (!data.title?.trim()) throw Object.assign(new Error("العنوان مطلوب"), { statusCode: 400 });
-    const created = await this.repo.create({ ...data, createdBy: this.userId });
+
+    let clientName = data.clientName;
+    const clientId = data.clientId?.trim() || undefined;
+    if (clientId) {
+      const owned = await this.resolveOwnedClient(clientId);
+      if (!owned) {
+        throw Object.assign(new Error("الموكل غير موجود في هذا المكتب"), { statusCode: 404 });
+      }
+      if (!clientName?.trim()) clientName = owned.fullName;
+    }
+
+    const created = await this.repo.create({
+      ...data,
+      clientName,
+      createdBy: this.userId,
+    });
+
+    if (clientId) {
+      await this.linkOwnedClient(clientId, created.id);
+    }
+
     CaseEvents.emit("CASE_CREATED", created);
     auditLog({ userId: this.userId, action: "create", resource: "cases", resourceId: created.id, details: created.title }).catch(() => {});
     return created;
+  }
+
+  /** Verify client belongs to this tenant; return display name. */
+  private async resolveOwnedClient(clientId: string): Promise<{ fullName: string } | null> {
+    const { db } = await import("@workspace/db");
+    const { sql } = await import("drizzle-orm");
+    const r = await db.execute(sql`
+      SELECT full_name FROM clients
+      WHERE id = ${clientId}::uuid
+        AND office_id = ${this.tenantId}
+        AND deleted_at IS NULL
+      LIMIT 1
+    `);
+    const row = ((r as any).rows ?? r)?.[0];
+    if (!row) return null;
+    return { fullName: String(row.full_name ?? "") };
+  }
+
+  /** Persist durable client↔case link for this office only. */
+  private async linkOwnedClient(clientId: string, caseId: string): Promise<void> {
+    const { db } = await import("@workspace/db");
+    const { sql } = await import("drizzle-orm");
+    await db.execute(sql`
+      INSERT INTO client_case_links (client_id, case_id, portal_token_id, portal_token, office_id)
+      SELECT ${clientId}, ${caseId}, NULL, NULL, ${this.tenantId}
+      WHERE EXISTS (
+        SELECT 1 FROM clients
+        WHERE id = ${clientId}::uuid
+          AND office_id = ${this.tenantId}
+          AND deleted_at IS NULL
+      )
+      ON CONFLICT (client_id, case_id) DO NOTHING
+    `);
   }
 
   /* ── Update ── */
@@ -97,9 +151,22 @@ export class CaseService {
       const settings: any = ((settingsR as any).rows ?? settingsR)?.[0];
       if (!settings?.enabled) return;
 
-      const clientR = await db.execute(sql`SELECT phone FROM clients WHERE full_name = ${c.clientName} AND phone IS NOT NULL LIMIT 1`);
-      const phone: string = ((clientR as any).rows ?? clientR)?.[0]?.phone;
-      if (!phone) return;
+      if (!c.clientName || !String(c.clientName).trim()) return;
+
+      // ASEOD: bind office_id; fetch up to 2 rows so ambiguous same-tenant names fail closed.
+      const clientR = await db.execute(sql`
+        SELECT phone, office_id FROM clients
+        WHERE full_name = ${c.clientName}
+          AND office_id = ${this.tenantId}
+          AND phone IS NOT NULL
+        LIMIT 2
+      `);
+      const rows = (((clientR as any).rows ?? clientR) ?? []) as Array<{
+        phone?: string | null;
+        office_id?: string | null;
+      }>;
+      const resolved = selectUniqueTenantPhone(this.tenantId, rows);
+      if (!resolved.ok) return;
 
       const statusLabel = STATUS_LABELS[c.status] ?? c.status;
       const message = `السلام عليكم،\nتم تحديث حالة قضيتكم "${c.title}" إلى: ${statusLabel}.\nشكراً لثقتكم.`;
@@ -108,7 +175,12 @@ export class CaseService {
         await fetch(`https://graph.facebook.com/v18.0/${settings.meta_phone_id}/messages`, {
           method: "POST",
           headers: { Authorization: `Bearer ${settings.meta_token}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ messaging_product: "whatsapp", to: phone, type: "text", text: { body: message } }),
+          body: JSON.stringify({
+            messaging_product: "whatsapp",
+            to: resolved.phone,
+            type: "text",
+            text: { body: message },
+          }),
         });
       }
     } catch { /* non-fatal */ }

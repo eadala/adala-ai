@@ -173,12 +173,18 @@ router.get("/cases/stats", requireAuthWithTenant, async (req, res) => {
 router.post("/cases", requireAuthWithTenant, async (req, res) => {
   try {
     const body    = CreateCaseBody.parse(req.body);
+    /* clientId not yet in generated CreateCaseBody — read from raw body */
+    const clientIdRaw = (req.body as { clientId?: unknown } | undefined)?.clientId;
+    const clientId = typeof clientIdRaw === "string" && clientIdRaw.trim()
+      ? clientIdRaw.trim()
+      : undefined;
     const created = await getService(req).createCase({
       title:       body.title,
       description: body.description,
       caseType:    body.caseType as any,
       status:      body.status as any,
       clientName:  body.clientName,
+      clientId,
       assignedTo:  body.assignedTo,
     });
     auditLog({ ...auditMeta(req), action: "create", resource: "case", resourceId: String(created.id), details: `عنوان: ${body.title}` }).catch(() => {});
@@ -467,7 +473,7 @@ router.get("/cases/:id/timeline", requireAuthWithTenant, async (req, res) => {
     const entries = await new CaseTimeline(getTenant(req)).getEntries(String(req.params.id));
     res.json(entries);
   } catch (e: any) {
-    res.status(500).json({ error: e.message });
+    res.status(e?.status ?? 500).json({ error: e.message });
   }
 });
 
@@ -481,7 +487,7 @@ router.post("/cases/:id/timeline", requireAuthWithTenant, async (req, res) => {
     auditLog({ userId: auth?.userId, action: "create", resource: "case_timeline", resourceId: String(req.params.id) }).catch(() => {});
     res.status(201).json(entry);
   } catch (e: any) {
-    res.status(400).json({ error: e.message });
+    res.status(e?.status ?? 400).json({ error: e.message });
   }
 });
 
@@ -696,7 +702,7 @@ router.get("/cases/hearings/calendar", requireAuthWithTenant, async (req, res) =
         c.title AS case_title, c.case_number, c.court_name, c.case_type, c.status AS case_status,
         c.client_name, c.assigned_to
       FROM case_hearings h
-      JOIN cases c ON c.id = h.case_id
+      JOIN cases c ON c.id = h.case_id AND c.office_id = h.office_id
       WHERE h.office_id = ${tenantId}
         AND h.hearing_date >= NOW() - INTERVAL '7 days'
       ORDER BY h.hearing_date ASC
@@ -711,6 +717,19 @@ router.get("/cases/hearings/calendar", requireAuthWithTenant, async (req, res) =
 /* ══════════════════════════════════════════════════════
    HEARINGS CRUD — /cases/:id/hearings
 ══════════════════════════════════════════════════════ */
+
+async function assertCaseOwned(caseId: string, tenantId: string): Promise<boolean> {
+  try {
+    const r = await db.execute(sql`
+      SELECT 1 FROM cases
+      WHERE id = ${caseId} AND office_id = ${tenantId} AND deleted_at IS NULL
+      LIMIT 1
+    `);
+    return (((r as any).rows ?? []) as unknown[]).length > 0;
+  } catch {
+    return false;
+  }
+}
 
 async function getCaseTitle(caseId: string, tenantId: string): Promise<string> {
   try {
@@ -747,9 +766,13 @@ async function syncHearingToCalendar(
   } catch { /* non-blocking */ }
 }
 
-async function deleteHearingFromCalendar(hearingId: string) {
+async function deleteHearingFromCalendar(hearingId: string, tenantId: string) {
   try {
-    await db.execute(sql`DELETE FROM events WHERE id = ${"hearing-" + hearingId}`);
+    await db.execute(sql`
+      DELETE FROM events
+      WHERE id = ${"hearing-" + hearingId}
+        AND office_id = ${tenantId}
+    `);
   } catch { /* non-blocking */ }
 }
 
@@ -793,6 +816,9 @@ router.get("/cases/:id/hearings", requireAuthWithTenant, async (req, res) => {
   try {
     const caseId   = String(req.params.id);
     const tenantId = getTenant(req);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
     const rows = await db.execute(sql`
       SELECT id, case_id, hearing_date, court_room, status, notes, outcome, created_at
       FROM case_hearings
@@ -810,6 +836,9 @@ router.post("/cases/:id/hearings", requireAuthWithTenant, async (req, res) => {
   try {
     const caseId   = String(req.params.id);
     const tenantId = getTenant(req);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
     const { hearingDate, courtRoom, status = "scheduled", notes } = req.body;
     if (!hearingDate) return res.status(400).json({ error: "تاريخ الجلسة مطلوب" });
 
@@ -845,6 +874,9 @@ router.patch("/cases/:id/hearings/:hid", requireAuthWithTenant, async (req, res)
     const caseId   = String(req.params.id);
     const hid      = String(req.params.hid);
     const tenantId = getTenant(req);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
     const { hearingDate, courtRoom, status, notes, outcome } = req.body;
     await db.execute(sql`
       UPDATE case_hearings SET
@@ -884,12 +916,15 @@ router.delete("/cases/:id/hearings/:hid", requireAuthWithTenant, async (req, res
     const caseId   = String(req.params.id);
     const hid      = String(req.params.hid);
     const tenantId = getTenant(req);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
     await db.execute(sql`
       DELETE FROM case_hearings
       WHERE id = ${hid}::uuid AND case_id = ${caseId} AND office_id = ${tenantId}
     `);
     await syncNextHearing(caseId, tenantId);
-    await deleteHearingFromCalendar(hid);
+    await deleteHearingFromCalendar(hid, tenantId);
     res.status(204).end();
   } catch (e: any) {
     res.status(500).json({ error: e.message });
@@ -908,6 +943,9 @@ router.get("/cases/:id/documents", requireAuthWithTenant, async (req, res) => {
   try {
     const caseId   = String(req.params.id);
     const tenantId = getTenant(req);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
     /* Exclude file_url from list (heavy) — only sent on /download */
     const { rows } = await db.execute(sql`
       SELECT id, case_id, file_name, file_type, file_size,
@@ -927,6 +965,9 @@ router.post("/cases/:id/documents", requireAuthWithTenant, async (req, res) => {
   try {
     const caseId   = String(req.params.id);
     const tenantId = getTenant(req);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
     const userId   = (req as any).auth?.userId ?? "";
     const { fileName, fileType, fileData, uploadedByName } = req.body ?? {};
 
@@ -969,6 +1010,9 @@ router.get("/cases/:id/documents/:did/download", requireAuthWithTenant, async (r
     const caseId   = String(req.params.id);
     const did      = String(req.params.did);
     const tenantId = getTenant(req);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
     const { rows } = await db.execute(sql`
       SELECT file_url, file_name, file_type
       FROM documents
@@ -1000,6 +1044,9 @@ router.delete("/cases/:id/documents/:did", requireAuthWithTenant, async (req, re
     const caseId   = String(req.params.id);
     const did      = String(req.params.did);
     const tenantId = getTenant(req);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
     await db.execute(sql`
       DELETE FROM documents
       WHERE id = ${did} AND case_id = ${caseId} AND office_id = ${tenantId}
