@@ -36,13 +36,14 @@ Only for: unavailable access, mandatory independent review, Class C / irreversib
 
 ## Live checkpoint (update each batch)
 
-- Active: calendar `office_id` scope (MAEE LAB-02) + land #210/#211/#212
+- Active: land #210/#211/#212 + case vertical slice (LAB-04)
+- Calendar office scope: `47e10d99` on `cursor/maee-calendar-office-scope-da81` → develop
 - Integration tip `develop`: `0bff6714` (#208)
-- Open security stack → `develop`: #210 docs auth · #211 WhatsApp · #212 unscoped lookups (`44007111`)
+- Open → `develop`: #210 docs · #211 WhatsApp · #212 unscoped (`44007111`) · calendar PR (this tip)
 - CD path: #209 open (Coolify activation external)
 - Production: **NO-GO** / SHA unverified
-- Next after calendar: case vertical slice (LAB-04) or clients.ts events-by-client scoping
-- External blocker: independent review on develop PRs; Coolify staging/prod secrets via OWNER_CD_ACTIVATION_008
+- Next: case workflow gaps (hearings/tasks/status contracts)
+- External blocker: independent review on develop PRs; Coolify via OWNER_CD_ACTIVATION_008
 
 ## Release SHAs (historical)
 
