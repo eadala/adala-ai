@@ -9,6 +9,9 @@
 #   bash scripts/db/test-migrations.integration.sh
 # ═══════════════════════════════════════════════════════════════════════════
 set -euo pipefail
+# Per-process scratch space. Concurrent runners must not share assertion logs.
+MIG_TMP="${MIG_TMP:-/tmp}"
+mkdir -p "$MIG_TMP"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 MIGRATIONS_BASE=(
@@ -256,7 +259,7 @@ apply_migration_033() {
 # Verify P0 inventory up to (but not including) migration NNN — for per-migration scenario gates.
 verify_p0_through_migration() {
   local stop_at=$((10#${1}))
-  local log="${2:-/tmp/verify-p0-through.log}"
+  local log="${2:-${MIG_TMP}/verify-p0-through.log}"
   local fail=0
   : >"$log"
 
@@ -296,7 +299,7 @@ verify_p0_through_migration() {
 }
 
 verify_p0_schema() {
-  local log="${1:-/tmp/verify-p0.log}"
+  local log="${1:-${MIG_TMP}/verify-p0.log}"
   apply_migration_025
   apply_migration_026
   apply_migration_027
@@ -552,11 +555,11 @@ scenario_empty_db() {
   apply_all_migrations
   MIG_APPLY_ALL_REAL=0
 
-  if verify_p0_schema /tmp/verify-empty.log; then
+  if verify_p0_schema ${MIG_TMP}/verify-empty.log; then
     ok "verify-schema.sh passed on empty DB"
   else
     bad "verify-schema.sh failed on empty DB"
-    tail -20 /tmp/verify-empty.log
+    tail -20 ${MIG_TMP}/verify-empty.log
   fi
 
   trap - EXIT
@@ -612,11 +615,11 @@ SQL
   apply_all_migrations
   apply_all_migrations
 
-  if verify_p0_schema /tmp/verify-partial.log; then
+  if verify_p0_schema ${MIG_TMP}/verify-partial.log; then
     ok "verify-schema.sh passed after double migration on partial DB"
   else
     bad "verify-schema.sh failed after double migration"
-    tail -20 /tmp/verify-partial.log
+    tail -20 ${MIG_TMP}/verify-partial.log
   fi
 
   trap - EXIT
@@ -717,13 +720,13 @@ INSERT INTO plan_cms (id, name_ar, name_en, monthly_price, yearly_price, color, 
   VALUES ('bk-plan', 'خطة', 'Plan', 99, 999, '#111', '[]'::jsonb);
 SQL
 
-  local backup_dir="/tmp/adala_backup_test_$$"
+  local backup_dir="${MIG_TMP}/adala_backup_test_$$"
   mkdir -p "$backup_dir"
   export DATABASE_URL="$(db_url)"
-  bash "$ROOT/scripts/db/backup-restore.sh" backup "$backup_dir" >/tmp/backup.log 2>&1
+  bash "$ROOT/scripts/db/backup-restore.sh" backup "$backup_dir" >${MIG_TMP}/backup.log 2>&1
   local dump_file
   dump_file=$(ls -1 "$backup_dir"/*.dump 2>/dev/null | head -1)
-  [[ -n "$dump_file" && -f "$dump_file" ]] && ok "backup created: $dump_file" || { bad "backup failed"; cat /tmp/backup.log; }
+  [[ -n "$dump_file" && -f "$dump_file" ]] && ok "backup created: $dump_file" || { bad "backup failed"; cat ${MIG_TMP}/backup.log; }
 
   psql_db -c "DELETE FROM office_members; DELETE FROM plan_cms; UPDATE office_registry SET office_name='MUTATED';" >/dev/null
 
@@ -732,7 +735,7 @@ SQL
   [[ "$cnt_after_delete" == "0" ]] && ok "data mutated (office_members cleared)" || bad "mutation failed"
 
   export RESTORE_CONFIRM=RESTORE
-  bash "$ROOT/scripts/db/backup-restore.sh" restore "$dump_file" >/tmp/restore.log 2>&1 || true
+  bash "$ROOT/scripts/db/backup-restore.sh" restore "$dump_file" >${MIG_TMP}/restore.log 2>&1 || true
 
   local cnt_members cnt_plan name
   cnt_members=$(psql_db -At -c "SELECT COUNT(*) FROM office_members;")
@@ -794,11 +797,11 @@ scenario_migration_006_idempotent() {
   apply_migration_015
   apply_migration_016
   apply_migration_017
-  if verify_p0_schema /tmp/verify-006.log; then
+  if verify_p0_schema ${MIG_TMP}/verify-006.log; then
     ok "verify-schema.sh passed after 006→017"
   else
     bad "verify-schema.sh failed after 006→017"
-    tail -15 /tmp/verify-006.log
+    tail -15 ${MIG_TMP}/verify-006.log
   fi
 
   trap - EXIT
@@ -868,7 +871,7 @@ SQL
   [[ "$preserved" == "42" ]] && ok "post-007: existing row preserved" || bad "post-007: preserved=$preserved"
 
   set +e
-  psql_db <<'SQL' >/tmp/trial-quota.log 2>&1
+  psql_db <<'SQL' >${MIG_TMP}/trial-quota.log 2>&1
 INSERT INTO office_storage_quota (office_id, used_bytes, files_count)
 VALUES ('trial_gJ1TIcai', 1, 1)
 ON CONFLICT (office_id) DO UPDATE
@@ -880,7 +883,7 @@ SQL
   set -e
   [[ "$trial_rc" -eq 0 ]] && ok "post-007: trial_* ON CONFLICT upsert succeeds" || {
     bad "post-007: trial_* upsert failed"
-    cat /tmp/trial-quota.log
+    cat ${MIG_TMP}/trial-quota.log
   }
 
   trap - EXIT
@@ -910,7 +913,7 @@ scenario_migration_008_storage_files() {
   psql_db -c "
     INSERT INTO storage_files (office_id, original_name, file_name, file_size, category)
     VALUES ('trial_gJ1TIcai', 'a.pdf', 'a.pdf', 1, 'document');
-  " >/tmp/pre-008-insert.log 2>&1
+  " >${MIG_TMP}/pre-008-insert.log 2>&1
   local pre_rc=$?
   set -e
   [[ "$pre_rc" -ne 0 ]] && ok "pre-008: INSERT fails with missing relation" || bad "pre-008: INSERT should fail"
@@ -933,7 +936,7 @@ scenario_migration_008_storage_files() {
   [[ "$post_udt" == "text" ]] && ok "post-008: office_id is text" || bad "post-008: office_id udt=$post_udt"
 
   set +e
-  psql_db <<'SQL' >/tmp/post-008-insert.log 2>&1
+  psql_db <<'SQL' >${MIG_TMP}/post-008-insert.log 2>&1
 INSERT INTO storage_files (
   office_id, case_id, client_id, uploaded_by, original_name, file_name,
   mime_type, file_size, file_hash, file_url, storage_key, category
@@ -952,7 +955,7 @@ SQL
   set -e
   [[ "$trial_rc" -eq 0 ]] && ok "post-008: trial file+quota register path succeeds" || {
     bad "post-008: trial register failed"
-    cat /tmp/post-008-insert.log
+    cat ${MIG_TMP}/post-008-insert.log
   }
 
   local cnt
@@ -1024,7 +1027,7 @@ scenario_migration_010_office_ledger() {
   ok "A/F: re-run 010 on fresh schema succeeded"
 
   # Insert + ON CONFLICT path (index present)
-  psql_db <<'SQL' >/tmp/post-010-insert.log 2>&1
+  psql_db <<'SQL' >${MIG_TMP}/post-010-insert.log 2>&1
 INSERT INTO office_ledger
   (office_id, type, amount, currency, ref, description,
    stripe_id, stripe_event_id, platform_fee, stripe_fee, net_amount)
@@ -1042,7 +1045,7 @@ ON CONFLICT (stripe_event_id) WHERE stripe_event_id IS NOT NULL DO NOTHING;
 SQL
   local insert_rc=$? cnt
   [[ "$insert_rc" -eq 0 ]] && ok "A: credit insert + idempotent conflict ok" || {
-    bad "A: ledger insert failed"; cat /tmp/post-010-insert.log
+    bad "A: ledger insert failed"; cat ${MIG_TMP}/post-010-insert.log
   }
   cnt=$(psql_db -At -c "SELECT COUNT(*) FROM office_ledger WHERE stripe_event_id='evt_test_010';")
   [[ "$cnt" == "1" ]] && ok "A: duplicate stripe_event_id not inserted" || bad "A: count=$cnt"
@@ -1055,10 +1058,10 @@ SQL
   apply_migration_015
   apply_migration_016
   apply_migration_017
-  if verify_p0_schema /tmp/verify-010.log; then
+  if verify_p0_schema ${MIG_TMP}/verify-010.log; then
     ok "A: verify-schema.sh passed after 010→017"
   else
-    bad "A: verify-schema.sh failed after 010→017"; tail -20 /tmp/verify-010.log
+    bad "A: verify-schema.sh failed after 010→017"; tail -20 ${MIG_TMP}/verify-010.log
   fi
 
   if ! grep -qE 'ensurePerformanceIndexes|idx_office_ledger_stripe_event_id' \
@@ -1176,11 +1179,11 @@ SQL
 
   # Capture NOTICE/WARNING from migration
   set +e
-  psql_db -f "$MIGRATION_010" >/tmp/mig010-dup.log 2>&1
+  psql_db -f "$MIGRATION_010" >${MIG_TMP}/mig010-dup.log 2>&1
   local dup_rc=$?
   set -e
   [[ "$dup_rc" -eq 0 ]] && ok "D: migration 010 succeeds with duplicate stripe_event_id" || {
-    bad "D: migration failed with duplicates"; cat /tmp/mig010-dup.log
+    bad "D: migration failed with duplicates"; cat ${MIG_TMP}/mig010-dup.log
   }
 
   local dup_idx dup_rows warn_hit fee_after
@@ -1196,7 +1199,7 @@ SQL
     WHERE table_schema='public' AND table_name='office_ledger'
       AND column_name IN ('platform_fee','stripe_fee','net_amount');
   ")
-  warn_hit=$(grep -c 'skipping idx_office_ledger_stripe_event_id' /tmp/mig010-dup.log || true)
+  warn_hit=$(grep -c 'skipping idx_office_ledger_stripe_event_id' ${MIG_TMP}/mig010-dup.log || true)
 
   [[ "$dup_idx" == "0" ]] && ok "D: unique index NOT created when duplicates exist" || bad "D: unique index was created"
   [[ "$dup_rows" == "2" ]] && ok "D: duplicate rows unmodified" || bad "D: rows changed count=$dup_rows"
@@ -1230,11 +1233,11 @@ VALUES ('office_badtype', 'adjustment', 99);
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_010" >/tmp/mig010-badtype.log 2>&1
+  psql_db -f "$MIGRATION_010" >${MIG_TMP}/mig010-badtype.log 2>&1
   local badtype_rc=$?
   set -e
   [[ "$badtype_rc" -eq 0 ]] && ok "E: migration 010 succeeds with invalid type value" || {
-    bad "E: migration failed on invalid type"; cat /tmp/mig010-badtype.log
+    bad "E: migration failed on invalid type"; cat ${MIG_TMP}/mig010-badtype.log
   }
 
   local bad_check bad_row warn_type
@@ -1246,7 +1249,7 @@ SQL
   bad_row=$(psql_db -At -c "
     SELECT COUNT(*) FROM office_ledger WHERE office_id='office_badtype' AND type='adjustment' AND amount=99;
   ")
-  warn_type=$(grep -c 'skipping type CHECK' /tmp/mig010-badtype.log || true)
+  warn_type=$(grep -c 'skipping type CHECK' ${MIG_TMP}/mig010-badtype.log || true)
 
   [[ "$bad_check" == "0" ]] && ok "E: type CHECK skipped for invalid legacy type" || bad "E: CHECK was added"
   [[ "$bad_row" == "1" ]] && ok "E: invalid legacy row unchanged" || bad "E: legacy row altered"
@@ -1270,11 +1273,11 @@ scenario_migration_034_jlwm_core() {
   setup_db "mig034_preflight_absent"
   trap teardown_db EXIT
   apply_migrations_base
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >/tmp/preflight034-absent.log 2>&1 || true
-  grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight034-absent.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >${MIG_TMP}/preflight034-absent.log 2>&1 || true
+  grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight034-absent.log \
     && ok "A0: SAFE_AUTO_REPAIR (core missing)" \
     || bad "A0: missing SAFE_AUTO_REPAIR"
-  grep -q 'reason_code=TABLE_MISSING' /tmp/preflight034-absent.log \
+  grep -q 'reason_code=TABLE_MISSING' ${MIG_TMP}/preflight034-absent.log \
     && ok "A0: TABLE_MISSING" || bad "A0: reason"
   trap - EXIT
   teardown_db
@@ -1315,13 +1318,13 @@ scenario_migration_034_jlwm_core() {
   " >/dev/null && ok "A: config/twin/partial-unique arbiters usable" || bad "A: ON CONFLICT failed"
   apply_migration_034
   ok "A: re-run 034 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >/tmp/preflight034-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight034-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >${MIG_TMP}/preflight034-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight034-ready.log \
     && ok "A: preflight ALREADY_CORRECT" \
-    || bad "A: $(grep chosen_action /tmp/preflight034-ready.log | tail -1)"
-  grep -q 'reason_code=JLWM_CORE_SCHEMA_READY' /tmp/preflight034-ready.log \
+    || bad "A: $(grep chosen_action ${MIG_TMP}/preflight034-ready.log | tail -1)"
+  grep -q 'reason_code=JLWM_CORE_SCHEMA_READY' ${MIG_TMP}/preflight034-ready.log \
     && ok "A: JLWM_CORE_SCHEMA_READY" || bad "A: missing JLWM_CORE_SCHEMA_READY"
-  grep -q 'fk_status=INSTALLED' /tmp/preflight034-ready.log \
+  grep -q 'fk_status=INSTALLED' ${MIG_TMP}/preflight034-ready.log \
     && ok "A: fk_status=INSTALLED for FULL READY" || bad "A: fk_status not INSTALLED"
   trap - EXIT
   teardown_db
@@ -1331,8 +1334,8 @@ scenario_migration_034_jlwm_core() {
   apply_migrations_base
   apply_migration_034
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE jlwm_feedback CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >/tmp/preflight034-misstbl.log 2>&1 || true
-  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' /tmp/preflight034-misstbl.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >${MIG_TMP}/preflight034-misstbl.log 2>&1 || true
+  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight034-misstbl.log \
     && ok "B: missing jlwm_feedback → SAFE" || bad "B: preflight"
   apply_migration_034
   local fb
@@ -1346,8 +1349,8 @@ scenario_migration_034_jlwm_core() {
   apply_migrations_base
   apply_migration_034
   psql_db -v ON_ERROR_STOP=1 -c "DROP INDEX IF EXISTS idx_jft_office;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >/tmp/preflight034-missidx.log 2>&1 || true
-  grep -q 'SAFE_AUTO_REPAIR\|PARTIAL_SCHEMA\|MISSING' /tmp/preflight034-missidx.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >${MIG_TMP}/preflight034-missidx.log 2>&1 || true
+  grep -q 'SAFE_AUTO_REPAIR\|PARTIAL_SCHEMA\|MISSING' ${MIG_TMP}/preflight034-missidx.log \
     && ok "C: missing index → SAFE" || bad "C: preflight"
   apply_migration_034
   local idx
@@ -1364,16 +1367,16 @@ scenario_migration_034_jlwm_core() {
     ALTER TABLE jlwm_config DROP COLUMN office_id;
     ALTER TABLE jlwm_config ADD COLUMN office_id INTEGER;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >/tmp/preflight034-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >${MIG_TMP}/preflight034-type.log 2>&1; then
     bad "D: preflight should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight034-type.log \
+    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight034-type.log \
       && ok "D: preflight BLOCK INCOMPATIBLE_TYPE" || bad "D: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_034" >/tmp/mig034-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_034" >${MIG_TMP}/mig034-type.log 2>&1; then
     bad "D: migration should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig034-type.log \
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig034-type.log \
       && ok "D: migration BLOCK INCOMPATIBLE_TYPE" || bad "D: mig reason"
   fi
   trap - EXIT
@@ -1387,16 +1390,16 @@ scenario_migration_034_jlwm_core() {
     ALTER TABLE jlwm_config ALTER COLUMN office_id DROP NOT NULL;
     INSERT INTO jlwm_config (id, office_id) VALUES ('null-cfg', NULL);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >/tmp/preflight034-null.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >${MIG_TMP}/preflight034-null.log 2>&1; then
     bad "E: preflight should BLOCK NULL office_id"
   else
-    grep -q 'NULL_OFFICE_ID\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight034-null.log \
+    grep -q 'NULL_OFFICE_ID\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight034-null.log \
       && ok "E: preflight BLOCK NULL_OFFICE_ID" || bad "E: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_034" >/tmp/mig034-null.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_034" >${MIG_TMP}/mig034-null.log 2>&1; then
     bad "E: migration should BLOCK NULL office_id"
   else
-    grep -q 'NULL_OFFICE_ID' /tmp/mig034-null.log \
+    grep -q 'NULL_OFFICE_ID' ${MIG_TMP}/mig034-null.log \
       && ok "E: migration BLOCK NULL_OFFICE_ID" || bad "E: mig reason"
   fi
   trap - EXIT
@@ -1411,16 +1414,16 @@ scenario_migration_034_jlwm_core() {
     INSERT INTO jlwm_config (office_id) VALUES ('$OID');
     INSERT INTO jlwm_config (office_id) VALUES ('$OID');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >/tmp/preflight034-dupcfg.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >${MIG_TMP}/preflight034-dupcfg.log 2>&1; then
     bad "F: preflight should BLOCK duplicate config"
   else
-    grep -q 'DUPLICATE_CONFIG_OFFICE_ID\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight034-dupcfg.log \
+    grep -q 'DUPLICATE_CONFIG_OFFICE_ID\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight034-dupcfg.log \
       && ok "F: preflight BLOCK DUPLICATE_CONFIG_OFFICE_ID" || bad "F: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_034" >/tmp/mig034-dupcfg.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_034" >${MIG_TMP}/mig034-dupcfg.log 2>&1; then
     bad "F: migration should BLOCK duplicate config"
   else
-    grep -q 'DUPLICATE_CONFIG_OFFICE_ID' /tmp/mig034-dupcfg.log \
+    grep -q 'DUPLICATE_CONFIG_OFFICE_ID' ${MIG_TMP}/mig034-dupcfg.log \
       && ok "F: migration BLOCK DUPLICATE_CONFIG_OFFICE_ID" || bad "F: mig reason"
   fi
   trap - EXIT
@@ -1435,16 +1438,16 @@ scenario_migration_034_jlwm_core() {
     INSERT INTO jlwm_case_twins (office_id, case_id) VALUES ('$OID', 'c1');
     INSERT INTO jlwm_case_twins (office_id, case_id) VALUES ('$OID', 'c1');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >/tmp/preflight034-duptwin.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >${MIG_TMP}/preflight034-duptwin.log 2>&1; then
     bad "G: preflight should BLOCK duplicate twin"
   else
-    grep -q 'DUPLICATE_CASE_TWIN\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight034-duptwin.log \
+    grep -q 'DUPLICATE_CASE_TWIN\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight034-duptwin.log \
       && ok "G: preflight BLOCK DUPLICATE_CASE_TWIN" || bad "G: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_034" >/tmp/mig034-duptwin.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_034" >${MIG_TMP}/mig034-duptwin.log 2>&1; then
     bad "G: migration should BLOCK duplicate twin"
   else
-    grep -q 'DUPLICATE_CASE_TWIN' /tmp/mig034-duptwin.log \
+    grep -q 'DUPLICATE_CASE_TWIN' ${MIG_TMP}/mig034-duptwin.log \
       && ok "G: migration BLOCK DUPLICATE_CASE_TWIN" || bad "G: mig reason"
   fi
   trap - EXIT
@@ -1458,16 +1461,16 @@ scenario_migration_034_jlwm_core() {
     DROP INDEX IF EXISTS idx_jmn_uniq;
     CREATE UNIQUE INDEX idx_jmn_uniq ON jlwm_memory_nodes(office_id, node_type, node_ref);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >/tmp/preflight034-partial.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >${MIG_TMP}/preflight034-partial.log 2>&1; then
     bad "H: preflight should BLOCK non-partial idx_jmn_uniq"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight034-partial.log \
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight034-partial.log \
       && ok "H: preflight BLOCK wrong idx_jmn_uniq" || bad "H: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_034" >/tmp/mig034-partial.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_034" >${MIG_TMP}/mig034-partial.log 2>&1; then
     bad "H: migration should BLOCK wrong idx_jmn_uniq"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig034-partial.log \
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig034-partial.log \
       && ok "H: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "H: mig reason"
   fi
   trap - EXIT
@@ -1480,16 +1483,16 @@ scenario_migration_034_jlwm_core() {
   psql_db -v ON_ERROR_STOP=1 -c "
     INSERT INTO jlwm_config (office_id) VALUES ('default');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >/tmp/preflight034-nuuid.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >${MIG_TMP}/preflight034-nuuid.log 2>&1; then
     bad "I: preflight should BLOCK non-UUID office_id"
   else
-    grep -q 'NON_UUID_OFFICE_ID\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight034-nuuid.log \
+    grep -q 'NON_UUID_OFFICE_ID\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight034-nuuid.log \
       && ok "I: preflight BLOCK NON_UUID_OFFICE_ID" || bad "I: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_034" >/tmp/mig034-nuuid.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_034" >${MIG_TMP}/mig034-nuuid.log 2>&1; then
     bad "I: migration should BLOCK non-UUID"
   else
-    grep -q 'NON_UUID_OFFICE_ID' /tmp/mig034-nuuid.log \
+    grep -q 'NON_UUID_OFFICE_ID' ${MIG_TMP}/mig034-nuuid.log \
       && ok "I: migration BLOCK NON_UUID_OFFICE_ID" || bad "I: mig reason"
   fi
   trap - EXIT
@@ -1505,12 +1508,12 @@ scenario_migration_034_jlwm_core() {
     INSERT INTO jlwm_memory_edges (office_id, from_node_id, to_node_id, edge_type)
     VALUES ('$OID', 'missing-from', 'missing-to', 'linked_to');
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_034" >/tmp/mig034-orphan.log 2>&1 \
+  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_034" >${MIG_TMP}/mig034-orphan.log 2>&1 \
     && ok "J: migration commits with orphan edges (FK deferred)" \
     || bad "J: migration failed on orphans"
-  grep -qi 'FK_DEFERRED_ORPHANS\|fk_status=DEFERRED\|DEFERRED' /tmp/mig034-orphan.log \
+  grep -qi 'FK_DEFERRED_ORPHANS\|fk_status=DEFERRED\|DEFERRED' ${MIG_TMP}/mig034-orphan.log \
     && ok "J: deferred FK surfaced" || bad "J: no defer notice"
-  grep -qi 'NOT FULLY READY\|not claiming JLWM_CORE_SCHEMA_READY' /tmp/mig034-orphan.log \
+  grep -qi 'NOT FULLY READY\|not claiming JLWM_CORE_SCHEMA_READY' ${MIG_TMP}/mig034-orphan.log \
     && ok "J: post-apply does not claim FULL READY / JLWM_CORE_SCHEMA_READY" \
     || bad "J: post-apply taxonomy"
   fk_from=$(psql_db -At -c "
@@ -1521,23 +1524,23 @@ scenario_migration_034_jlwm_core() {
     )")
   [[ "$fk_from" == "f" ]] && ok "J: FK not falsely installed" || bad "J: FK installed despite orphans"
   # Orphan edges + otherwise-correct schema must NOT be ALREADY_CORRECT
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >/tmp/preflight034-orphan.log 2>&1 || true
-  if grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight034-orphan.log; then
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_034" >${MIG_TMP}/preflight034-orphan.log 2>&1 || true
+  if grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight034-orphan.log; then
     bad "J: orphan edges must NOT return ALREADY_CORRECT"
   else
     ok "J: orphan edges are not ALREADY_CORRECT"
   fi
-  if grep -q 'reason_code=JLWM_CORE_SCHEMA_READY' /tmp/preflight034-orphan.log; then
+  if grep -q 'reason_code=JLWM_CORE_SCHEMA_READY' ${MIG_TMP}/preflight034-orphan.log; then
     bad "J: orphan edges must NOT return JLWM_CORE_SCHEMA_READY"
   else
     ok "J: orphan edges are not JLWM_CORE_SCHEMA_READY"
   fi
-  grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight034-orphan.log \
+  grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight034-orphan.log \
     && ok "J: orphan edges → SAFE_AUTO_REPAIR" \
-    || bad "J: $(grep chosen_action /tmp/preflight034-orphan.log | tail -1)"
-  grep -q 'reason_code=READY_WITH_DEFERRED_FK' /tmp/preflight034-orphan.log \
+    || bad "J: $(grep chosen_action ${MIG_TMP}/preflight034-orphan.log | tail -1)"
+  grep -q 'reason_code=READY_WITH_DEFERRED_FK' ${MIG_TMP}/preflight034-orphan.log \
     && ok "J: reason_code=READY_WITH_DEFERRED_FK" || bad "J: missing READY_WITH_DEFERRED_FK"
-  grep -qE 'fk_status=DEFERRED' /tmp/preflight034-orphan.log \
+  grep -qE 'fk_status=DEFERRED' ${MIG_TMP}/preflight034-orphan.log \
     && ok "J: fk_status=DEFERRED authoritative" || bad "J: fk_status not DEFERRED"
   orphan_cnt=$(psql_db -At -c "SELECT COUNT(*) FROM jlwm_memory_edges WHERE from_node_id='missing-from'")
   [[ "$orphan_cnt" == "1" ]] && ok "J: orphan edge not deleted/remapped" || bad "J: orphan mutated"
@@ -1564,23 +1567,23 @@ scenario_migration_034_jlwm_core() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig034-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig034-p0-present.log 2>&1; then
     ok "L: verify-schema passes with JLWM core present"
   else
-    bad "L: verify-schema failed after full chain"; tail -30 /tmp/mig034-p0-present.log
+    bad "L: verify-schema failed after full chain"; tail -30 ${MIG_TMP}/mig034-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE jlwm_config CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig034-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig034-p0.log 2>&1; then
     bad "L: verify-schema should fail without jlwm_config"
   else
-    grep -qi 'jlwm_config' /tmp/mig034-p0.log \
+    grep -qi 'jlwm_config' ${MIG_TMP}/mig034-p0.log \
       && ok "L: P0 verify fails when jlwm_config absent" || bad "L: verify log missing jlwm_config"
   fi
   apply_migration_034
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig034-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig034-p0-restored.log 2>&1; then
     ok "L: verify-schema passes after 034 restore"
   else
-    bad "L: verify-schema failed after 034 restore"; tail -30 /tmp/mig034-p0-restored.log
+    bad "L: verify-schema failed after 034 restore"; tail -30 ${MIG_TMP}/mig034-p0-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -1599,11 +1602,11 @@ scenario_migration_035_jlwm_satellites() {
   trap teardown_db EXIT
   apply_migrations_base
   apply_migration_034
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >/tmp/preflight035-absent.log 2>&1 || true
-  grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight035-absent.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >${MIG_TMP}/preflight035-absent.log 2>&1 || true
+  grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight035-absent.log \
     && ok "A0: SAFE_AUTO_REPAIR (satellites missing)" \
     || bad "A0: missing SAFE_AUTO_REPAIR"
-  grep -q 'reason_code=TABLE_MISSING' /tmp/preflight035-absent.log \
+  grep -q 'reason_code=TABLE_MISSING' ${MIG_TMP}/preflight035-absent.log \
     && ok "A0: TABLE_MISSING" || bad "A0: reason"
   trap - EXIT
   teardown_db
@@ -1628,11 +1631,11 @@ scenario_migration_035_jlwm_satellites() {
   [[ "$idx_desc" == "t" ]] && ok "A: idx_jer_type DESC last key" || bad "A: idx_jer_type DESC"
   apply_migration_035
   ok "A: re-run 035 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >/tmp/preflight035-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight035-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >${MIG_TMP}/preflight035-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight035-ready.log \
     && ok "A: preflight ALREADY_CORRECT" \
-    || bad "A: $(grep chosen_action /tmp/preflight035-ready.log | tail -1)"
-  grep -q 'reason_code=JLWM_SATELLITES_SCHEMA_READY' /tmp/preflight035-ready.log \
+    || bad "A: $(grep chosen_action ${MIG_TMP}/preflight035-ready.log | tail -1)"
+  grep -q 'reason_code=JLWM_SATELLITES_SCHEMA_READY' ${MIG_TMP}/preflight035-ready.log \
     && ok "A: JLWM_SATELLITES_SCHEMA_READY" || bad "A: reason"
   trap - EXIT
   teardown_db
@@ -1643,8 +1646,8 @@ scenario_migration_035_jlwm_satellites() {
   apply_migration_034
   apply_migration_035
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE jlwm_coo_actions CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >/tmp/preflight035-misstbl.log 2>&1 || true
-  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' /tmp/preflight035-misstbl.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >${MIG_TMP}/preflight035-misstbl.log 2>&1 || true
+  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight035-misstbl.log \
     && ok "B: missing jlwm_coo_actions → SAFE" || bad "B: preflight"
   apply_migration_035
   local coo
@@ -1659,8 +1662,8 @@ scenario_migration_035_jlwm_satellites() {
   apply_migration_034
   apply_migration_035
   psql_db -v ON_ERROR_STOP=1 -c "DROP INDEX IF EXISTS idx_jfp_office;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >/tmp/preflight035-missidx.log 2>&1 || true
-  grep -q 'SAFE_AUTO_REPAIR\|PARTIAL_SCHEMA\|MISSING' /tmp/preflight035-missidx.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >${MIG_TMP}/preflight035-missidx.log 2>&1 || true
+  grep -q 'SAFE_AUTO_REPAIR\|PARTIAL_SCHEMA\|MISSING' ${MIG_TMP}/preflight035-missidx.log \
     && ok "C: missing index → SAFE" || bad "C: preflight"
   apply_migration_035
   local idx
@@ -1678,16 +1681,16 @@ scenario_migration_035_jlwm_satellites() {
     ALTER TABLE jlwm_future_paths DROP COLUMN office_id;
     ALTER TABLE jlwm_future_paths ADD COLUMN office_id INTEGER;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >/tmp/preflight035-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >${MIG_TMP}/preflight035-type.log 2>&1; then
     bad "D: preflight should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight035-type.log \
+    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight035-type.log \
       && ok "D: preflight BLOCK INCOMPATIBLE_TYPE" || bad "D: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_035" >/tmp/mig035-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_035" >${MIG_TMP}/mig035-type.log 2>&1; then
     bad "D: migration should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig035-type.log \
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig035-type.log \
       && ok "D: migration BLOCK INCOMPATIBLE_TYPE" || bad "D: mig reason"
   fi
   trap - EXIT
@@ -1703,16 +1706,16 @@ scenario_migration_035_jlwm_satellites() {
     INSERT INTO jlwm_future_paths (id, office_id, subject_type)
     VALUES ('null-fp', NULL, 'office');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >/tmp/preflight035-null.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >${MIG_TMP}/preflight035-null.log 2>&1; then
     bad "E: preflight should BLOCK NULL office_id"
   else
-    grep -q 'NULL_OFFICE_ID\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight035-null.log \
+    grep -q 'NULL_OFFICE_ID\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight035-null.log \
       && ok "E: preflight BLOCK NULL_OFFICE_ID" || bad "E: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_035" >/tmp/mig035-null.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_035" >${MIG_TMP}/mig035-null.log 2>&1; then
     bad "E: migration should BLOCK NULL office_id"
   else
-    grep -q 'NULL_OFFICE_ID' /tmp/mig035-null.log \
+    grep -q 'NULL_OFFICE_ID' ${MIG_TMP}/mig035-null.log \
       && ok "E: migration BLOCK NULL_OFFICE_ID" || bad "E: mig reason"
   fi
   trap - EXIT
@@ -1728,17 +1731,17 @@ scenario_migration_035_jlwm_satellites() {
     INSERT INTO jlwm_simulations (id, office_id, case_id, scenario_type)
     VALUES ('null-case', '$OID', NULL, 'appeal');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >/tmp/preflight035-nullcase.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >${MIG_TMP}/preflight035-nullcase.log 2>&1; then
     bad "F: preflight should BLOCK NULL case_id"
   else
-    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight035-nullcase.log \
+    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight035-nullcase.log \
       && ok "F: preflight BLOCK NULL_REQUIRED case_id" || bad "F: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_035" >/tmp/mig035-nullcase.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_035" >${MIG_TMP}/mig035-nullcase.log 2>&1; then
     bad "F: migration should BLOCK NULL case_id"
   else
     # Migration uses specific NULL_CASE_ID; preflight collapses to NULL_REQUIRED
-    grep -qE 'NULL_CASE_ID|NULL_REQUIRED' /tmp/mig035-nullcase.log \
+    grep -qE 'NULL_CASE_ID|NULL_REQUIRED' ${MIG_TMP}/mig035-nullcase.log \
       && ok "F: migration BLOCK NULL_CASE_ID" || bad "F: mig reason"
   fi
   trap - EXIT
@@ -1753,16 +1756,16 @@ scenario_migration_035_jlwm_satellites() {
     INSERT INTO jlwm_future_paths (office_id, subject_type)
     VALUES ('default', 'office');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >/tmp/preflight035-nuuid.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >${MIG_TMP}/preflight035-nuuid.log 2>&1; then
     bad "G: preflight should BLOCK non-UUID"
   else
-    grep -q 'NON_UUID_OFFICE_ID\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight035-nuuid.log \
+    grep -q 'NON_UUID_OFFICE_ID\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight035-nuuid.log \
       && ok "G: preflight BLOCK NON_UUID_OFFICE_ID" || bad "G: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_035" >/tmp/mig035-nuuid.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_035" >${MIG_TMP}/mig035-nuuid.log 2>&1; then
     bad "G: migration should BLOCK non-UUID"
   else
-    grep -q 'NON_UUID_OFFICE_ID' /tmp/mig035-nuuid.log \
+    grep -q 'NON_UUID_OFFICE_ID' ${MIG_TMP}/mig035-nuuid.log \
       && ok "G: migration BLOCK NON_UUID_OFFICE_ID" || bad "G: mig reason"
   fi
   trap - EXIT
@@ -1777,16 +1780,16 @@ scenario_migration_035_jlwm_satellites() {
     DROP INDEX IF EXISTS idx_jfp_office;
     CREATE INDEX idx_jfp_office ON jlwm_future_paths(subject_type);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >/tmp/preflight035-wrongidx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >${MIG_TMP}/preflight035-wrongidx.log 2>&1; then
     bad "H: preflight should BLOCK wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight035-wrongidx.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight035-wrongidx.log \
       && ok "H: preflight BLOCK INCOMPATIBLE_INDEX" || bad "H: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_035" >/tmp/mig035-wrongidx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_035" >${MIG_TMP}/mig035-wrongidx.log 2>&1; then
     bad "H: migration should BLOCK wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig035-wrongidx.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig035-wrongidx.log \
       && ok "H: migration BLOCK INCOMPATIBLE_INDEX" || bad "H: mig reason"
   fi
   trap - EXIT
@@ -1802,19 +1805,19 @@ scenario_migration_035_jlwm_satellites() {
     DROP INDEX IF EXISTS idx_jer_type;
     CREATE INDEX idx_jer_type ON jlwm_executive_reports(office_id DESC, report_type, generated_at DESC);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >/tmp/preflight035-wrongdesc.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >${MIG_TMP}/preflight035-wrongdesc.log 2>&1; then
     bad "H2: preflight must not ALREADY_CORRECT with prefix DESC"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight035-wrongdesc.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight035-wrongdesc.log \
       && ok "H2: preflight BLOCK prefix-DESC idx_jer_type" || bad "H2: preflight reason"
-    grep -q 'ALREADY_CORRECT\|JLWM_SATELLITES_SCHEMA_READY' /tmp/preflight035-wrongdesc.log \
+    grep -q 'ALREADY_CORRECT\|JLWM_SATELLITES_SCHEMA_READY' ${MIG_TMP}/preflight035-wrongdesc.log \
       && bad "H2: must never report ALREADY_CORRECT for prefix DESC" \
       || ok "H2: no ALREADY_CORRECT for prefix DESC"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_035" >/tmp/mig035-wrongdesc.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_035" >${MIG_TMP}/mig035-wrongdesc.log 2>&1; then
     bad "H2: migration should BLOCK prefix-DESC idx_jer_type"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig035-wrongdesc.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig035-wrongdesc.log \
       && ok "H2: migration BLOCK INCOMPATIBLE_INDEX prefix DESC" || bad "H2: mig reason"
   fi
   trap - EXIT
@@ -1831,19 +1834,19 @@ scenario_migration_035_jlwm_satellites() {
     CREATE TABLE jlwm_coo_actions_orphan (office_id TEXT);
     CREATE INDEX idx_jca_office ON jlwm_coo_actions_orphan(office_id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >/tmp/preflight035-misstbl-idx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >${MIG_TMP}/preflight035-misstbl-idx.log 2>&1; then
     bad "H3: preflight must BLOCK missing table + wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight035-misstbl-idx.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight035-misstbl-idx.log \
       && ok "H3: preflight BLOCK INCOMPATIBLE_INDEX (table missing)" || bad "H3: preflight reason"
-    grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight035-misstbl-idx.log \
+    grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight035-misstbl-idx.log \
       && bad "H3: must never SAFE when same-name index incompatible" \
       || ok "H3: no SAFE_AUTO_REPAIR over incompatible index"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_035" >/tmp/mig035-misstbl-idx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_035" >${MIG_TMP}/mig035-misstbl-idx.log 2>&1; then
     bad "H3: migration should BLOCK missing table + wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig035-misstbl-idx.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig035-misstbl-idx.log \
       && ok "H3: migration BLOCK INCOMPATIBLE_INDEX" || bad "H3: mig reason"
   fi
   trap - EXIT
@@ -1858,16 +1861,16 @@ scenario_migration_035_jlwm_satellites() {
     ALTER TABLE jlwm_simulations DROP CONSTRAINT jlwm_simulations_pkey;
     ALTER TABLE jlwm_simulations ADD PRIMARY KEY (office_id, case_id, id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >/tmp/preflight035-wrongpk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_035" >${MIG_TMP}/preflight035-wrongpk.log 2>&1; then
     bad "I: preflight should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight035-wrongpk.log \
+    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight035-wrongpk.log \
       && ok "I: preflight BLOCK INCOMPATIBLE_PK" || bad "I: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_035" >/tmp/mig035-wrongpk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_035" >${MIG_TMP}/mig035-wrongpk.log 2>&1; then
     bad "I: migration should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK' /tmp/mig035-wrongpk.log \
+    grep -q 'INCOMPATIBLE_PK' ${MIG_TMP}/mig035-wrongpk.log \
       && ok "I: migration BLOCK INCOMPATIBLE_PK" || bad "I: mig reason"
   fi
   trap - EXIT
@@ -1888,23 +1891,23 @@ scenario_migration_035_jlwm_satellites() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig035-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig035-p0-present.log 2>&1; then
     ok "K: verify-schema passes with satellites present"
   else
-    bad "K: verify-schema failed after full chain"; tail -30 /tmp/mig035-p0-present.log
+    bad "K: verify-schema failed after full chain"; tail -30 ${MIG_TMP}/mig035-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE jlwm_future_paths CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig035-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig035-p0.log 2>&1; then
     bad "K: verify-schema should fail without jlwm_future_paths"
   else
-    grep -qi 'jlwm_future_paths' /tmp/mig035-p0.log \
+    grep -qi 'jlwm_future_paths' ${MIG_TMP}/mig035-p0.log \
       && ok "K: P0 verify fails when jlwm_future_paths absent" || bad "K: verify log missing jlwm_future_paths"
   fi
   apply_migration_035
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig035-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig035-p0-restored.log 2>&1; then
     ok "K: verify-schema passes after 035 restore"
   else
-    bad "K: verify-schema failed after 035 restore"; tail -30 /tmp/mig035-p0-restored.log
+    bad "K: verify-schema failed after 035 restore"; tail -30 ${MIG_TMP}/mig035-p0-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -1924,11 +1927,11 @@ scenario_migration_036_jlwm_reliability() {
   apply_migrations_base
   apply_migration_034
   apply_migration_035
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >/tmp/preflight036-absent.log 2>&1
-  grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight036-absent.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >${MIG_TMP}/preflight036-absent.log 2>&1
+  grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight036-absent.log \
     && ok "A0: SAFE_AUTO_REPAIR (reliability tables missing)" \
     || bad "A0: missing SAFE_AUTO_REPAIR"
-  grep -q 'reason_code=TABLE_MISSING' /tmp/preflight036-absent.log \
+  grep -q 'reason_code=TABLE_MISSING' ${MIG_TMP}/preflight036-absent.log \
     && ok "A0: TABLE_MISSING" || bad "A0: reason"
   trap - EXIT
   teardown_db
@@ -1971,11 +1974,11 @@ scenario_migration_036_jlwm_reliability() {
   [[ "$desc_count" == "4" ]] && ok "A: DESC indexes have ASC prefixes and DESC final keys" || bad "A: DESC index count=$desc_count"
   apply_migration_036
   ok "A: re-run 036 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >/tmp/preflight036-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight036-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >${MIG_TMP}/preflight036-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight036-ready.log \
     && ok "A: preflight ALREADY_CORRECT" \
-    || bad "A: $(grep chosen_action /tmp/preflight036-ready.log | tail -1)"
-  grep -q 'reason_code=JLWM_RELIABILITY_SCHEMA_READY' /tmp/preflight036-ready.log \
+    || bad "A: $(grep chosen_action ${MIG_TMP}/preflight036-ready.log | tail -1)"
+  grep -q 'reason_code=JLWM_RELIABILITY_SCHEMA_READY' ${MIG_TMP}/preflight036-ready.log \
     && ok "A: JLWM_RELIABILITY_SCHEMA_READY" || bad "A: reason"
   trap - EXIT
   teardown_db
@@ -1988,8 +1991,8 @@ scenario_migration_036_jlwm_reliability() {
   apply_migration_035
   apply_migration_036
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE jlwm_data_quality CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >/tmp/preflight036-misstbl.log 2>&1
-  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' /tmp/preflight036-misstbl.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >${MIG_TMP}/preflight036-misstbl.log 2>&1
+  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight036-misstbl.log \
     && ok "B: missing jlwm_data_quality → SAFE" || bad "B: preflight"
   apply_migration_036
   local dq
@@ -2006,8 +2009,8 @@ scenario_migration_036_jlwm_reliability() {
   apply_migration_035
   apply_migration_036
   psql_db -v ON_ERROR_STOP=1 -c "DROP INDEX IF EXISTS idx_jrt_office;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >/tmp/preflight036-missidx.log 2>&1
-  grep -q 'PARTIAL_SCHEMA\|MISSING_COLUMN_DEFAULTS\|SAFE_AUTO_REPAIR' /tmp/preflight036-missidx.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >${MIG_TMP}/preflight036-missidx.log 2>&1
+  grep -q 'PARTIAL_SCHEMA\|MISSING_COLUMN_DEFAULTS\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight036-missidx.log \
     && ok "C: missing index → SAFE" || bad "C: preflight"
   apply_migration_036
   local idx
@@ -2028,13 +2031,13 @@ scenario_migration_036_jlwm_reliability() {
     ALTER TABLE jlwm_ai_audit ALTER COLUMN evidence_count DROP DEFAULT;
     ALTER TABLE jlwm_learning_events ALTER COLUMN evidence DROP DEFAULT;
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >/tmp/preflight036-miss-def.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight036-miss-def.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >${MIG_TMP}/preflight036-miss-def.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight036-miss-def.log \
     && bad "C2: missing defaults must not be ALREADY_CORRECT" \
     || ok "C2: missing defaults not ALREADY_CORRECT"
-  grep -qE 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight036-miss-def.log \
+  grep -qE 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight036-miss-def.log \
     && ok "C2: SAFE_AUTO_REPAIR for missing defaults" || bad "C2: action"
-  grep -q 'MISSING_COLUMN_DEFAULTS' /tmp/preflight036-miss-def.log \
+  grep -q 'MISSING_COLUMN_DEFAULTS' ${MIG_TMP}/preflight036-miss-def.log \
     && ok "C2: reason MISSING_COLUMN_DEFAULTS" || bad "C2: reason"
   apply_migration_036
   local ca_def ev_def le_def
@@ -2064,16 +2067,16 @@ scenario_migration_036_jlwm_reliability() {
     ALTER TABLE jlwm_trust_scores DROP COLUMN computed_at;
     ALTER TABLE jlwm_trust_scores ADD COLUMN computed_at INTEGER;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >/tmp/preflight036-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >${MIG_TMP}/preflight036-type.log 2>&1; then
     bad "D: preflight should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight036-type.log \
+    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight036-type.log \
       && ok "D: preflight BLOCK INCOMPATIBLE_TYPE" || bad "D: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_036" >/tmp/mig036-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_036" >${MIG_TMP}/mig036-type.log 2>&1; then
     bad "D: migration should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig036-type.log \
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig036-type.log \
       && ok "D: migration BLOCK INCOMPATIBLE_TYPE" || bad "D: migration reason"
   fi
   trap - EXIT
@@ -2091,16 +2094,16 @@ scenario_migration_036_jlwm_reliability() {
     INSERT INTO jlwm_ai_audit (id, office_id, query_type, model_used)
     VALUES ('$OID', NULL, 'test', 'test');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >/tmp/preflight036-null-office.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >${MIG_TMP}/preflight036-null-office.log 2>&1; then
     bad "E: preflight should BLOCK NULL office_id"
   else
-    grep -q 'NULL_OFFICE_ID\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight036-null-office.log \
+    grep -q 'NULL_OFFICE_ID\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight036-null-office.log \
       && ok "E: preflight BLOCK NULL_OFFICE_ID" || bad "E: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_036" >/tmp/mig036-null-office.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_036" >${MIG_TMP}/mig036-null-office.log 2>&1; then
     bad "E: migration should BLOCK NULL office_id"
   else
-    grep -q 'NULL_OFFICE_ID' /tmp/mig036-null-office.log \
+    grep -q 'NULL_OFFICE_ID' ${MIG_TMP}/mig036-null-office.log \
       && ok "E: migration BLOCK NULL_OFFICE_ID" || bad "E: migration reason"
   fi
   trap - EXIT
@@ -2117,16 +2120,16 @@ scenario_migration_036_jlwm_reliability() {
     INSERT INTO jlwm_trust_scores (id, office_id)
     VALUES ('$OID', 'not-a-uuid');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >/tmp/preflight036-nuuid.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >${MIG_TMP}/preflight036-nuuid.log 2>&1; then
     bad "F: preflight should BLOCK non-UUID"
   else
-    grep -q 'NON_UUID_OFFICE_ID\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight036-nuuid.log \
+    grep -q 'NON_UUID_OFFICE_ID\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight036-nuuid.log \
       && ok "F: preflight BLOCK NON_UUID_OFFICE_ID" || bad "F: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_036" >/tmp/mig036-nuuid.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_036" >${MIG_TMP}/mig036-nuuid.log 2>&1; then
     bad "F: migration should BLOCK non-UUID"
   else
-    grep -q 'NON_UUID_OFFICE_ID' /tmp/mig036-nuuid.log \
+    grep -q 'NON_UUID_OFFICE_ID' ${MIG_TMP}/mig036-nuuid.log \
       && ok "F: migration BLOCK NON_UUID_OFFICE_ID" || bad "F: migration reason"
   fi
   trap - EXIT
@@ -2144,16 +2147,16 @@ scenario_migration_036_jlwm_reliability() {
     INSERT INTO jlwm_recommendation_tracking (id, office_id, title)
     VALUES ('null-title', '$OID', NULL);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >/tmp/preflight036-nullreq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >${MIG_TMP}/preflight036-nullreq.log 2>&1; then
     bad "F2: preflight should BLOCK NULL required fields"
   else
-    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight036-nullreq.log \
+    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight036-nullreq.log \
       && ok "F2: preflight BLOCK NULL_REQUIRED" || bad "F2: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_036" >/tmp/mig036-nullreq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_036" >${MIG_TMP}/mig036-nullreq.log 2>&1; then
     bad "F2: migration should BLOCK NULL required fields"
   else
-    grep -q 'NULL_REQUIRED' /tmp/mig036-nullreq.log \
+    grep -q 'NULL_REQUIRED' ${MIG_TMP}/mig036-nullreq.log \
       && ok "F2: migration BLOCK NULL_REQUIRED" || bad "F2: migration reason"
   fi
   trap - EXIT
@@ -2170,16 +2173,16 @@ scenario_migration_036_jlwm_reliability() {
     DROP INDEX IF EXISTS idx_jaa_office;
     CREATE INDEX idx_jaa_office ON jlwm_ai_audit(query_type);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >/tmp/preflight036-wrongidx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >${MIG_TMP}/preflight036-wrongidx.log 2>&1; then
     bad "G: preflight should BLOCK wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight036-wrongidx.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight036-wrongidx.log \
       && ok "G: preflight BLOCK INCOMPATIBLE_INDEX" || bad "G: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_036" >/tmp/mig036-wrongidx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_036" >${MIG_TMP}/mig036-wrongidx.log 2>&1; then
     bad "G: migration should BLOCK wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig036-wrongidx.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig036-wrongidx.log \
       && ok "G: migration BLOCK INCOMPATIBLE_INDEX" || bad "G: migration reason"
   fi
   trap - EXIT
@@ -2196,19 +2199,19 @@ scenario_migration_036_jlwm_reliability() {
     DROP INDEX IF EXISTS idx_jaa_type;
     CREATE INDEX idx_jaa_type ON jlwm_ai_audit(office_id DESC, query_type, created_at DESC);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >/tmp/preflight036-wrongdesc.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >${MIG_TMP}/preflight036-wrongdesc.log 2>&1; then
     bad "H2: preflight must not ALREADY_CORRECT with prefix DESC"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight036-wrongdesc.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight036-wrongdesc.log \
       && ok "H2: preflight BLOCK prefix-DESC idx_jaa_type" || bad "H2: preflight reason"
-    grep -q 'ALREADY_CORRECT\|JLWM_RELIABILITY_SCHEMA_READY' /tmp/preflight036-wrongdesc.log \
+    grep -q 'ALREADY_CORRECT\|JLWM_RELIABILITY_SCHEMA_READY' ${MIG_TMP}/preflight036-wrongdesc.log \
       && bad "H2: must never report ALREADY_CORRECT for prefix DESC" \
       || ok "H2: no ALREADY_CORRECT for prefix DESC"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_036" >/tmp/mig036-wrongdesc.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_036" >${MIG_TMP}/mig036-wrongdesc.log 2>&1; then
     bad "H2: migration should BLOCK prefix-DESC idx_jaa_type"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig036-wrongdesc.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig036-wrongdesc.log \
       && ok "H2: migration BLOCK INCOMPATIBLE_INDEX prefix DESC" || bad "H2: migration reason"
   fi
   trap - EXIT
@@ -2226,19 +2229,19 @@ scenario_migration_036_jlwm_reliability() {
     CREATE TABLE jlwm_ai_audit_orphan (office_id TEXT);
     CREATE INDEX idx_jaa_office ON jlwm_ai_audit_orphan(office_id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >/tmp/preflight036-misstbl-idx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >${MIG_TMP}/preflight036-misstbl-idx.log 2>&1; then
     bad "H3: preflight must BLOCK missing table + wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight036-misstbl-idx.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight036-misstbl-idx.log \
       && ok "H3: preflight BLOCK INCOMPATIBLE_INDEX (table missing)" || bad "H3: preflight reason"
-    grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight036-misstbl-idx.log \
+    grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight036-misstbl-idx.log \
       && bad "H3: must never SAFE when same-name index incompatible" \
       || ok "H3: no SAFE_AUTO_REPAIR over incompatible index"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_036" >/tmp/mig036-misstbl-idx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_036" >${MIG_TMP}/mig036-misstbl-idx.log 2>&1; then
     bad "H3: migration should BLOCK missing table + wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig036-misstbl-idx.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig036-misstbl-idx.log \
       && ok "H3: migration BLOCK INCOMPATIBLE_INDEX" || bad "H3: migration reason"
   fi
   trap - EXIT
@@ -2255,16 +2258,16 @@ scenario_migration_036_jlwm_reliability() {
     ALTER TABLE jlwm_trust_scores DROP CONSTRAINT jlwm_trust_scores_pkey;
     ALTER TABLE jlwm_trust_scores ADD PRIMARY KEY (office_id, id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >/tmp/preflight036-wrongpk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_036" >${MIG_TMP}/preflight036-wrongpk.log 2>&1; then
     bad "I: preflight should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight036-wrongpk.log \
+    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight036-wrongpk.log \
       && ok "I: preflight BLOCK INCOMPATIBLE_PK" || bad "I: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_036" >/tmp/mig036-wrongpk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_036" >${MIG_TMP}/mig036-wrongpk.log 2>&1; then
     bad "I: migration should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK' /tmp/mig036-wrongpk.log \
+    grep -q 'INCOMPATIBLE_PK' ${MIG_TMP}/mig036-wrongpk.log \
       && ok "I: migration BLOCK INCOMPATIBLE_PK" || bad "I: migration reason"
   fi
   trap - EXIT
@@ -2283,23 +2286,23 @@ scenario_migration_036_jlwm_reliability() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig036-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig036-p0-present.log 2>&1; then
     ok "K: verify-schema passes with reliability tables present"
   else
-    bad "K: verify-schema failed after full chain"; tail -30 /tmp/mig036-p0-present.log
+    bad "K: verify-schema failed after full chain"; tail -30 ${MIG_TMP}/mig036-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE jlwm_ai_audit CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig036-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig036-p0.log 2>&1; then
     bad "K: verify-schema should fail without jlwm_ai_audit"
   else
-    grep -qi 'jlwm_ai_audit' /tmp/mig036-p0.log \
+    grep -qi 'jlwm_ai_audit' ${MIG_TMP}/mig036-p0.log \
       && ok "K: P0 verify fails when jlwm_ai_audit absent" || bad "K: verify log missing jlwm_ai_audit"
   fi
   apply_migration_036
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig036-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig036-p0-restored.log 2>&1; then
     ok "K: verify-schema passes after 036 restore"
   else
-    bad "K: verify-schema failed after 036 restore"; tail -30 /tmp/mig036-p0-restored.log
+    bad "K: verify-schema failed after 036 restore"; tail -30 ${MIG_TMP}/mig036-p0-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -2421,11 +2424,11 @@ scenario_migration_037_financial_remaining() {
   trap teardown_db EXIT
   apply_migrations_base
   apply_migration_036
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >/tmp/preflight037-absent.log 2>&1
-  grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight037-absent.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >${MIG_TMP}/preflight037-absent.log 2>&1
+  grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight037-absent.log \
     && ok "A0: SAFE_AUTO_REPAIR (037 tables missing)" \
     || bad "A0: missing SAFE_AUTO_REPAIR"
-  grep -qE 'reason_code=(TABLE_MISSING|PARTIAL_SCHEMA)' /tmp/preflight037-absent.log \
+  grep -qE 'reason_code=(TABLE_MISSING|PARTIAL_SCHEMA)' ${MIG_TMP}/preflight037-absent.log \
     && ok "A0: TABLE_MISSING/PARTIAL_SCHEMA" || bad "A0: reason"
   trap - EXIT
   teardown_db
@@ -2485,11 +2488,11 @@ scenario_migration_037_financial_remaining() {
     || bad "A: invoice_payments amount CHECK missing"
   apply_migration_037
   ok "A: re-run 037 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >/tmp/preflight037-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight037-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >${MIG_TMP}/preflight037-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight037-ready.log \
     && ok "A: preflight ALREADY_CORRECT" \
-    || bad "A: $(grep chosen_action /tmp/preflight037-ready.log | tail -1)"
-  grep -q 'reason_code=FINANCIAL_REMAINING_SCHEMA_READY' /tmp/preflight037-ready.log \
+    || bad "A: $(grep chosen_action ${MIG_TMP}/preflight037-ready.log | tail -1)"
+  grep -q 'reason_code=FINANCIAL_REMAINING_SCHEMA_READY' ${MIG_TMP}/preflight037-ready.log \
     && ok "A: FINANCIAL_REMAINING_SCHEMA_READY" || bad "A: reason"
   # 003 invoice_number still present; 037 must not dual-own via ADD COLUMN invoice_number
   if grep -qE 'ADD COLUMN IF NOT EXISTS invoice_number' "$MIGRATION_037"; then
@@ -2505,8 +2508,8 @@ scenario_migration_037_financial_remaining() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE credit_notes CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >/tmp/preflight037-misstbl.log 2>&1
-  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' /tmp/preflight037-misstbl.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >${MIG_TMP}/preflight037-misstbl.log 2>&1
+  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight037-misstbl.log \
     && ok "B: missing credit_notes → SAFE" || bad "B: preflight"
   apply_migration_037
   local cn
@@ -2520,8 +2523,8 @@ scenario_migration_037_financial_remaining() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE client_invoices DROP COLUMN IF EXISTS view_token;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >/tmp/preflight037-missext.log 2>&1
-  grep -q 'PARTIAL_SCHEMA\|SAFE_AUTO_REPAIR' /tmp/preflight037-missext.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >${MIG_TMP}/preflight037-missext.log 2>&1
+  grep -q 'PARTIAL_SCHEMA\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight037-missext.log \
     && ok "B2: missing view_token → SAFE" || bad "B2: preflight"
   apply_migration_037
   local vt
@@ -2537,8 +2540,8 @@ scenario_migration_037_financial_remaining() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP INDEX IF EXISTS idx_inv_payments_office;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >/tmp/preflight037-missidx.log 2>&1
-  grep -q 'PARTIAL_SCHEMA\|SAFE_AUTO_REPAIR' /tmp/preflight037-missidx.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >${MIG_TMP}/preflight037-missidx.log 2>&1
+  grep -q 'PARTIAL_SCHEMA\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight037-missidx.log \
     && ok "C: missing index → SAFE" || bad "C: preflight"
   apply_migration_037
   local idx
@@ -2555,11 +2558,11 @@ scenario_migration_037_financial_remaining() {
     ALTER TABLE wallets ALTER COLUMN currency DROP DEFAULT;
     ALTER TABLE invoice_payments ALTER COLUMN method DROP DEFAULT;
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >/tmp/preflight037-miss-def.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight037-miss-def.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >${MIG_TMP}/preflight037-miss-def.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight037-miss-def.log \
     && bad "C2: missing defaults must not be ALREADY_CORRECT" \
     || ok "C2: missing defaults not ALREADY_CORRECT"
-  grep -qE 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight037-miss-def.log \
+  grep -qE 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight037-miss-def.log \
     && ok "C2: SAFE_AUTO_REPAIR for missing defaults" || bad "C2: action"
   apply_migration_037
   local cur_def meth_def
@@ -2583,16 +2586,16 @@ scenario_migration_037_financial_remaining() {
     ALTER TABLE wallets DROP COLUMN currency;
     ALTER TABLE wallets ADD COLUMN currency INTEGER;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >/tmp/preflight037-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >${MIG_TMP}/preflight037-type.log 2>&1; then
     bad "D: preflight should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight037-type.log \
+    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight037-type.log \
       && ok "D: preflight BLOCK INCOMPATIBLE_TYPE" || bad "D: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_037" >/tmp/mig037-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_037" >${MIG_TMP}/mig037-type.log 2>&1; then
     bad "D: migration should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig037-type.log \
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig037-type.log \
       && ok "D: migration BLOCK INCOMPATIBLE_TYPE" || bad "D: migration reason"
   fi
   trap - EXIT
@@ -2607,16 +2610,16 @@ scenario_migration_037_financial_remaining() {
     INSERT INTO lawyer_payouts (id, office_id, amount, net_amount)
     VALUES ('$OID', NULL, 10, 10);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >/tmp/preflight037-null-office.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >${MIG_TMP}/preflight037-null-office.log 2>&1; then
     bad "E: preflight should BLOCK NULL office_id"
   else
-    grep -q 'NULL_OFFICE_ID\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight037-null-office.log \
+    grep -q 'NULL_OFFICE_ID\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight037-null-office.log \
       && ok "E: preflight BLOCK NULL_OFFICE_ID" || bad "E: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_037" >/tmp/mig037-null-office.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_037" >${MIG_TMP}/mig037-null-office.log 2>&1; then
     bad "E: migration should BLOCK NULL office_id"
   else
-    grep -q 'NULL_OFFICE_ID' /tmp/mig037-null-office.log \
+    grep -q 'NULL_OFFICE_ID' ${MIG_TMP}/mig037-null-office.log \
       && ok "E: migration BLOCK NULL_OFFICE_ID" || bad "E: migration reason"
   fi
   trap - EXIT
@@ -2630,16 +2633,16 @@ scenario_migration_037_financial_remaining() {
     DROP INDEX IF EXISTS idx_credit_notes_office;
     CREATE INDEX idx_credit_notes_office ON credit_notes(credit_number);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >/tmp/preflight037-wrongidx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >${MIG_TMP}/preflight037-wrongidx.log 2>&1; then
     bad "F: preflight should BLOCK wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight037-wrongidx.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight037-wrongidx.log \
       && ok "F: preflight BLOCK INCOMPATIBLE_INDEX" || bad "F: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_037" >/tmp/mig037-wrongidx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_037" >${MIG_TMP}/mig037-wrongidx.log 2>&1; then
     bad "F: migration should BLOCK wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig037-wrongidx.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig037-wrongidx.log \
       && ok "F: migration BLOCK INCOMPATIBLE_INDEX" || bad "F: migration reason"
   fi
   trap - EXIT
@@ -2654,19 +2657,19 @@ scenario_migration_037_financial_remaining() {
     CREATE TABLE invoice_payments_orphan (invoice_id UUID);
     CREATE INDEX idx_inv_payments_invoice ON invoice_payments_orphan(invoice_id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >/tmp/preflight037-misstbl-idx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >${MIG_TMP}/preflight037-misstbl-idx.log 2>&1; then
     bad "G: preflight must BLOCK missing table + wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight037-misstbl-idx.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight037-misstbl-idx.log \
       && ok "G: preflight BLOCK INCOMPATIBLE_INDEX (table missing)" || bad "G: preflight reason"
-    grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight037-misstbl-idx.log \
+    grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight037-misstbl-idx.log \
       && bad "G: must never SAFE when same-name index incompatible" \
       || ok "G: no SAFE_AUTO_REPAIR over incompatible index"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_037" >/tmp/mig037-misstbl-idx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_037" >${MIG_TMP}/mig037-misstbl-idx.log 2>&1; then
     bad "G: migration should BLOCK missing table + wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig037-misstbl-idx.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig037-misstbl-idx.log \
       && ok "G: migration BLOCK INCOMPATIBLE_INDEX" || bad "G: migration reason"
   fi
   trap - EXIT
@@ -2680,16 +2683,16 @@ scenario_migration_037_financial_remaining() {
     ALTER TABLE wallets DROP CONSTRAINT wallets_pkey;
     ALTER TABLE wallets ADD PRIMARY KEY (owner_id, id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >/tmp/preflight037-wrongpk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >${MIG_TMP}/preflight037-wrongpk.log 2>&1; then
     bad "H: preflight should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight037-wrongpk.log \
+    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight037-wrongpk.log \
       && ok "H: preflight BLOCK INCOMPATIBLE_PK" || bad "H: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_037" >/tmp/mig037-wrongpk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_037" >${MIG_TMP}/mig037-wrongpk.log 2>&1; then
     bad "H: migration should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK' /tmp/mig037-wrongpk.log \
+    grep -q 'INCOMPATIBLE_PK' ${MIG_TMP}/mig037-wrongpk.log \
       && ok "H: migration BLOCK INCOMPATIBLE_PK" || bad "H: migration reason"
   fi
   trap - EXIT
@@ -2744,23 +2747,23 @@ scenario_migration_037_financial_remaining() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig037-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig037-p0-present.log 2>&1; then
     ok "K: verify-schema passes with 037 objects present"
   else
-    bad "K: verify-schema failed after full chain"; tail -30 /tmp/mig037-p0-present.log
+    bad "K: verify-schema failed after full chain"; tail -30 ${MIG_TMP}/mig037-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE wallets CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig037-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig037-p0.log 2>&1; then
     bad "K: verify-schema should fail without wallets"
   else
-    grep -qi 'wallets' /tmp/mig037-p0.log \
+    grep -qi 'wallets' ${MIG_TMP}/mig037-p0.log \
       && ok "K: P0 verify fails when wallets absent" || bad "K: verify log missing wallets"
   fi
   apply_migration_037
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig037-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig037-p0-restored.log 2>&1; then
     ok "K: verify-schema passes after 037 restore"
   else
-    bad "K: verify-schema failed after 037 restore"; tail -30 /tmp/mig037-p0-restored.log
+    bad "K: verify-schema failed after 037 restore"; tail -30 ${MIG_TMP}/mig037-p0-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -2783,19 +2786,19 @@ scenario_migration_037_financial_remaining() {
       ('dup-owner-037', 'SAR', 1),
       ('dup-owner-037', 'SAR', 2);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >/tmp/preflight037-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >${MIG_TMP}/preflight037-dup.log 2>&1; then
     bad "M: preflight should BLOCK duplicate UNIQUE data"
   else
-    grep -qE 'DUPLICATE_UNIQUE_KEY|INCOMPATIBLE_UNIQUE|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight037-dup.log \
+    grep -qE 'DUPLICATE_UNIQUE_KEY|INCOMPATIBLE_UNIQUE|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight037-dup.log \
       && ok "M: preflight BLOCK on duplicate UNIQUE" || bad "M: preflight reason"
-    grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight037-dup.log \
+    grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight037-dup.log \
       && bad "M: must never SAFE over duplicate UNIQUE" \
       || ok "M: no SAFE over duplicate UNIQUE"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_037" >/tmp/mig037-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_037" >${MIG_TMP}/mig037-dup.log 2>&1; then
     bad "M: migration should BLOCK duplicate UNIQUE data"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY' /tmp/mig037-dup.log \
+    grep -q 'DUPLICATE_UNIQUE_KEY' ${MIG_TMP}/mig037-dup.log \
       && ok "M: migration BLOCK DUPLICATE_UNIQUE_KEY" || bad "M: migration reason"
   fi
   local dup_rows
@@ -2814,16 +2817,16 @@ scenario_migration_037_financial_remaining() {
     INSERT INTO invoice_payments (invoice_id, office_id, amount, method)
     VALUES ('$OID'::uuid, '$OID', 0, 'bank');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >/tmp/preflight037-check.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >${MIG_TMP}/preflight037-check.log 2>&1; then
     bad "N: preflight should BLOCK CHECK_VIOLATION"
   else
-    grep -q 'CHECK_VIOLATION\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight037-check.log \
+    grep -q 'CHECK_VIOLATION\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight037-check.log \
       && ok "N: preflight BLOCK CHECK_VIOLATION" || bad "N: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_037" >/tmp/mig037-check.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_037" >${MIG_TMP}/mig037-check.log 2>&1; then
     bad "N: migration should BLOCK CHECK_VIOLATION"
   else
-    grep -q 'CHECK_VIOLATION' /tmp/mig037-check.log \
+    grep -q 'CHECK_VIOLATION' ${MIG_TMP}/mig037-check.log \
       && ok "N: migration BLOCK CHECK_VIOLATION" || bad "N: migration reason"
   fi
   local bad_amt_rows
@@ -2840,13 +2843,13 @@ scenario_migration_037_financial_remaining() {
   psql_db -v ON_ERROR_STOP=1 -c "
     ALTER TABLE invoice_payments DROP CONSTRAINT IF EXISTS invoice_payments_amount_check;
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >/tmp/preflight037-misscheck.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight037-misscheck.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >${MIG_TMP}/preflight037-misscheck.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight037-misscheck.log \
     && bad "O: missing CHECK must not be ALREADY_CORRECT" \
     || ok "O: missing CHECK is not ALREADY_CORRECT"
-  grep -qE 'chosen_action=SAFE_AUTO_REPAIR|reason_code=PARTIAL_SCHEMA' /tmp/preflight037-misscheck.log \
+  grep -qE 'chosen_action=SAFE_AUTO_REPAIR|reason_code=PARTIAL_SCHEMA' ${MIG_TMP}/preflight037-misscheck.log \
     && ok "O: missing CHECK → SAFE_AUTO_REPAIR/PARTIAL_SCHEMA" || bad "O: preflight action"
-  grep -q 'missing_checks=.*invoice_payments' /tmp/preflight037-misscheck.log \
+  grep -q 'missing_checks=.*invoice_payments' ${MIG_TMP}/preflight037-misscheck.log \
     && ok "O: missing_checks reports invoice_payments" || bad "O: missing_checks notice"
   apply_migration_037
   amt_check=$(psql_db -At -c "
@@ -2862,10 +2865,10 @@ scenario_migration_037_financial_remaining() {
     )")
   [[ "$amt_check" == "t" ]] && ok "O: Migration 037 restored amount CHECK" \
     || bad "O: CHECK still missing after apply"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >/tmp/preflight037-misscheck-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight037-misscheck-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_037" >${MIG_TMP}/preflight037-misscheck-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight037-misscheck-ready.log \
     && ok "O: re-preflight ALREADY_CORRECT" || bad "O: re-preflight action"
-  grep -q 'reason_code=FINANCIAL_REMAINING_SCHEMA_READY' /tmp/preflight037-misscheck-ready.log \
+  grep -q 'reason_code=FINANCIAL_REMAINING_SCHEMA_READY' ${MIG_TMP}/preflight037-misscheck-ready.log \
     && ok "O: FINANCIAL_REMAINING_SCHEMA_READY after CHECK restore" || bad "O: ready reason"
   trap - EXIT
   teardown_db
@@ -2881,8 +2884,8 @@ scenario_migration_038_marketplace_client_portal() {
   trap teardown_db EXIT
   apply_migrations_base
   apply_migration_037
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >/tmp/preflight038-absent.log 2>&1
-  grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight038-absent.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-absent.log 2>&1
+  grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight038-absent.log \
     && ok "A0: SAFE_AUTO_REPAIR (038 tables missing)" || bad "A0: action"
   trap - EXIT
   teardown_db
@@ -2922,10 +2925,10 @@ scenario_migration_038_marketplace_client_portal() {
   [[ "$null_ca" == "0" ]] && ok "A: client_account_id not backfilled" || bad "A: invent backfill"
   apply_migration_038
   ok "A: re-run 038 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >/tmp/preflight038-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight038-ready.log \
-    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight038-ready.log | tail -1)"
-  grep -q 'MARKETPLACE_PORTAL_SCHEMA_READY' /tmp/preflight038-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight038-ready.log \
+    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight038-ready.log | tail -1)"
+  grep -q 'MARKETPLACE_PORTAL_SCHEMA_READY' ${MIG_TMP}/preflight038-ready.log \
     && ok "A: MARKETPLACE_PORTAL_SCHEMA_READY" || bad "A: reason"
   if grep -qE 'CREATE TABLE IF NOT EXISTS (invitations|office_page|office_services|office_orders|office_reviews)' "$MIGRATION_038"; then
     bad "A: 038 must not re-own 003/004 storefront tables"
@@ -2940,8 +2943,8 @@ scenario_migration_038_marketplace_client_portal() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE portal_uploads CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >/tmp/preflight038-misstbl.log 2>&1
-  grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA' /tmp/preflight038-misstbl.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-misstbl.log 2>&1
+  grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA' ${MIG_TMP}/preflight038-misstbl.log \
     && ok "B: missing portal_uploads → SAFE" || bad "B: preflight"
   apply_migration_038
   [[ "$(psql_db -At -c "SELECT to_regclass('public.portal_uploads') IS NOT NULL")" == "t" ]] \
@@ -2954,8 +2957,8 @@ scenario_migration_038_marketplace_client_portal() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE clients DROP COLUMN IF EXISTS client_account_id;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >/tmp/preflight038-missext.log 2>&1
-  grep -q 'SAFE_AUTO_REPAIR\|PARTIAL_SCHEMA' /tmp/preflight038-missext.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-missext.log 2>&1
+  grep -q 'SAFE_AUTO_REPAIR\|PARTIAL_SCHEMA' ${MIG_TMP}/preflight038-missext.log \
     && ok "B2: missing client_account_id → SAFE" || bad "B2: preflight"
   apply_migration_038
   [[ "$(psql_db -At -c "
@@ -2972,10 +2975,10 @@ scenario_migration_038_marketplace_client_portal() {
   psql_db -v ON_ERROR_STOP=1 -c "
     ALTER TABLE client_accounts DROP CONSTRAINT IF EXISTS client_accounts_email_key;
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >/tmp/preflight038-missuq.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight038-missuq.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-missuq.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight038-missuq.log \
     && bad "C: missing UNIQUE must not be ALREADY" || ok "C: missing UNIQUE not ALREADY"
-  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA' /tmp/preflight038-missuq.log \
+  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA' ${MIG_TMP}/preflight038-missuq.log \
     && ok "C: SAFE for missing UNIQUE" || bad "C: action"
   apply_migration_038
   [[ "$(psql_db -At -c "
@@ -2992,16 +2995,16 @@ scenario_migration_038_marketplace_client_portal() {
     ALTER TABLE marketplace_services DROP COLUMN title;
     ALTER TABLE marketplace_services ADD COLUMN title INTEGER;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >/tmp/preflight038-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-type.log 2>&1; then
     bad "D: preflight should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight038-type.log \
+    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight038-type.log \
       && ok "D: preflight BLOCK INCOMPATIBLE_TYPE" || bad "D: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_038" >/tmp/mig038-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_038" >${MIG_TMP}/mig038-type.log 2>&1; then
     bad "D: migration should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig038-type.log \
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig038-type.log \
       && ok "D: migration BLOCK INCOMPATIBLE_TYPE" || bad "D: mig reason"
   fi
   trap - EXIT
@@ -3015,16 +3018,16 @@ scenario_migration_038_marketplace_client_portal() {
     ALTER TABLE marketplace_orders DROP CONSTRAINT marketplace_orders_pkey;
     ALTER TABLE marketplace_orders ADD PRIMARY KEY (seller_id, id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >/tmp/preflight038-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-pk.log 2>&1; then
     bad "E: preflight should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight038-pk.log \
+    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight038-pk.log \
       && ok "E: preflight BLOCK INCOMPATIBLE_PK" || bad "E: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_038" >/tmp/mig038-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_038" >${MIG_TMP}/mig038-pk.log 2>&1; then
     bad "E: migration should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK' /tmp/mig038-pk.log \
+    grep -q 'INCOMPATIBLE_PK' ${MIG_TMP}/mig038-pk.log \
       && ok "E: migration BLOCK INCOMPATIBLE_PK" || bad "E: mig reason"
   fi
   trap - EXIT
@@ -3038,16 +3041,16 @@ scenario_migration_038_marketplace_client_portal() {
     ALTER TABLE client_accounts DROP CONSTRAINT IF EXISTS client_accounts_email_key;
     INSERT INTO client_accounts (id, email) VALUES ('a1','dup038@example.com'), ('a2','dup038@example.com');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >/tmp/preflight038-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-dup.log 2>&1; then
     bad "F: preflight should BLOCK duplicate email"
   else
-    grep -qE 'DUPLICATE_UNIQUE_KEY|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight038-dup.log \
+    grep -qE 'DUPLICATE_UNIQUE_KEY|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight038-dup.log \
       && ok "F: preflight BLOCK duplicate UNIQUE" || bad "F: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_038" >/tmp/mig038-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_038" >${MIG_TMP}/mig038-dup.log 2>&1; then
     bad "F: migration should BLOCK duplicate email"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY' /tmp/mig038-dup.log \
+    grep -q 'DUPLICATE_UNIQUE_KEY' ${MIG_TMP}/mig038-dup.log \
       && ok "F: migration BLOCK DUPLICATE_UNIQUE_KEY" || bad "F: mig reason"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM client_accounts WHERE email='dup038@example.com'")" == "2" ]] \
@@ -3064,16 +3067,16 @@ scenario_migration_038_marketplace_client_portal() {
     INSERT INTO client_sessions (id, client_id, token, expires_at)
     VALUES ('s-orphan', 'missing-client-038', 'tok-orphan-038', NOW() + interval '1 day');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >/tmp/preflight038-orphan.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-orphan.log 2>&1; then
     bad "G: preflight should BLOCK orphan FK"
   else
-    grep -qE 'ORPHAN_FK|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight038-orphan.log \
+    grep -qE 'ORPHAN_FK|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight038-orphan.log \
       && ok "G: preflight BLOCK ORPHAN_FK" || bad "G: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_038" >/tmp/mig038-orphan.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_038" >${MIG_TMP}/mig038-orphan.log 2>&1; then
     bad "G: migration should BLOCK orphan FK"
   else
-    grep -q 'ORPHAN_FK' /tmp/mig038-orphan.log \
+    grep -q 'ORPHAN_FK' ${MIG_TMP}/mig038-orphan.log \
       && ok "G: migration BLOCK ORPHAN_FK" || bad "G: mig reason"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM client_sessions WHERE id='s-orphan'")" == "1" ]] \
@@ -3095,24 +3098,24 @@ scenario_migration_038_marketplace_client_portal() {
       ADD CONSTRAINT client_case_links_client_id_fkey
       FOREIGN KEY (client_id) REFERENCES client_accounts(id) ON DELETE CASCADE NOT VALID;
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >/tmp/preflight038-notvalid.log 2>&1
-  if grep -q 'chosen_action=ALREADY_CORRECT\|MARKETPLACE_PORTAL_SCHEMA_READY' /tmp/preflight038-notvalid.log; then
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-notvalid.log 2>&1
+  if grep -q 'chosen_action=ALREADY_CORRECT\|MARKETPLACE_PORTAL_SCHEMA_READY' ${MIG_TMP}/preflight038-notvalid.log; then
     bad "G2: NOT VALID FK must not be ALREADY_CORRECT / MARKETPLACE_PORTAL_SCHEMA_READY"
   else
     ok "G2: NOT VALID FK is not ALREADY"
   fi
-  grep -qE 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight038-notvalid.log \
-    && grep -qE 'FK_VALIDATION_PENDING|pending_fk_validation=' /tmp/preflight038-notvalid.log \
-    && ok "G2: SAFE_AUTO_REPAIR FK_VALIDATION_PENDING" || bad "G2: $(grep chosen_action /tmp/preflight038-notvalid.log | tail -1)"
+  grep -qE 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight038-notvalid.log \
+    && grep -qE 'FK_VALIDATION_PENDING|pending_fk_validation=' ${MIG_TMP}/preflight038-notvalid.log \
+    && ok "G2: SAFE_AUTO_REPAIR FK_VALIDATION_PENDING" || bad "G2: $(grep chosen_action ${MIG_TMP}/preflight038-notvalid.log | tail -1)"
   apply_migration_038
   [[ "$(psql_db -At -c "
     SELECT COUNT(*) FROM pg_constraint
     WHERE conname IN ('client_sessions_client_id_fkey','client_case_links_client_id_fkey')
       AND contype='f' AND convalidated")" == "2" ]] \
     && ok "G2: migration validated both auth FKs" || bad "G2: FKs still unvalidated"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >/tmp/preflight038-notvalid-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight038-notvalid-ready.log \
-    && grep -q 'MARKETPLACE_PORTAL_SCHEMA_READY' /tmp/preflight038-notvalid-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-notvalid-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight038-notvalid-ready.log \
+    && grep -q 'MARKETPLACE_PORTAL_SCHEMA_READY' ${MIG_TMP}/preflight038-notvalid-ready.log \
     && ok "G2: re-preflight MARKETPLACE_PORTAL_SCHEMA_READY" || bad "G2: post-validate readiness"
   trap - EXIT
   teardown_db
@@ -3130,17 +3133,17 @@ scenario_migration_038_marketplace_client_portal() {
       ADD CONSTRAINT client_sessions_client_id_fkey
       FOREIGN KEY (client_id) REFERENCES client_accounts(id) ON DELETE NO ACTION;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >/tmp/preflight038-badfk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-badfk.log 2>&1; then
     bad "G3: preflight should BLOCK incompatible FK"
   else
-    grep -qE 'INCOMPATIBLE_FK|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight038-badfk.log \
+    grep -qE 'INCOMPATIBLE_FK|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight038-badfk.log \
       && ok "G3: preflight BLOCK INCOMPATIBLE_FK" || bad "G3: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_038" >/tmp/mig038-badfk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_038" >${MIG_TMP}/mig038-badfk.log 2>&1; then
     bad "G3: migration should BLOCK incompatible FK"
   else
-    grep -q 'INCOMPATIBLE_FK' /tmp/mig038-badfk.log \
-      && ok "G3: migration BLOCK INCOMPATIBLE_FK" || bad "G3: mig reason=$(tail -3 /tmp/mig038-badfk.log)"
+    grep -q 'INCOMPATIBLE_FK' ${MIG_TMP}/mig038-badfk.log \
+      && ok "G3: migration BLOCK INCOMPATIBLE_FK" || bad "G3: mig reason=$(tail -3 ${MIG_TMP}/mig038-badfk.log)"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM client_sessions WHERE id='sess-fk038'")" == "1" ]] \
     && ok "G3: session row preserved (no drop/rewrite)" || bad "G3: row altered"
@@ -3152,10 +3155,10 @@ scenario_migration_038_marketplace_client_portal() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE marketplace_orders DROP COLUMN IF EXISTS notes;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >/tmp/preflight038-notesmiss.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight038-notesmiss.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-notesmiss.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight038-notesmiss.log \
     && bad "G4: missing notes must not be ALREADY" || ok "G4: missing notes not ALREADY"
-  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|marketplace_orders\.notes' /tmp/preflight038-notesmiss.log \
+  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|marketplace_orders\.notes' ${MIG_TMP}/preflight038-notesmiss.log \
     && ok "G4: SAFE/PARTIAL for missing notes" || bad "G4: action"
   apply_migration_038
   [[ "$(psql_db -At -c "
@@ -3163,9 +3166,9 @@ scenario_migration_038_marketplace_client_portal() {
     WHERE table_schema='public' AND table_name='marketplace_orders'
       AND column_name='notes' AND udt_name='text'")" == "1" ]] \
     && ok "G4: notes TEXT restored" || bad "G4: notes missing after apply"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >/tmp/preflight038-notesready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight038-notesready.log \
-    && grep -q 'MARKETPLACE_PORTAL_SCHEMA_READY' /tmp/preflight038-notesready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-notesready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight038-notesready.log \
+    && grep -q 'MARKETPLACE_PORTAL_SCHEMA_READY' ${MIG_TMP}/preflight038-notesready.log \
     && ok "G4: re-preflight READY" || bad "G4: post-restore readiness"
   trap - EXIT
   teardown_db
@@ -3178,16 +3181,16 @@ scenario_migration_038_marketplace_client_portal() {
     ALTER TABLE marketplace_orders DROP COLUMN notes;
     ALTER TABLE marketplace_orders ADD COLUMN notes INTEGER;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >/tmp/preflight038-notestype.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-notestype.log 2>&1; then
     bad "G5: preflight should BLOCK wrong notes type"
   else
-    grep -qE 'INCOMPATIBLE_TYPE|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight038-notestype.log \
+    grep -qE 'INCOMPATIBLE_TYPE|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight038-notestype.log \
       && ok "G5: preflight BLOCK INCOMPATIBLE_TYPE" || bad "G5: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_038" >/tmp/mig038-notestype.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_038" >${MIG_TMP}/mig038-notestype.log 2>&1; then
     bad "G5: migration should BLOCK wrong notes type"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig038-notestype.log \
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig038-notestype.log \
       && ok "G5: migration BLOCK INCOMPATIBLE_TYPE" || bad "G5: mig reason"
   fi
   trap - EXIT
@@ -3202,16 +3205,16 @@ scenario_migration_038_marketplace_client_portal() {
     INSERT INTO client_portal_tokens (id, case_id, token)
     VALUES ('pt1','c1','dup-token-038'), ('pt2','c2','dup-token-038');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >/tmp/preflight038-duptok.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-duptok.log 2>&1; then
     bad "F2: preflight should BLOCK duplicate token"
   else
-    grep -qE 'DUPLICATE_UNIQUE_KEY|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight038-duptok.log \
+    grep -qE 'DUPLICATE_UNIQUE_KEY|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight038-duptok.log \
       && ok "F2: preflight BLOCK duplicate token" || bad "F2: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_038" >/tmp/mig038-duptok.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_038" >${MIG_TMP}/mig038-duptok.log 2>&1; then
     bad "F2: migration should BLOCK duplicate token"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY' /tmp/mig038-duptok.log \
+    grep -q 'DUPLICATE_UNIQUE_KEY' ${MIG_TMP}/mig038-duptok.log \
       && ok "F2: migration BLOCK DUPLICATE_UNIQUE_KEY" || bad "F2: mig reason"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM client_portal_tokens WHERE token='dup-token-038'")" == "2" ]] \
@@ -3229,16 +3232,16 @@ scenario_migration_038_marketplace_client_portal() {
     INSERT INTO client_case_links (id, client_id, case_id)
     VALUES ('l1','link-acct','case-dup'), ('l2','link-acct','case-dup');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >/tmp/preflight038-duplink.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_038" >${MIG_TMP}/preflight038-duplink.log 2>&1; then
     bad "F3: preflight should BLOCK duplicate client_case_links"
   else
-    grep -qE 'DUPLICATE_UNIQUE_KEY|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight038-duplink.log \
+    grep -qE 'DUPLICATE_UNIQUE_KEY|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight038-duplink.log \
       && ok "F3: preflight BLOCK duplicate client_case" || bad "F3: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_038" >/tmp/mig038-duplink.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_038" >${MIG_TMP}/mig038-duplink.log 2>&1; then
     bad "F3: migration should BLOCK duplicate client_case_links"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY' /tmp/mig038-duplink.log \
+    grep -q 'DUPLICATE_UNIQUE_KEY' ${MIG_TMP}/mig038-duplink.log \
       && ok "F3: migration BLOCK DUPLICATE_UNIQUE_KEY" || bad "F3: mig reason"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM client_case_links WHERE client_id='link-acct' AND case_id='case-dup'")" == "2" ]] \
@@ -3283,23 +3286,23 @@ scenario_migration_038_marketplace_client_portal() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig038-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig038-p0-present.log 2>&1; then
     ok "J: verify-schema passes with 038 objects"
   else
-    bad "J: verify-schema failed after full chain"; tail -20 /tmp/mig038-p0-present.log
+    bad "J: verify-schema failed after full chain"; tail -20 ${MIG_TMP}/mig038-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE client_portal_tokens CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig038-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig038-p0.log 2>&1; then
     bad "J: verify-schema should fail without client_portal_tokens"
   else
-    grep -qi 'client_portal_tokens' /tmp/mig038-p0.log \
+    grep -qi 'client_portal_tokens' ${MIG_TMP}/mig038-p0.log \
       && ok "J: P0 fails when client_portal_tokens absent" || bad "J: verify log"
   fi
   apply_migration_038
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig038-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig038-p0-restored.log 2>&1; then
     ok "J: verify-schema passes after 038 restore"
   else
-    bad "J: verify failed after restore"; tail -20 /tmp/mig038-p0-restored.log
+    bad "J: verify failed after restore"; tail -20 ${MIG_TMP}/mig038-p0-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -3369,10 +3372,10 @@ scenario_migration_039_ai_credits_usage() {
   [[ "$case_partial" == "t" ]] && ok "A: idx_ai_usage_case partial WHERE case_id IS NOT NULL" || bad "A: partial=$case_partial"
   apply_migration_039
   ok "A: re-run 039 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >/tmp/preflight039-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight039-ready.log \
-    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight039-ready.log | tail -1)"
-  grep -q 'AI_CREDITS_USAGE_SCHEMA_READY' /tmp/preflight039-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >${MIG_TMP}/preflight039-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight039-ready.log \
+    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight039-ready.log | tail -1)"
+  grep -q 'AI_CREDITS_USAGE_SCHEMA_READY' ${MIG_TMP}/preflight039-ready.log \
     && ok "A: AI_CREDITS_USAGE_SCHEMA_READY" || bad "A: ready reason"
   trap - EXIT
   teardown_db
@@ -3382,8 +3385,8 @@ scenario_migration_039_ai_credits_usage() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE ai_credit_transactions CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >/tmp/preflight039-misstbl.log 2>&1
-  grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA' /tmp/preflight039-misstbl.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >${MIG_TMP}/preflight039-misstbl.log 2>&1
+  grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA' ${MIG_TMP}/preflight039-misstbl.log \
     && ok "B: missing table → SAFE" || bad "B: preflight"
   apply_migration_039
   local restored
@@ -3397,11 +3400,11 @@ scenario_migration_039_ai_credits_usage() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE office_ai_credits DROP COLUMN daily_limit;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >/tmp/preflight039-misscol.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight039-misscol.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >${MIG_TMP}/preflight039-misscol.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight039-misscol.log \
     && bad "C: missing column must not be ALREADY_CORRECT" \
     || ok "C: missing column not ALREADY_CORRECT"
-  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|daily_limit' /tmp/preflight039-misscol.log \
+  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|daily_limit' ${MIG_TMP}/preflight039-misscol.log \
     && ok "C: missing daily_limit → SAFE" || bad "C: preflight"
   apply_migration_039
   local col_ok
@@ -3422,17 +3425,17 @@ scenario_migration_039_ai_credits_usage() {
     ALTER TABLE office_ai_credits DROP COLUMN balance;
     ALTER TABLE office_ai_credits ADD COLUMN balance TEXT;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >/tmp/preflight039-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >${MIG_TMP}/preflight039-type.log 2>&1; then
     bad "D: preflight should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight039-type.log \
+    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight039-type.log \
       && ok "D: preflight BLOCK INCOMPATIBLE_TYPE" || bad "D: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_039" >/tmp/mig039-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_039" >${MIG_TMP}/mig039-type.log 2>&1; then
     bad "D: migration should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig039-type.log \
-      && ok "D: migration BLOCK INCOMPATIBLE_TYPE" || bad "D: mig reason=$(tail -3 /tmp/mig039-type.log)"
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig039-type.log \
+      && ok "D: migration BLOCK INCOMPATIBLE_TYPE" || bad "D: mig reason=$(tail -3 ${MIG_TMP}/mig039-type.log)"
   fi
   trap - EXIT
   teardown_db
@@ -3445,16 +3448,16 @@ scenario_migration_039_ai_credits_usage() {
     ALTER TABLE office_ai_credits DROP CONSTRAINT office_ai_credits_pkey;
     ALTER TABLE office_ai_credits ADD PRIMARY KEY (office_id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >/tmp/preflight039-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >${MIG_TMP}/preflight039-pk.log 2>&1; then
     bad "E: preflight should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight039-pk.log \
+    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight039-pk.log \
       && ok "E: preflight BLOCK INCOMPATIBLE_PK" || bad "E: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_039" >/tmp/mig039-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_039" >${MIG_TMP}/mig039-pk.log 2>&1; then
     bad "E: migration should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK' /tmp/mig039-pk.log \
+    grep -q 'INCOMPATIBLE_PK' ${MIG_TMP}/mig039-pk.log \
       && ok "E: migration BLOCK INCOMPATIBLE_PK" || bad "E: mig reason"
   fi
   trap - EXIT
@@ -3469,17 +3472,17 @@ scenario_migration_039_ai_credits_usage() {
     INSERT INTO office_ai_credits (office_id, office_name, balance)
     VALUES ('dup039', 'A', 10), ('dup039', 'B', 20);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >/tmp/preflight039-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >${MIG_TMP}/preflight039-dup.log 2>&1; then
     bad "F: preflight should BLOCK duplicate office_id"
   else
-    grep -qE 'DUPLICATE_UNIQUE_KEY|INCOMPATIBLE_UNIQUE|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight039-dup.log \
+    grep -qE 'DUPLICATE_UNIQUE_KEY|INCOMPATIBLE_UNIQUE|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight039-dup.log \
       && ok "F: preflight BLOCK duplicate/unique" || bad "F: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_039" >/tmp/mig039-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_039" >${MIG_TMP}/mig039-dup.log 2>&1; then
     bad "F: migration should BLOCK duplicate office_id"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY\|INCOMPATIBLE_UNIQUE' /tmp/mig039-dup.log \
-      && ok "F: migration BLOCK duplicate/unique" || bad "F: mig reason=$(tail -3 /tmp/mig039-dup.log)"
+    grep -q 'DUPLICATE_UNIQUE_KEY\|INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig039-dup.log \
+      && ok "F: migration BLOCK duplicate/unique" || bad "F: mig reason=$(tail -3 ${MIG_TMP}/mig039-dup.log)"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM office_ai_credits WHERE office_id='dup039'")" == "2" ]] \
     && ok "F: duplicate rows preserved" || bad "F: rows not preserved"
@@ -3495,16 +3498,16 @@ scenario_migration_039_ai_credits_usage() {
     INSERT INTO office_ai_credits (office_id, office_name, balance)
     VALUES ('null-name-039', NULL, 50);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >/tmp/preflight039-null.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >${MIG_TMP}/preflight039-null.log 2>&1; then
     bad "G: preflight should BLOCK NULL required"
   else
-    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight039-null.log \
+    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight039-null.log \
       && ok "G: preflight BLOCK NULL_REQUIRED" || bad "G: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_039" >/tmp/mig039-null.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_039" >${MIG_TMP}/mig039-null.log 2>&1; then
     bad "G: migration should BLOCK NULL required"
   else
-    grep -q 'NULL_REQUIRED' /tmp/mig039-null.log \
+    grep -q 'NULL_REQUIRED' ${MIG_TMP}/mig039-null.log \
       && ok "G: migration BLOCK NULL_REQUIRED" || bad "G: mig reason"
   fi
   trap - EXIT
@@ -3518,16 +3521,16 @@ scenario_migration_039_ai_credits_usage() {
     DROP INDEX IF EXISTS idx_ai_usage_case;
     CREATE INDEX idx_ai_usage_case ON ai_usage_logs(case_id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >/tmp/preflight039-wrongidx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >${MIG_TMP}/preflight039-wrongidx.log 2>&1; then
     bad "H: preflight should BLOCK wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight039-wrongidx.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight039-wrongidx.log \
       && ok "H: preflight BLOCK INCOMPATIBLE_INDEX" || bad "H: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_039" >/tmp/mig039-wrongidx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_039" >${MIG_TMP}/mig039-wrongidx.log 2>&1; then
     bad "H: migration should BLOCK wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig039-wrongidx.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig039-wrongidx.log \
       && ok "H: migration BLOCK INCOMPATIBLE_INDEX" || bad "H: mig reason"
   fi
   trap - EXIT
@@ -3541,16 +3544,16 @@ scenario_migration_039_ai_credits_usage() {
     DROP INDEX IF EXISTS idx_ai_usage_case;
     CREATE INDEX idx_ai_usage_case ON ai_usage_logs(case_id) WHERE case_id IS NULL;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >/tmp/preflight039-wrongpred.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >${MIG_TMP}/preflight039-wrongpred.log 2>&1; then
     bad "H2: preflight should BLOCK wrong partial predicate"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight039-wrongpred.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight039-wrongpred.log \
       && ok "H2: preflight BLOCK wrong partial predicate" || bad "H2: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_039" >/tmp/mig039-wrongpred.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_039" >${MIG_TMP}/mig039-wrongpred.log 2>&1; then
     bad "H2: migration should BLOCK wrong partial predicate"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig039-wrongpred.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig039-wrongpred.log \
       && ok "H2: migration BLOCK wrong partial predicate" || bad "H2: mig reason"
   fi
   trap - EXIT
@@ -3565,20 +3568,20 @@ scenario_migration_039_ai_credits_usage() {
     CREATE TABLE ai_usage_logs_orphan (office_id TEXT);
     CREATE INDEX idx_ai_usage_office ON ai_usage_logs_orphan(office_id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >/tmp/preflight039-stolen.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >${MIG_TMP}/preflight039-stolen.log 2>&1; then
     bad "H3: preflight must BLOCK missing table + stolen same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight039-stolen.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight039-stolen.log \
       && ok "H3: preflight BLOCK INCOMPATIBLE_INDEX (stolen name)" || bad "H3: preflight reason"
-    grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight039-stolen.log \
+    grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight039-stolen.log \
       && bad "H3: must never SAFE when same-name index incompatible" \
       || ok "H3: no SAFE_AUTO_REPAIR over stolen index"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_039" >/tmp/mig039-stolen.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_039" >${MIG_TMP}/mig039-stolen.log 2>&1; then
     bad "H3: migration should BLOCK stolen index name"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig039-stolen.log \
-      && ok "H3: migration BLOCK INCOMPATIBLE_INDEX" || bad "H3: mig reason=$(tail -3 /tmp/mig039-stolen.log)"
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig039-stolen.log \
+      && ok "H3: migration BLOCK INCOMPATIBLE_INDEX" || bad "H3: mig reason=$(tail -3 ${MIG_TMP}/mig039-stolen.log)"
   fi
   trap - EXIT
   teardown_db
@@ -3591,20 +3594,20 @@ scenario_migration_039_ai_credits_usage() {
     ALTER TABLE office_ai_credits DROP CONSTRAINT IF EXISTS office_ai_credits_office_id_key;
     ALTER TABLE office_ai_credits ADD CONSTRAINT office_ai_credits_office_id_key UNIQUE (office_id, office_name);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >/tmp/preflight039-wuniq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >${MIG_TMP}/preflight039-wuniq.log 2>&1; then
     bad "H4: preflight should BLOCK wrong UNIQUE shape"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight039-wuniq.log \
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight039-wuniq.log \
       && ok "H4: preflight BLOCK INCOMPATIBLE_UNIQUE" || bad "H4: preflight reason"
-    grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight039-wuniq.log \
+    grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight039-wuniq.log \
       && bad "H4: must never ALREADY with wrong UNIQUE" \
       || ok "H4: not ALREADY_CORRECT"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_039" >/tmp/mig039-wuniq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_039" >${MIG_TMP}/mig039-wuniq.log 2>&1; then
     bad "H4: migration should BLOCK wrong UNIQUE shape"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig039-wuniq.log \
-      && ok "H4: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "H4: mig reason=$(tail -3 /tmp/mig039-wuniq.log)"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig039-wuniq.log \
+      && ok "H4: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "H4: mig reason=$(tail -3 ${MIG_TMP}/mig039-wuniq.log)"
   fi
   trap - EXIT
   teardown_db
@@ -3614,11 +3617,11 @@ scenario_migration_039_ai_credits_usage() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP INDEX IF EXISTS idx_ai_usage_office;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >/tmp/preflight039-missidx.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight039-missidx.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >${MIG_TMP}/preflight039-missidx.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight039-missidx.log \
     && bad "I: missing index must not be ALREADY_CORRECT" \
     || ok "I: missing index not ALREADY_CORRECT"
-  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|MISSING|idx_ai_usage_office' /tmp/preflight039-missidx.log \
+  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|MISSING|idx_ai_usage_office' ${MIG_TMP}/preflight039-missidx.log \
     && ok "I: missing index → SAFE" || bad "I: preflight"
   apply_migration_039
   local idx_ok
@@ -3688,23 +3691,23 @@ scenario_migration_039_ai_credits_usage() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig039-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig039-p0-present.log 2>&1; then
     ok "M: verify-schema passes with 039 objects"
   else
-    bad "M: verify-schema failed after full chain"; tail -20 /tmp/mig039-p0-present.log
+    bad "M: verify-schema failed after full chain"; tail -20 ${MIG_TMP}/mig039-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE office_ai_credits CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig039-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig039-p0.log 2>&1; then
     bad "M: verify-schema should fail without office_ai_credits"
   else
-    grep -qi 'office_ai_credits' /tmp/mig039-p0.log \
+    grep -qi 'office_ai_credits' ${MIG_TMP}/mig039-p0.log \
       && ok "M: P0 verify fails when office_ai_credits absent" || bad "M: verify log missing office_ai_credits"
   fi
   apply_migration_039
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig039-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig039-p0-restored.log 2>&1; then
     ok "M: verify-schema passes after 039 restore"
   else
-    bad "M: verify failed after restore"; tail -20 /tmp/mig039-p0-restored.log
+    bad "M: verify failed after restore"; tail -20 ${MIG_TMP}/mig039-p0-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -3731,11 +3734,11 @@ scenario_migration_039_ai_credits_usage() {
   setup_db "mig039_repreflight"
   trap teardown_db EXIT
   apply_all_migrations
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >/tmp/preflight039-o.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight039-o.log \
-    && grep -q 'AI_CREDITS_USAGE_SCHEMA_READY' /tmp/preflight039-o.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_039" >${MIG_TMP}/preflight039-o.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight039-o.log \
+    && grep -q 'AI_CREDITS_USAGE_SCHEMA_READY' ${MIG_TMP}/preflight039-o.log \
     && ok "O: re-preflight AI_CREDITS_USAGE_SCHEMA_READY" \
-    || bad "O: $(grep -E 'chosen_action=|AI_CREDITS' /tmp/preflight039-o.log | tail -3)"
+    || bad "O: $(grep -E 'chosen_action=|AI_CREDITS' ${MIG_TMP}/preflight039-o.log | tail -3)"
   trap - EXIT
   teardown_db
 }
@@ -3792,10 +3795,10 @@ scenario_migration_040_ai_provider_engine() {
   [[ "$uq_off" == "t" ]] && ok "A: UNIQUE(office_id) present" || bad "A: UNIQUE(office_id) missing"
   apply_migration_040
   ok "A: re-run 040 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_040" >/tmp/preflight040-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight040-ready.log \
-    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight040-ready.log | tail -1)"
-  grep -q 'AI_PROVIDER_ENGINE_SCHEMA_READY' /tmp/preflight040-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_040" >${MIG_TMP}/preflight040-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight040-ready.log \
+    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight040-ready.log | tail -1)"
+  grep -q 'AI_PROVIDER_ENGINE_SCHEMA_READY' ${MIG_TMP}/preflight040-ready.log \
     && ok "A: AI_PROVIDER_ENGINE_SCHEMA_READY" || bad "A: ready reason"
   trap - EXIT
   teardown_db
@@ -3805,8 +3808,8 @@ scenario_migration_040_ai_provider_engine() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE office_ai_settings CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_040" >/tmp/preflight040-misstbl.log 2>&1
-  grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA' /tmp/preflight040-misstbl.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_040" >${MIG_TMP}/preflight040-misstbl.log 2>&1
+  grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA' ${MIG_TMP}/preflight040-misstbl.log \
     && ok "B: missing table → SAFE" || bad "B: preflight"
   apply_migration_040
   local restored
@@ -3820,11 +3823,11 @@ scenario_migration_040_ai_provider_engine() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE ai_provider_config DROP COLUMN enabled;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_040" >/tmp/preflight040-misscol.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight040-misscol.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_040" >${MIG_TMP}/preflight040-misscol.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight040-misscol.log \
     && bad "C: missing column must not be ALREADY_CORRECT" \
     || ok "C: missing column not ALREADY_CORRECT"
-  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|enabled' /tmp/preflight040-misscol.log \
+  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|enabled' ${MIG_TMP}/preflight040-misscol.log \
     && ok "C: missing enabled → SAFE" || bad "C: preflight"
   apply_migration_040
   local col_ok
@@ -3845,17 +3848,17 @@ scenario_migration_040_ai_provider_engine() {
     ALTER TABLE ai_provider_config DROP COLUMN enabled;
     ALTER TABLE ai_provider_config ADD COLUMN enabled TEXT;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_040" >/tmp/preflight040-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_040" >${MIG_TMP}/preflight040-type.log 2>&1; then
     bad "D: preflight should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight040-type.log \
+    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight040-type.log \
       && ok "D: preflight BLOCK INCOMPATIBLE_TYPE" || bad "D: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_040" >/tmp/mig040-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_040" >${MIG_TMP}/mig040-type.log 2>&1; then
     bad "D: migration should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig040-type.log \
-      && ok "D: migration BLOCK INCOMPATIBLE_TYPE" || bad "D: mig reason=$(tail -3 /tmp/mig040-type.log)"
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig040-type.log \
+      && ok "D: migration BLOCK INCOMPATIBLE_TYPE" || bad "D: mig reason=$(tail -3 ${MIG_TMP}/mig040-type.log)"
   fi
   trap - EXIT
   teardown_db
@@ -3868,16 +3871,16 @@ scenario_migration_040_ai_provider_engine() {
     ALTER TABLE ai_provider_config DROP CONSTRAINT ai_provider_config_pkey;
     ALTER TABLE ai_provider_config ADD PRIMARY KEY (provider);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_040" >/tmp/preflight040-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_040" >${MIG_TMP}/preflight040-pk.log 2>&1; then
     bad "E: preflight should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight040-pk.log \
+    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight040-pk.log \
       && ok "E: preflight BLOCK INCOMPATIBLE_PK" || bad "E: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_040" >/tmp/mig040-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_040" >${MIG_TMP}/mig040-pk.log 2>&1; then
     bad "E: migration should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK' /tmp/mig040-pk.log \
+    grep -q 'INCOMPATIBLE_PK' ${MIG_TMP}/mig040-pk.log \
       && ok "E: migration BLOCK INCOMPATIBLE_PK" || bad "E: mig reason"
   fi
   trap - EXIT
@@ -3891,20 +3894,20 @@ scenario_migration_040_ai_provider_engine() {
     ALTER TABLE ai_provider_config DROP CONSTRAINT IF EXISTS ai_provider_config_provider_key;
     ALTER TABLE ai_provider_config ADD CONSTRAINT ai_provider_config_provider_key UNIQUE (provider, label_ar);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_040" >/tmp/preflight040-wuniq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_040" >${MIG_TMP}/preflight040-wuniq.log 2>&1; then
     bad "F: preflight should BLOCK wrong UNIQUE shape"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight040-wuniq.log \
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight040-wuniq.log \
       && ok "F: preflight BLOCK INCOMPATIBLE_UNIQUE" || bad "F: preflight reason"
-    grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight040-wuniq.log \
+    grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight040-wuniq.log \
       && bad "F: must never ALREADY with wrong UNIQUE" \
       || ok "F: not ALREADY_CORRECT"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_040" >/tmp/mig040-wuniq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_040" >${MIG_TMP}/mig040-wuniq.log 2>&1; then
     bad "F: migration should BLOCK wrong UNIQUE shape"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig040-wuniq.log \
-      && ok "F: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "F: mig reason=$(tail -3 /tmp/mig040-wuniq.log)"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig040-wuniq.log \
+      && ok "F: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "F: mig reason=$(tail -3 ${MIG_TMP}/mig040-wuniq.log)"
   fi
   trap - EXIT
   teardown_db
@@ -3918,17 +3921,17 @@ scenario_migration_040_ai_provider_engine() {
     INSERT INTO ai_provider_config (provider, label_ar, priority)
     VALUES ('dup-prov-040', 'A', 1), ('dup-prov-040', 'B', 2);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_040" >/tmp/preflight040-dupprov.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_040" >${MIG_TMP}/preflight040-dupprov.log 2>&1; then
     bad "G: preflight should BLOCK duplicate provider"
   else
-    grep -qE 'DUPLICATE_UNIQUE_KEY|INCOMPATIBLE_UNIQUE|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight040-dupprov.log \
+    grep -qE 'DUPLICATE_UNIQUE_KEY|INCOMPATIBLE_UNIQUE|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight040-dupprov.log \
       && ok "G: preflight BLOCK duplicate provider" || bad "G: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_040" >/tmp/mig040-dupprov.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_040" >${MIG_TMP}/mig040-dupprov.log 2>&1; then
     bad "G: migration should BLOCK duplicate provider"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY\|INCOMPATIBLE_UNIQUE' /tmp/mig040-dupprov.log \
-      && ok "G: migration BLOCK duplicate provider" || bad "G: mig reason=$(tail -3 /tmp/mig040-dupprov.log)"
+    grep -q 'DUPLICATE_UNIQUE_KEY\|INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig040-dupprov.log \
+      && ok "G: migration BLOCK duplicate provider" || bad "G: mig reason=$(tail -3 ${MIG_TMP}/mig040-dupprov.log)"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM ai_provider_config WHERE provider='dup-prov-040'")" == "2" ]] \
     && ok "G: duplicate provider rows preserved" || bad "G: rows not preserved"
@@ -3944,17 +3947,17 @@ scenario_migration_040_ai_provider_engine() {
     INSERT INTO office_ai_settings (office_id, preferred_provider, mode)
     VALUES ('dup040', 'auto', 'balanced'), ('dup040', 'gemini', 'fast');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_040" >/tmp/preflight040-dupoff.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_040" >${MIG_TMP}/preflight040-dupoff.log 2>&1; then
     bad "H: preflight should BLOCK duplicate office_id"
   else
-    grep -qE 'DUPLICATE_UNIQUE_KEY|INCOMPATIBLE_UNIQUE|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight040-dupoff.log \
+    grep -qE 'DUPLICATE_UNIQUE_KEY|INCOMPATIBLE_UNIQUE|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight040-dupoff.log \
       && ok "H: preflight BLOCK duplicate office_id" || bad "H: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_040" >/tmp/mig040-dupoff.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_040" >${MIG_TMP}/mig040-dupoff.log 2>&1; then
     bad "H: migration should BLOCK duplicate office_id"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY\|INCOMPATIBLE_UNIQUE' /tmp/mig040-dupoff.log \
-      && ok "H: migration BLOCK duplicate office_id" || bad "H: mig reason=$(tail -3 /tmp/mig040-dupoff.log)"
+    grep -q 'DUPLICATE_UNIQUE_KEY\|INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig040-dupoff.log \
+      && ok "H: migration BLOCK duplicate office_id" || bad "H: mig reason=$(tail -3 ${MIG_TMP}/mig040-dupoff.log)"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM office_ai_settings WHERE office_id='dup040'")" == "2" ]] \
     && ok "H: duplicate office_id rows preserved" || bad "H: rows not preserved"
@@ -3968,11 +3971,11 @@ scenario_migration_040_ai_provider_engine() {
   psql_db -v ON_ERROR_STOP=1 -c "
     ALTER TABLE ai_provider_config DROP CONSTRAINT IF EXISTS ai_provider_config_provider_key;
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_040" >/tmp/preflight040-missuq.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight040-missuq.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_040" >${MIG_TMP}/preflight040-missuq.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight040-missuq.log \
     && bad "I: missing UNIQUE must not be ALREADY_CORRECT" \
     || ok "I: missing UNIQUE not ALREADY_CORRECT"
-  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|MISSING|provider' /tmp/preflight040-missuq.log \
+  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|MISSING|provider' ${MIG_TMP}/preflight040-missuq.log \
     && ok "I: missing UNIQUE → SAFE" || bad "I: preflight"
   apply_migration_040
   local uq_restored
@@ -4069,23 +4072,23 @@ scenario_migration_040_ai_provider_engine() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig040-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig040-p0-present.log 2>&1; then
     ok "N: verify-schema passes with 040 objects"
   else
-    bad "N: verify-schema failed after full chain"; tail -20 /tmp/mig040-p0-present.log
+    bad "N: verify-schema failed after full chain"; tail -20 ${MIG_TMP}/mig040-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE ai_provider_config CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig040-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig040-p0.log 2>&1; then
     bad "N: verify-schema should fail without ai_provider_config"
   else
-    grep -qi 'ai_provider_config' /tmp/mig040-p0.log \
+    grep -qi 'ai_provider_config' ${MIG_TMP}/mig040-p0.log \
       && ok "N: P0 verify fails when ai_provider_config absent" || bad "N: verify log missing ai_provider_config"
   fi
   apply_migration_040
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig040-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig040-p0-restored.log 2>&1; then
     ok "N: verify-schema passes after 040 restore"
   else
-    bad "N: verify failed after restore"; tail -20 /tmp/mig040-p0-restored.log
+    bad "N: verify failed after restore"; tail -20 ${MIG_TMP}/mig040-p0-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -4125,10 +4128,10 @@ scenario_migration_041_ai_events() {
     || bad "A: index missing/wrong"
   apply_migration_041
   ok "A: re-run 041 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >/tmp/preflight041-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight041-ready.log \
-    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight041-ready.log | tail -1)"
-  grep -q 'AI_EVENTS_SCHEMA_READY' /tmp/preflight041-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >${MIG_TMP}/preflight041-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight041-ready.log \
+    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight041-ready.log | tail -1)"
+  grep -q 'AI_EVENTS_SCHEMA_READY' ${MIG_TMP}/preflight041-ready.log \
     && ok "A: AI_EVENTS_SCHEMA_READY" || bad "A: ready reason"
   trap - EXIT
   teardown_db
@@ -4138,8 +4141,8 @@ scenario_migration_041_ai_events() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE ai_events CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >/tmp/preflight041-misstbl.log 2>&1
-  grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA' /tmp/preflight041-misstbl.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >${MIG_TMP}/preflight041-misstbl.log 2>&1
+  grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA' ${MIG_TMP}/preflight041-misstbl.log \
     && ok "B: missing table → SAFE" || bad "B: preflight"
   apply_migration_041
   local restored
@@ -4153,11 +4156,11 @@ scenario_migration_041_ai_events() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE ai_events DROP COLUMN body;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >/tmp/preflight041-misscol.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight041-misscol.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >${MIG_TMP}/preflight041-misscol.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight041-misscol.log \
     && bad "C: missing column must not be ALREADY_CORRECT" \
     || ok "C: missing column not ALREADY_CORRECT"
-  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|body' /tmp/preflight041-misscol.log \
+  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|body' ${MIG_TMP}/preflight041-misscol.log \
     && ok "C: missing body → SAFE" || bad "C: preflight"
   apply_migration_041
   local col_ok
@@ -4178,17 +4181,17 @@ scenario_migration_041_ai_events() {
     ALTER TABLE ai_events DROP COLUMN status;
     ALTER TABLE ai_events ADD COLUMN status INTEGER;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >/tmp/preflight041-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >${MIG_TMP}/preflight041-type.log 2>&1; then
     bad "D: preflight should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight041-type.log \
+    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight041-type.log \
       && ok "D: preflight BLOCK INCOMPATIBLE_TYPE" || bad "D: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_041" >/tmp/mig041-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_041" >${MIG_TMP}/mig041-type.log 2>&1; then
     bad "D: migration should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig041-type.log \
-      && ok "D: migration BLOCK INCOMPATIBLE_TYPE" || bad "D: mig reason=$(tail -3 /tmp/mig041-type.log)"
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig041-type.log \
+      && ok "D: migration BLOCK INCOMPATIBLE_TYPE" || bad "D: mig reason=$(tail -3 ${MIG_TMP}/mig041-type.log)"
   fi
   trap - EXIT
   teardown_db
@@ -4201,16 +4204,16 @@ scenario_migration_041_ai_events() {
     ALTER TABLE ai_events DROP CONSTRAINT ai_events_pkey;
     ALTER TABLE ai_events ADD PRIMARY KEY (office_id, type, id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >/tmp/preflight041-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >${MIG_TMP}/preflight041-pk.log 2>&1; then
     bad "E: preflight should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight041-pk.log \
+    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight041-pk.log \
       && ok "E: preflight BLOCK INCOMPATIBLE_PK" || bad "E: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_041" >/tmp/mig041-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_041" >${MIG_TMP}/mig041-pk.log 2>&1; then
     bad "E: migration should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK' /tmp/mig041-pk.log \
+    grep -q 'INCOMPATIBLE_PK' ${MIG_TMP}/mig041-pk.log \
       && ok "E: migration BLOCK INCOMPATIBLE_PK" || bad "E: mig reason"
   fi
   trap - EXIT
@@ -4225,17 +4228,17 @@ scenario_migration_041_ai_events() {
     INSERT INTO ai_events (office_id, type, severity, title, status)
     VALUES (NULL, 'NULL_TEST', 'info', 'null office', 'pending');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >/tmp/preflight041-null.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >${MIG_TMP}/preflight041-null.log 2>&1; then
     bad "F: preflight should BLOCK NULL required"
   else
-    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight041-null.log \
+    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight041-null.log \
       && ok "F: preflight BLOCK NULL_REQUIRED" || bad "F: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_041" >/tmp/mig041-null.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_041" >${MIG_TMP}/mig041-null.log 2>&1; then
     bad "F: migration should BLOCK NULL required"
   else
-    grep -q 'NULL_REQUIRED' /tmp/mig041-null.log \
-      && ok "F: migration BLOCK NULL_REQUIRED" || bad "F: mig reason=$(tail -3 /tmp/mig041-null.log)"
+    grep -q 'NULL_REQUIRED' ${MIG_TMP}/mig041-null.log \
+      && ok "F: migration BLOCK NULL_REQUIRED" || bad "F: mig reason=$(tail -3 ${MIG_TMP}/mig041-null.log)"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM ai_events WHERE type='NULL_TEST'")" == "1" ]] \
     && ok "F: NULL office_id row preserved" || bad "F: row deleted"
@@ -4247,11 +4250,11 @@ scenario_migration_041_ai_events() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP INDEX IF EXISTS ai_events_office_status_idx;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >/tmp/preflight041-missidx.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight041-missidx.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >${MIG_TMP}/preflight041-missidx.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight041-missidx.log \
     && bad "G: missing index must not be ALREADY_CORRECT" \
     || ok "G: missing index not ALREADY_CORRECT"
-  grep -qE 'SAFE_AUTO_REPAIR|MISSING_INDEXES|ai_events_office_status_idx' /tmp/preflight041-missidx.log \
+  grep -qE 'SAFE_AUTO_REPAIR|MISSING_INDEXES|ai_events_office_status_idx' ${MIG_TMP}/preflight041-missidx.log \
     && ok "G: missing index → SAFE" || bad "G: preflight"
   apply_migration_041
   local idx_restored
@@ -4268,16 +4271,16 @@ scenario_migration_041_ai_events() {
     DROP INDEX IF EXISTS ai_events_office_status_idx;
     CREATE INDEX ai_events_office_status_idx ON ai_events(office_id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >/tmp/preflight041-widx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >${MIG_TMP}/preflight041-widx.log 2>&1; then
     bad "H: preflight should BLOCK wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight041-widx.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight041-widx.log \
       && ok "H: preflight BLOCK INCOMPATIBLE_INDEX" || bad "H: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_041" >/tmp/mig041-widx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_041" >${MIG_TMP}/mig041-widx.log 2>&1; then
     bad "H: migration should BLOCK wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig041-widx.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig041-widx.log \
       && ok "H: migration BLOCK INCOMPATIBLE_INDEX" || bad "H: mig reason"
   fi
   trap - EXIT
@@ -4292,20 +4295,20 @@ scenario_migration_041_ai_events() {
     CREATE TABLE ai_events_orphan (office_id TEXT, status TEXT, created_at TIMESTAMP);
     CREATE INDEX ai_events_office_status_idx ON ai_events_orphan(office_id, status, created_at DESC);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >/tmp/preflight041-stolen.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >${MIG_TMP}/preflight041-stolen.log 2>&1; then
     bad "I: preflight must BLOCK missing table + stolen same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight041-stolen.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight041-stolen.log \
       && ok "I: preflight BLOCK INCOMPATIBLE_INDEX (stolen name)" || bad "I: preflight reason"
-    grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight041-stolen.log \
+    grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight041-stolen.log \
       && bad "I: must never SAFE when same-name index incompatible" \
       || ok "I: no SAFE_AUTO_REPAIR over stolen index"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_041" >/tmp/mig041-stolen.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_041" >${MIG_TMP}/mig041-stolen.log 2>&1; then
     bad "I: migration should BLOCK stolen index name"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig041-stolen.log \
-      && ok "I: migration BLOCK INCOMPATIBLE_INDEX" || bad "I: mig reason=$(tail -3 /tmp/mig041-stolen.log)"
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig041-stolen.log \
+      && ok "I: migration BLOCK INCOMPATIBLE_INDEX" || bad "I: mig reason=$(tail -3 ${MIG_TMP}/mig041-stolen.log)"
   fi
   trap - EXIT
   teardown_db
@@ -4318,19 +4321,19 @@ scenario_migration_041_ai_events() {
     DROP INDEX IF EXISTS ai_events_office_status_idx;
     CREATE INDEX ai_events_office_status_idx ON ai_events(office_id DESC, status, created_at DESC);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >/tmp/preflight041-wrongdesc.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >${MIG_TMP}/preflight041-wrongdesc.log 2>&1; then
     bad "J: preflight must BLOCK prefix DESC"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight041-wrongdesc.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight041-wrongdesc.log \
       && ok "J: preflight BLOCK wrong DESC" || bad "J: preflight reason"
-    grep -q 'ALREADY_CORRECT\|AI_EVENTS_SCHEMA_READY' /tmp/preflight041-wrongdesc.log \
+    grep -q 'ALREADY_CORRECT\|AI_EVENTS_SCHEMA_READY' ${MIG_TMP}/preflight041-wrongdesc.log \
       && bad "J: must never ALREADY with wrong DESC" \
       || ok "J: no ALREADY_CORRECT for wrong DESC"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_041" >/tmp/mig041-wrongdesc.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_041" >${MIG_TMP}/mig041-wrongdesc.log 2>&1; then
     bad "J: migration should BLOCK wrong DESC"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig041-wrongdesc.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig041-wrongdesc.log \
       && ok "J: migration BLOCK INCOMPATIBLE_INDEX wrong DESC" || bad "J: mig reason"
   fi
   trap - EXIT
@@ -4344,16 +4347,16 @@ scenario_migration_041_ai_events() {
     DROP INDEX IF EXISTS ai_events_office_status_idx;
     CREATE INDEX ai_events_office_status_idx ON ai_events(office_id, status, created_at);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >/tmp/preflight041-asc.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_041" >${MIG_TMP}/preflight041-asc.log 2>&1; then
     bad "K: preflight must BLOCK ASC-only index"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight041-asc.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight041-asc.log \
       && ok "K: preflight BLOCK ASC-only (missing DESC)" || bad "K: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_041" >/tmp/mig041-asc.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_041" >${MIG_TMP}/mig041-asc.log 2>&1; then
     bad "K: migration should BLOCK ASC-only index"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig041-asc.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig041-asc.log \
       && ok "K: migration BLOCK ASC-only" || bad "K: mig reason"
   fi
   trap - EXIT
@@ -4422,30 +4425,30 @@ scenario_migration_041_ai_events() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig041-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig041-p0-present.log 2>&1; then
     ok "O: verify-schema passes with 041 objects"
   else
-    bad "O: verify-schema failed after full chain"; tail -20 /tmp/mig041-p0-present.log
+    bad "O: verify-schema failed after full chain"; tail -20 ${MIG_TMP}/mig041-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE ai_events CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig041-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig041-p0.log 2>&1; then
     bad "O: verify-schema should fail without ai_events"
   else
-    grep -qi 'ai_events' /tmp/mig041-p0.log \
+    grep -qi 'ai_events' ${MIG_TMP}/mig041-p0.log \
       && ok "O: P0 verify fails when ai_events absent" || bad "O: verify log missing ai_events"
   fi
   apply_migration_041
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig041-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig041-p0-restored.log 2>&1; then
     ok "O: verify-schema passes after 041 restore"
   else
-    bad "O: verify failed after restore"; tail -20 /tmp/mig041-p0-restored.log
+    bad "O: verify failed after restore"; tail -20 ${MIG_TMP}/mig041-p0-restored.log
   fi
   # P0 critical column
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE ai_events DROP COLUMN office_id;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig041-p0-col.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig041-p0-col.log 2>&1; then
     bad "O: verify-schema should fail without ai_events.office_id"
   else
-    grep -qi 'office_id\|ai_events' /tmp/mig041-p0-col.log \
+    grep -qi 'office_id\|ai_events' ${MIG_TMP}/mig041-p0-col.log \
       && ok "O: P0 verify fails when critical column missing" || bad "O: verify log missing column"
   fi
   trap - EXIT
@@ -4511,10 +4514,10 @@ scenario_migration_042_ai_agents() {
   seed_ok=$(psql_db -At -c "
     SELECT COUNT(*) FROM ai_agents WHERE id IN ('legal','finance','risk','system','hr')")
   [[ "$seed_ok" == "5" ]] && ok "A: seed preserved after reapply" || bad "A: seed after reapply=$seed_ok"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_042" >/tmp/preflight042-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight042-ready.log \
-    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight042-ready.log | tail -1)"
-  grep -q 'AI_AGENTS_SCHEMA_READY' /tmp/preflight042-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_042" >${MIG_TMP}/preflight042-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight042-ready.log \
+    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight042-ready.log | tail -1)"
+  grep -q 'AI_AGENTS_SCHEMA_READY' ${MIG_TMP}/preflight042-ready.log \
     && ok "A: AI_AGENTS_SCHEMA_READY" || bad "A: ready reason"
   trap - EXIT
   teardown_db
@@ -4524,8 +4527,8 @@ scenario_migration_042_ai_agents() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE agent_job_logs CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_042" >/tmp/preflight042-misstbl.log 2>&1
-  grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA\|MISSING_INDEXES' /tmp/preflight042-misstbl.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_042" >${MIG_TMP}/preflight042-misstbl.log 2>&1
+  grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA\|MISSING_INDEXES' ${MIG_TMP}/preflight042-misstbl.log \
     && ok "B: missing table → SAFE" || bad "B: preflight"
   apply_migration_042
   local restored
@@ -4542,17 +4545,17 @@ scenario_migration_042_ai_agents() {
     ALTER TABLE agent_actions DROP COLUMN status;
     ALTER TABLE agent_actions ADD COLUMN status INTEGER;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_042" >/tmp/preflight042-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_042" >${MIG_TMP}/preflight042-type.log 2>&1; then
     bad "C: preflight should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight042-type.log \
+    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight042-type.log \
       && ok "C: preflight BLOCK INCOMPATIBLE_TYPE" || bad "C: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_042" >/tmp/mig042-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_042" >${MIG_TMP}/mig042-type.log 2>&1; then
     bad "C: migration should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig042-type.log \
-      && ok "C: migration BLOCK INCOMPATIBLE_TYPE" || bad "C: mig reason=$(tail -3 /tmp/mig042-type.log)"
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig042-type.log \
+      && ok "C: migration BLOCK INCOMPATIBLE_TYPE" || bad "C: mig reason=$(tail -3 ${MIG_TMP}/mig042-type.log)"
   fi
   trap - EXIT
   teardown_db
@@ -4565,16 +4568,16 @@ scenario_migration_042_ai_agents() {
     ALTER TABLE ai_agents DROP CONSTRAINT ai_agents_pkey;
     ALTER TABLE ai_agents ADD PRIMARY KEY (id, type);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_042" >/tmp/preflight042-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_042" >${MIG_TMP}/preflight042-pk.log 2>&1; then
     bad "D: preflight should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight042-pk.log \
+    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight042-pk.log \
       && ok "D: preflight BLOCK INCOMPATIBLE_PK" || bad "D: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_042" >/tmp/mig042-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_042" >${MIG_TMP}/mig042-pk.log 2>&1; then
     bad "D: migration should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK' /tmp/mig042-pk.log \
+    grep -q 'INCOMPATIBLE_PK' ${MIG_TMP}/mig042-pk.log \
       && ok "D: migration BLOCK INCOMPATIBLE_PK" || bad "D: mig reason"
   fi
   trap - EXIT
@@ -4589,17 +4592,17 @@ scenario_migration_042_ai_agents() {
     INSERT INTO agent_actions (agent_id, event_type, decision, title, status)
     VALUES (NULL, 'NULL_TEST', 'RECOMMEND', 'null agent', 'pending');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_042" >/tmp/preflight042-null.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_042" >${MIG_TMP}/preflight042-null.log 2>&1; then
     bad "E: preflight should BLOCK NULL required"
   else
-    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight042-null.log \
+    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight042-null.log \
       && ok "E: preflight BLOCK NULL_REQUIRED" || bad "E: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_042" >/tmp/mig042-null.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_042" >${MIG_TMP}/mig042-null.log 2>&1; then
     bad "E: migration should BLOCK NULL required"
   else
-    grep -q 'NULL_REQUIRED' /tmp/mig042-null.log \
-      && ok "E: migration BLOCK NULL_REQUIRED" || bad "E: mig reason=$(tail -3 /tmp/mig042-null.log)"
+    grep -q 'NULL_REQUIRED' ${MIG_TMP}/mig042-null.log \
+      && ok "E: migration BLOCK NULL_REQUIRED" || bad "E: mig reason=$(tail -3 ${MIG_TMP}/mig042-null.log)"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM agent_actions WHERE event_type='NULL_TEST'")" == "1" ]] \
     && ok "E: NULL agent_id row preserved" || bad "E: row deleted"
@@ -4611,11 +4614,11 @@ scenario_migration_042_ai_agents() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP INDEX IF EXISTS idx_agent_job_logs_created;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_042" >/tmp/preflight042-missidx.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight042-missidx.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_042" >${MIG_TMP}/preflight042-missidx.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight042-missidx.log \
     && bad "F: missing index must not be ALREADY_CORRECT" \
     || ok "F: missing index not ALREADY_CORRECT"
-  grep -qE 'SAFE_AUTO_REPAIR|MISSING_INDEXES|idx_agent_job_logs_created' /tmp/preflight042-missidx.log \
+  grep -qE 'SAFE_AUTO_REPAIR|MISSING_INDEXES|idx_agent_job_logs_created' ${MIG_TMP}/preflight042-missidx.log \
     && ok "F: missing index → SAFE" || bad "F: preflight"
   apply_migration_042
   local idx_restored
@@ -4632,16 +4635,16 @@ scenario_migration_042_ai_agents() {
     DROP INDEX IF EXISTS idx_agent_job_logs_created;
     CREATE INDEX idx_agent_job_logs_created ON agent_job_logs(agent_type);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_042" >/tmp/preflight042-widx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_042" >${MIG_TMP}/preflight042-widx.log 2>&1; then
     bad "G: preflight should BLOCK wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight042-widx.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight042-widx.log \
       && ok "G: preflight BLOCK INCOMPATIBLE_INDEX" || bad "G: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_042" >/tmp/mig042-widx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_042" >${MIG_TMP}/mig042-widx.log 2>&1; then
     bad "G: migration should BLOCK wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig042-widx.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig042-widx.log \
       && ok "G: migration BLOCK INCOMPATIBLE_INDEX" || bad "G: mig reason"
   fi
   trap - EXIT
@@ -4656,20 +4659,20 @@ scenario_migration_042_ai_agents() {
     CREATE TABLE agent_job_logs_orphan (created_at TIMESTAMPTZ, agent_type TEXT);
     CREATE INDEX idx_agent_job_logs_created ON agent_job_logs_orphan(created_at DESC);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_042" >/tmp/preflight042-stolen.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_042" >${MIG_TMP}/preflight042-stolen.log 2>&1; then
     bad "H: preflight must BLOCK missing table + stolen same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight042-stolen.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight042-stolen.log \
       && ok "H: preflight BLOCK INCOMPATIBLE_INDEX (stolen name)" || bad "H: preflight reason"
-    grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight042-stolen.log \
+    grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight042-stolen.log \
       && bad "H: must never SAFE when same-name index incompatible" \
       || ok "H: no SAFE_AUTO_REPAIR over stolen index"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_042" >/tmp/mig042-stolen.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_042" >${MIG_TMP}/mig042-stolen.log 2>&1; then
     bad "H: migration should BLOCK stolen index name"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig042-stolen.log \
-      && ok "H: migration BLOCK INCOMPATIBLE_INDEX" || bad "H: mig reason=$(tail -3 /tmp/mig042-stolen.log)"
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig042-stolen.log \
+      && ok "H: migration BLOCK INCOMPATIBLE_INDEX" || bad "H: mig reason=$(tail -3 ${MIG_TMP}/mig042-stolen.log)"
   fi
   trap - EXIT
   teardown_db
@@ -4682,19 +4685,19 @@ scenario_migration_042_ai_agents() {
     DROP INDEX IF EXISTS idx_agent_job_logs_created;
     CREATE INDEX idx_agent_job_logs_created ON agent_job_logs(created_at);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_042" >/tmp/preflight042-wrongdesc.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_042" >${MIG_TMP}/preflight042-wrongdesc.log 2>&1; then
     bad "I: preflight must BLOCK ASC-only (missing DESC)"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight042-wrongdesc.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight042-wrongdesc.log \
       && ok "I: preflight BLOCK wrong DESC" || bad "I: preflight reason"
-    grep -q 'ALREADY_CORRECT\|AI_AGENTS_SCHEMA_READY' /tmp/preflight042-wrongdesc.log \
+    grep -q 'ALREADY_CORRECT\|AI_AGENTS_SCHEMA_READY' ${MIG_TMP}/preflight042-wrongdesc.log \
       && bad "I: must never ALREADY with wrong DESC" \
       || ok "I: no ALREADY_CORRECT for wrong DESC"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_042" >/tmp/mig042-wrongdesc.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_042" >${MIG_TMP}/mig042-wrongdesc.log 2>&1; then
     bad "I: migration should BLOCK wrong DESC"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig042-wrongdesc.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig042-wrongdesc.log \
       && ok "I: migration BLOCK INCOMPATIBLE_INDEX wrong DESC" || bad "I: mig reason"
   fi
   trap - EXIT
@@ -4770,23 +4773,23 @@ scenario_migration_042_ai_agents() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig042-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig042-p0-present.log 2>&1; then
     ok "M: verify-schema passes with 042 objects"
   else
-    bad "M: verify-schema failed after full chain"; tail -20 /tmp/mig042-p0-present.log
+    bad "M: verify-schema failed after full chain"; tail -20 ${MIG_TMP}/mig042-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE ai_agents CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig042-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig042-p0.log 2>&1; then
     bad "M: verify-schema should fail without ai_agents"
   else
-    grep -qi 'ai_agents' /tmp/mig042-p0.log \
+    grep -qi 'ai_agents' ${MIG_TMP}/mig042-p0.log \
       && ok "M: P0 verify fails when ai_agents absent" || bad "M: verify log missing ai_agents"
   fi
   apply_migration_042
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig042-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig042-p0-restored.log 2>&1; then
     ok "M: verify-schema passes after 042 restore"
   else
-    bad "M: verify failed after restore"; tail -20 /tmp/mig042-p0-restored.log
+    bad "M: verify failed after restore"; tail -20 ${MIG_TMP}/mig042-p0-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -4826,10 +4829,10 @@ scenario_migration_043_case_ai_insights() {
     || bad "A: index missing/wrong"
   apply_migration_043
   ok "A: re-run 043 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >/tmp/preflight043-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight043-ready.log \
-    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight043-ready.log | tail -1)"
-  grep -q 'CASE_AI_INSIGHTS_SCHEMA_READY' /tmp/preflight043-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >${MIG_TMP}/preflight043-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight043-ready.log \
+    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight043-ready.log | tail -1)"
+  grep -q 'CASE_AI_INSIGHTS_SCHEMA_READY' ${MIG_TMP}/preflight043-ready.log \
     && ok "A: CASE_AI_INSIGHTS_SCHEMA_READY" || bad "A: ready reason"
   trap - EXIT
   teardown_db
@@ -4839,8 +4842,8 @@ scenario_migration_043_case_ai_insights() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE case_ai_insights CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >/tmp/preflight043-misstbl.log 2>&1
-  grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA\|MISSING_INDEXES' /tmp/preflight043-misstbl.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >${MIG_TMP}/preflight043-misstbl.log 2>&1
+  grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA\|MISSING_INDEXES' ${MIG_TMP}/preflight043-misstbl.log \
     && ok "B: missing table → SAFE" || bad "B: preflight"
   apply_migration_043
   local restored
@@ -4854,11 +4857,11 @@ scenario_migration_043_case_ai_insights() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE case_ai_insights DROP COLUMN alerts;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >/tmp/preflight043-misscol.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight043-misscol.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >${MIG_TMP}/preflight043-misscol.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight043-misscol.log \
     && bad "C: missing column must not be ALREADY_CORRECT" \
     || ok "C: missing column not ALREADY_CORRECT"
-  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|alerts' /tmp/preflight043-misscol.log \
+  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|alerts' ${MIG_TMP}/preflight043-misscol.log \
     && ok "C: missing alerts → SAFE" || bad "C: preflight"
   apply_migration_043
   local col_ok
@@ -4881,17 +4884,17 @@ scenario_migration_043_case_ai_insights() {
     ALTER TABLE case_ai_insights DROP COLUMN office_id;
     ALTER TABLE case_ai_insights ADD COLUMN office_id INTEGER;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >/tmp/preflight043-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >${MIG_TMP}/preflight043-type.log 2>&1; then
     bad "D: preflight should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight043-type.log \
+    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight043-type.log \
       && ok "D: preflight BLOCK INCOMPATIBLE_TYPE" || bad "D: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_043" >/tmp/mig043-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_043" >${MIG_TMP}/mig043-type.log 2>&1; then
     bad "D: migration should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig043-type.log \
-      && ok "D: migration BLOCK INCOMPATIBLE_TYPE" || bad "D: mig reason=$(tail -3 /tmp/mig043-type.log)"
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig043-type.log \
+      && ok "D: migration BLOCK INCOMPATIBLE_TYPE" || bad "D: mig reason=$(tail -3 ${MIG_TMP}/mig043-type.log)"
   fi
   trap - EXIT
   teardown_db
@@ -4904,16 +4907,16 @@ scenario_migration_043_case_ai_insights() {
     ALTER TABLE case_ai_insights DROP CONSTRAINT case_ai_insights_pkey;
     ALTER TABLE case_ai_insights ADD PRIMARY KEY (case_id, office_id, id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >/tmp/preflight043-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >${MIG_TMP}/preflight043-pk.log 2>&1; then
     bad "E: preflight should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight043-pk.log \
+    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight043-pk.log \
       && ok "E: preflight BLOCK INCOMPATIBLE_PK" || bad "E: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_043" >/tmp/mig043-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_043" >${MIG_TMP}/mig043-pk.log 2>&1; then
     bad "E: migration should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK' /tmp/mig043-pk.log \
+    grep -q 'INCOMPATIBLE_PK' ${MIG_TMP}/mig043-pk.log \
       && ok "E: migration BLOCK INCOMPATIBLE_PK" || bad "E: mig reason"
   fi
   trap - EXIT
@@ -4928,17 +4931,17 @@ scenario_migration_043_case_ai_insights() {
     INSERT INTO case_ai_insights (case_id, office_id, risks)
     VALUES ('case-null', NULL, '[]'::jsonb);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >/tmp/preflight043-null.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >${MIG_TMP}/preflight043-null.log 2>&1; then
     bad "F: preflight should BLOCK NULL required"
   else
-    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight043-null.log \
+    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight043-null.log \
       && ok "F: preflight BLOCK NULL_REQUIRED" || bad "F: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_043" >/tmp/mig043-null.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_043" >${MIG_TMP}/mig043-null.log 2>&1; then
     bad "F: migration should BLOCK NULL required"
   else
-    grep -q 'NULL_REQUIRED' /tmp/mig043-null.log \
-      && ok "F: migration BLOCK NULL_REQUIRED" || bad "F: mig reason=$(tail -3 /tmp/mig043-null.log)"
+    grep -q 'NULL_REQUIRED' ${MIG_TMP}/mig043-null.log \
+      && ok "F: migration BLOCK NULL_REQUIRED" || bad "F: mig reason=$(tail -3 ${MIG_TMP}/mig043-null.log)"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM case_ai_insights WHERE case_id='case-null'")" == "1" ]] \
     && ok "F: NULL office_id row preserved" || bad "F: row deleted"
@@ -4950,11 +4953,11 @@ scenario_migration_043_case_ai_insights() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP INDEX IF EXISTS idx_case_ai_insights_case;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >/tmp/preflight043-missidx.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight043-missidx.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >${MIG_TMP}/preflight043-missidx.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight043-missidx.log \
     && bad "G: missing index must not be ALREADY_CORRECT" \
     || ok "G: missing index not ALREADY_CORRECT"
-  grep -qE 'SAFE_AUTO_REPAIR|MISSING_INDEXES|idx_case_ai_insights_case' /tmp/preflight043-missidx.log \
+  grep -qE 'SAFE_AUTO_REPAIR|MISSING_INDEXES|idx_case_ai_insights_case' ${MIG_TMP}/preflight043-missidx.log \
     && ok "G: missing index → SAFE" || bad "G: preflight"
   apply_migration_043
   local idx_restored
@@ -4971,16 +4974,16 @@ scenario_migration_043_case_ai_insights() {
     DROP INDEX IF EXISTS idx_case_ai_insights_case;
     CREATE INDEX idx_case_ai_insights_case ON case_ai_insights(case_id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >/tmp/preflight043-widx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >${MIG_TMP}/preflight043-widx.log 2>&1; then
     bad "H: preflight should BLOCK wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight043-widx.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight043-widx.log \
       && ok "H: preflight BLOCK INCOMPATIBLE_INDEX" || bad "H: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_043" >/tmp/mig043-widx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_043" >${MIG_TMP}/mig043-widx.log 2>&1; then
     bad "H: migration should BLOCK wrong same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig043-widx.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig043-widx.log \
       && ok "H: migration BLOCK INCOMPATIBLE_INDEX" || bad "H: mig reason"
   fi
   trap - EXIT
@@ -4995,20 +4998,20 @@ scenario_migration_043_case_ai_insights() {
     CREATE TABLE case_ai_insights_orphan (case_id TEXT, office_id TEXT, created_at TIMESTAMPTZ);
     CREATE INDEX idx_case_ai_insights_case ON case_ai_insights_orphan(case_id, office_id, created_at DESC);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >/tmp/preflight043-stolen.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >${MIG_TMP}/preflight043-stolen.log 2>&1; then
     bad "I: preflight must BLOCK missing table + stolen same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight043-stolen.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight043-stolen.log \
       && ok "I: preflight BLOCK INCOMPATIBLE_INDEX (stolen name)" || bad "I: preflight reason"
-    grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight043-stolen.log \
+    grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight043-stolen.log \
       && bad "I: must never SAFE when same-name index incompatible" \
       || ok "I: no SAFE_AUTO_REPAIR over stolen index"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_043" >/tmp/mig043-stolen.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_043" >${MIG_TMP}/mig043-stolen.log 2>&1; then
     bad "I: migration should BLOCK stolen index name"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig043-stolen.log \
-      && ok "I: migration BLOCK INCOMPATIBLE_INDEX" || bad "I: mig reason=$(tail -3 /tmp/mig043-stolen.log)"
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig043-stolen.log \
+      && ok "I: migration BLOCK INCOMPATIBLE_INDEX" || bad "I: mig reason=$(tail -3 ${MIG_TMP}/mig043-stolen.log)"
   fi
   trap - EXIT
   teardown_db
@@ -5021,19 +5024,19 @@ scenario_migration_043_case_ai_insights() {
     DROP INDEX IF EXISTS idx_case_ai_insights_case;
     CREATE INDEX idx_case_ai_insights_case ON case_ai_insights(case_id DESC, office_id, created_at DESC);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >/tmp/preflight043-wrongdesc.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >${MIG_TMP}/preflight043-wrongdesc.log 2>&1; then
     bad "J: preflight must BLOCK prefix DESC"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight043-wrongdesc.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight043-wrongdesc.log \
       && ok "J: preflight BLOCK wrong DESC" || bad "J: preflight reason"
-    grep -q 'ALREADY_CORRECT\|CASE_AI_INSIGHTS_SCHEMA_READY' /tmp/preflight043-wrongdesc.log \
+    grep -q 'ALREADY_CORRECT\|CASE_AI_INSIGHTS_SCHEMA_READY' ${MIG_TMP}/preflight043-wrongdesc.log \
       && bad "J: must never ALREADY with wrong DESC" \
       || ok "J: no ALREADY_CORRECT for wrong DESC"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_043" >/tmp/mig043-wrongdesc.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_043" >${MIG_TMP}/mig043-wrongdesc.log 2>&1; then
     bad "J: migration should BLOCK wrong DESC"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig043-wrongdesc.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig043-wrongdesc.log \
       && ok "J: migration BLOCK INCOMPATIBLE_INDEX wrong DESC" || bad "J: mig reason"
   fi
   trap - EXIT
@@ -5047,16 +5050,16 @@ scenario_migration_043_case_ai_insights() {
     DROP INDEX IF EXISTS idx_case_ai_insights_case;
     CREATE INDEX idx_case_ai_insights_case ON case_ai_insights(case_id, office_id, created_at);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >/tmp/preflight043-asc.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_043" >${MIG_TMP}/preflight043-asc.log 2>&1; then
     bad "K: preflight must BLOCK ASC-only index"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight043-asc.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight043-asc.log \
       && ok "K: preflight BLOCK ASC-only (missing DESC)" || bad "K: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_043" >/tmp/mig043-asc.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_043" >${MIG_TMP}/mig043-asc.log 2>&1; then
     bad "K: migration should BLOCK ASC-only index"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig043-asc.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig043-asc.log \
       && ok "K: migration BLOCK ASC-only" || bad "K: mig reason"
   fi
   trap - EXIT
@@ -5104,29 +5107,29 @@ scenario_migration_043_case_ai_insights() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig043-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig043-p0-present.log 2>&1; then
     ok "N: verify-schema passes with 043 objects"
   else
-    bad "N: verify-schema failed after full chain"; tail -20 /tmp/mig043-p0-present.log
+    bad "N: verify-schema failed after full chain"; tail -20 ${MIG_TMP}/mig043-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE case_ai_insights CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig043-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig043-p0.log 2>&1; then
     bad "N: verify-schema should fail without case_ai_insights"
   else
-    grep -qi 'case_ai_insights' /tmp/mig043-p0.log \
+    grep -qi 'case_ai_insights' ${MIG_TMP}/mig043-p0.log \
       && ok "N: P0 verify fails when case_ai_insights absent" || bad "N: verify log missing case_ai_insights"
   fi
   apply_migration_043
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig043-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig043-p0-restored.log 2>&1; then
     ok "N: verify-schema passes after 043 restore"
   else
-    bad "N: verify failed after restore"; tail -20 /tmp/mig043-p0-restored.log
+    bad "N: verify failed after restore"; tail -20 ${MIG_TMP}/mig043-p0-restored.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE case_ai_insights DROP COLUMN office_id;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig043-p0-col.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig043-p0-col.log 2>&1; then
     bad "N: verify-schema should fail without case_ai_insights.office_id"
   else
-    grep -qi 'office_id\|case_ai_insights' /tmp/mig043-p0-col.log \
+    grep -qi 'office_id\|case_ai_insights' ${MIG_TMP}/mig043-p0-col.log \
       && ok "N: P0 verify fails when critical column missing" || bad "N: verify log missing column"
   fi
   trap - EXIT
@@ -5164,10 +5167,10 @@ scenario_migration_044_ai_coo_notif_settings() {
   [[ "$uq_ok" == "t" ]] && ok "A: UNIQUE(office_id) present" || bad "A: UNIQUE missing"
   apply_migration_044
   ok "A: re-run 044 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >/tmp/preflight044-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight044-ready.log \
-    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight044-ready.log | tail -1)"
-  grep -q 'AI_COO_NOTIF_SETTINGS_SCHEMA_READY' /tmp/preflight044-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >${MIG_TMP}/preflight044-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight044-ready.log \
+    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight044-ready.log | tail -1)"
+  grep -q 'AI_COO_NOTIF_SETTINGS_SCHEMA_READY' ${MIG_TMP}/preflight044-ready.log \
     && ok "A: AI_COO_NOTIF_SETTINGS_SCHEMA_READY" || bad "A: ready reason"
   trap - EXIT
   teardown_db
@@ -5177,8 +5180,8 @@ scenario_migration_044_ai_coo_notif_settings() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE ai_coo_notif_settings CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >/tmp/preflight044-misstbl.log 2>&1
-  grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA' /tmp/preflight044-misstbl.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >${MIG_TMP}/preflight044-misstbl.log 2>&1
+  grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA' ${MIG_TMP}/preflight044-misstbl.log \
     && ok "B: missing table → SAFE" || bad "B: preflight"
   apply_migration_044
   local restored
@@ -5192,11 +5195,11 @@ scenario_migration_044_ai_coo_notif_settings() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE ai_coo_notif_settings DROP COLUMN min_level;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >/tmp/preflight044-misscol.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight044-misscol.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >${MIG_TMP}/preflight044-misscol.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight044-misscol.log \
     && bad "C: missing column must not be ALREADY_CORRECT" \
     || ok "C: missing column not ALREADY_CORRECT"
-  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|min_level' /tmp/preflight044-misscol.log \
+  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|min_level' ${MIG_TMP}/preflight044-misscol.log \
     && ok "C: missing min_level → SAFE" || bad "C: preflight"
   apply_migration_044
   local col_ok
@@ -5217,17 +5220,17 @@ scenario_migration_044_ai_coo_notif_settings() {
     ALTER TABLE ai_coo_notif_settings DROP COLUMN office_id CASCADE;
     ALTER TABLE ai_coo_notif_settings ADD COLUMN office_id INTEGER;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >/tmp/preflight044-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >${MIG_TMP}/preflight044-type.log 2>&1; then
     bad "D: preflight should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight044-type.log \
+    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight044-type.log \
       && ok "D: preflight BLOCK INCOMPATIBLE_TYPE" || bad "D: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_044" >/tmp/mig044-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_044" >${MIG_TMP}/mig044-type.log 2>&1; then
     bad "D: migration should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig044-type.log \
-      && ok "D: migration BLOCK INCOMPATIBLE_TYPE" || bad "D: mig reason=$(tail -3 /tmp/mig044-type.log)"
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig044-type.log \
+      && ok "D: migration BLOCK INCOMPATIBLE_TYPE" || bad "D: mig reason=$(tail -3 ${MIG_TMP}/mig044-type.log)"
   fi
   trap - EXIT
   teardown_db
@@ -5240,16 +5243,16 @@ scenario_migration_044_ai_coo_notif_settings() {
     ALTER TABLE ai_coo_notif_settings DROP CONSTRAINT ai_coo_notif_settings_pkey;
     ALTER TABLE ai_coo_notif_settings ADD PRIMARY KEY (office_id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >/tmp/preflight044-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >${MIG_TMP}/preflight044-pk.log 2>&1; then
     bad "E: preflight should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight044-pk.log \
+    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight044-pk.log \
       && ok "E: preflight BLOCK INCOMPATIBLE_PK" || bad "E: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_044" >/tmp/mig044-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_044" >${MIG_TMP}/mig044-pk.log 2>&1; then
     bad "E: migration should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK' /tmp/mig044-pk.log \
+    grep -q 'INCOMPATIBLE_PK' ${MIG_TMP}/mig044-pk.log \
       && ok "E: migration BLOCK INCOMPATIBLE_PK" || bad "E: mig reason"
   fi
   trap - EXIT
@@ -5263,17 +5266,17 @@ scenario_migration_044_ai_coo_notif_settings() {
     ALTER TABLE ai_coo_notif_settings ALTER COLUMN office_id DROP NOT NULL;
     INSERT INTO ai_coo_notif_settings (office_id, min_level) VALUES (NULL, 'null-row');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >/tmp/preflight044-null.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >${MIG_TMP}/preflight044-null.log 2>&1; then
     bad "F: preflight should BLOCK NULL office_id"
   else
-    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight044-null.log \
+    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight044-null.log \
       && ok "F: preflight BLOCK NULL_REQUIRED" || bad "F: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_044" >/tmp/mig044-null.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_044" >${MIG_TMP}/mig044-null.log 2>&1; then
     bad "F: migration should BLOCK NULL office_id"
   else
-    grep -q 'NULL_REQUIRED' /tmp/mig044-null.log \
-      && ok "F: migration BLOCK NULL_REQUIRED" || bad "F: mig reason=$(tail -3 /tmp/mig044-null.log)"
+    grep -q 'NULL_REQUIRED' ${MIG_TMP}/mig044-null.log \
+      && ok "F: migration BLOCK NULL_REQUIRED" || bad "F: mig reason=$(tail -3 ${MIG_TMP}/mig044-null.log)"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM ai_coo_notif_settings WHERE min_level='null-row'")" == "1" ]] \
     && ok "F: NULL office_id row preserved" || bad "F: row not preserved"
@@ -5289,17 +5292,17 @@ scenario_migration_044_ai_coo_notif_settings() {
     INSERT INTO ai_coo_notif_settings (office_id, min_level)
     VALUES ('dup044', 'a'), ('dup044', 'b');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >/tmp/preflight044-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >${MIG_TMP}/preflight044-dup.log 2>&1; then
     bad "G: preflight should BLOCK duplicate office_id"
   else
-    grep -qE 'DUPLICATE_UNIQUE_KEY|INCOMPATIBLE_UNIQUE|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight044-dup.log \
+    grep -qE 'DUPLICATE_UNIQUE_KEY|INCOMPATIBLE_UNIQUE|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight044-dup.log \
       && ok "G: preflight BLOCK duplicate office_id" || bad "G: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_044" >/tmp/mig044-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_044" >${MIG_TMP}/mig044-dup.log 2>&1; then
     bad "G: migration should BLOCK duplicate office_id"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY\|INCOMPATIBLE_UNIQUE' /tmp/mig044-dup.log \
-      && ok "G: migration BLOCK duplicate office_id" || bad "G: mig reason=$(tail -3 /tmp/mig044-dup.log)"
+    grep -q 'DUPLICATE_UNIQUE_KEY\|INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig044-dup.log \
+      && ok "G: migration BLOCK duplicate office_id" || bad "G: mig reason=$(tail -3 ${MIG_TMP}/mig044-dup.log)"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM ai_coo_notif_settings WHERE office_id='dup044'")" == "2" ]] \
     && ok "G: duplicate office_id rows preserved" || bad "G: rows not preserved"
@@ -5313,11 +5316,11 @@ scenario_migration_044_ai_coo_notif_settings() {
   psql_db -v ON_ERROR_STOP=1 -c "
     ALTER TABLE ai_coo_notif_settings DROP CONSTRAINT IF EXISTS ai_coo_notif_settings_office_id_key;
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >/tmp/preflight044-missuq.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight044-missuq.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >${MIG_TMP}/preflight044-missuq.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight044-missuq.log \
     && bad "H: missing UNIQUE must not be ALREADY_CORRECT" \
     || ok "H: missing UNIQUE not ALREADY_CORRECT"
-  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|MISSING|office_id' /tmp/preflight044-missuq.log \
+  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|MISSING|office_id' ${MIG_TMP}/preflight044-missuq.log \
     && ok "H: missing UNIQUE → SAFE" || bad "H: preflight"
   apply_migration_044
   local uq_restored
@@ -5341,20 +5344,20 @@ scenario_migration_044_ai_coo_notif_settings() {
     ALTER TABLE ai_coo_notif_settings ADD CONSTRAINT ai_coo_notif_settings_office_id_key
       UNIQUE (office_id, min_level);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >/tmp/preflight044-wuniq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >${MIG_TMP}/preflight044-wuniq.log 2>&1; then
     bad "I: preflight should BLOCK wider UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight044-wuniq.log \
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight044-wuniq.log \
       && ok "I: preflight BLOCK INCOMPATIBLE_UNIQUE (wider)" || bad "I: preflight reason"
-    grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight044-wuniq.log \
+    grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight044-wuniq.log \
       && bad "I: must never ALREADY with wrong UNIQUE" \
       || ok "I: not ALREADY_CORRECT"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_044" >/tmp/mig044-wuniq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_044" >${MIG_TMP}/mig044-wuniq.log 2>&1; then
     bad "I: migration should BLOCK wider UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig044-wuniq.log \
-      && ok "I: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "I: mig reason=$(tail -3 /tmp/mig044-wuniq.log)"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig044-wuniq.log \
+      && ok "I: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "I: mig reason=$(tail -3 ${MIG_TMP}/mig044-wuniq.log)"
   fi
   trap - EXIT
   teardown_db
@@ -5368,17 +5371,17 @@ scenario_migration_044_ai_coo_notif_settings() {
     CREATE UNIQUE INDEX ai_coo_notif_settings_office_id_key
       ON ai_coo_notif_settings (office_id) WHERE telegram_enabled IS TRUE;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >/tmp/preflight044-partial.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >${MIG_TMP}/preflight044-partial.log 2>&1; then
     bad "J: preflight should BLOCK partial UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight044-partial.log \
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight044-partial.log \
       && ok "J: preflight BLOCK INCOMPATIBLE_UNIQUE (partial)" || bad "J: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_044" >/tmp/mig044-partial.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_044" >${MIG_TMP}/mig044-partial.log 2>&1; then
     bad "J: migration should BLOCK partial UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig044-partial.log \
-      && ok "J: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "J: mig reason=$(tail -3 /tmp/mig044-partial.log)"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig044-partial.log \
+      && ok "J: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "J: mig reason=$(tail -3 ${MIG_TMP}/mig044-partial.log)"
   fi
   trap - EXIT
   teardown_db
@@ -5392,17 +5395,17 @@ scenario_migration_044_ai_coo_notif_settings() {
     CREATE UNIQUE INDEX ai_coo_notif_settings_office_id_expr
       ON ai_coo_notif_settings (lower(office_id));
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >/tmp/preflight044-expr.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_044" >${MIG_TMP}/preflight044-expr.log 2>&1; then
     bad "K: preflight should BLOCK expression UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight044-expr.log \
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight044-expr.log \
       && ok "K: preflight BLOCK INCOMPATIBLE_UNIQUE (expression)" || bad "K: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_044" >/tmp/mig044-expr.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_044" >${MIG_TMP}/mig044-expr.log 2>&1; then
     bad "K: migration should BLOCK expression UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig044-expr.log \
-      && ok "K: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "K: mig reason=$(tail -3 /tmp/mig044-expr.log)"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig044-expr.log \
+      && ok "K: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "K: mig reason=$(tail -3 ${MIG_TMP}/mig044-expr.log)"
   fi
   trap - EXIT
   teardown_db
@@ -5477,29 +5480,29 @@ scenario_migration_044_ai_coo_notif_settings() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig044-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig044-p0-present.log 2>&1; then
     ok "O: verify-schema passes with 044 objects"
   else
-    bad "O: verify-schema failed after full chain"; tail -20 /tmp/mig044-p0-present.log
+    bad "O: verify-schema failed after full chain"; tail -20 ${MIG_TMP}/mig044-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE ai_coo_notif_settings CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig044-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig044-p0.log 2>&1; then
     bad "O: verify-schema should fail without ai_coo_notif_settings"
   else
-    grep -qi 'ai_coo_notif_settings' /tmp/mig044-p0.log \
+    grep -qi 'ai_coo_notif_settings' ${MIG_TMP}/mig044-p0.log \
       && ok "O: P0 verify fails when ai_coo_notif_settings absent" || bad "O: verify log missing table"
   fi
   apply_migration_044
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig044-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig044-p0-restored.log 2>&1; then
     ok "O: verify-schema passes after 044 restore"
   else
-    bad "O: verify failed after restore"; tail -20 /tmp/mig044-p0-restored.log
+    bad "O: verify failed after restore"; tail -20 ${MIG_TMP}/mig044-p0-restored.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE ai_coo_notif_settings DROP COLUMN office_id;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig044-p0-col.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig044-p0-col.log 2>&1; then
     bad "O: verify-schema should fail without ai_coo_notif_settings.office_id"
   else
-    grep -qi 'office_id\|ai_coo_notif_settings' /tmp/mig044-p0-col.log \
+    grep -qi 'office_id\|ai_coo_notif_settings' ${MIG_TMP}/mig044-p0-col.log \
       && ok "O: P0 verify fails when critical column missing" || bad "O: verify log missing column"
   fi
   trap - EXIT
@@ -5536,10 +5539,10 @@ scenario_migration_045_support_ai() {
   [[ "$kb_uq" == "0" ]] && ok "A: KB has no business UNIQUE (PK only)" || bad "A: KB unique count=$kb_uq"
   apply_migration_045
   ok "A: re-run 045 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >/tmp/preflight045-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight045-ready.log \
-    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight045-ready.log | tail -1)"
-  grep -q 'SUPPORT_AI_SCHEMA_READY' /tmp/preflight045-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >${MIG_TMP}/preflight045-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight045-ready.log \
+    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight045-ready.log | tail -1)"
+  grep -q 'SUPPORT_AI_SCHEMA_READY' ${MIG_TMP}/preflight045-ready.log \
     && ok "A: SUPPORT_AI_SCHEMA_READY" || bad "A: ready reason"
   trap - EXIT
   teardown_db
@@ -5549,8 +5552,8 @@ scenario_migration_045_support_ai() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE support_knowledge_base CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >/tmp/preflight045-misstbl.log 2>&1
-  grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA' /tmp/preflight045-misstbl.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >${MIG_TMP}/preflight045-misstbl.log 2>&1
+  grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA' ${MIG_TMP}/preflight045-misstbl.log \
     && ok "B: missing table → SAFE" || bad "B: preflight"
   apply_migration_045
   local restored
@@ -5564,11 +5567,11 @@ scenario_migration_045_support_ai() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE support_ai_analysis DROP COLUMN ai_summary;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >/tmp/preflight045-misscol.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight045-misscol.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >${MIG_TMP}/preflight045-misscol.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight045-misscol.log \
     && bad "C: missing column must not be ALREADY_CORRECT" \
     || ok "C: missing column not ALREADY_CORRECT"
-  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|ai_summary' /tmp/preflight045-misscol.log \
+  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|ai_summary' ${MIG_TMP}/preflight045-misscol.log \
     && ok "C: missing ai_summary → SAFE" || bad "C: preflight"
   apply_migration_045
   local col_ok
@@ -5588,11 +5591,11 @@ scenario_migration_045_support_ai() {
   psql_db -v ON_ERROR_STOP=1 -c "
     ALTER TABLE support_ai_analysis DROP CONSTRAINT IF EXISTS support_ai_analysis_ticket_id_key;
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >/tmp/preflight045-missuq.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight045-missuq.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >${MIG_TMP}/preflight045-missuq.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight045-missuq.log \
     && bad "D: missing UNIQUE must not be ALREADY_CORRECT" \
     || ok "D: missing UNIQUE not ALREADY_CORRECT"
-  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|MISSING|ticket_id' /tmp/preflight045-missuq.log \
+  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|MISSING|ticket_id' ${MIG_TMP}/preflight045-missuq.log \
     && ok "D: missing UNIQUE → SAFE" || bad "D: preflight"
   apply_migration_045
   local uq_restored
@@ -5615,17 +5618,17 @@ scenario_migration_045_support_ai() {
     ALTER TABLE support_ai_analysis DROP COLUMN ticket_id CASCADE;
     ALTER TABLE support_ai_analysis ADD COLUMN ticket_id INTEGER;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >/tmp/preflight045-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >${MIG_TMP}/preflight045-type.log 2>&1; then
     bad "E: preflight should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight045-type.log \
+    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight045-type.log \
       && ok "E: preflight BLOCK INCOMPATIBLE_TYPE" || bad "E: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_045" >/tmp/mig045-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_045" >${MIG_TMP}/mig045-type.log 2>&1; then
     bad "E: migration should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig045-type.log \
-      && ok "E: migration BLOCK INCOMPATIBLE_TYPE" || bad "E: mig reason=$(tail -3 /tmp/mig045-type.log)"
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig045-type.log \
+      && ok "E: migration BLOCK INCOMPATIBLE_TYPE" || bad "E: mig reason=$(tail -3 ${MIG_TMP}/mig045-type.log)"
   fi
   trap - EXIT
   teardown_db
@@ -5638,16 +5641,16 @@ scenario_migration_045_support_ai() {
     ALTER TABLE support_ai_analysis DROP CONSTRAINT support_ai_analysis_pkey;
     ALTER TABLE support_ai_analysis ADD PRIMARY KEY (ticket_id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >/tmp/preflight045-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >${MIG_TMP}/preflight045-pk.log 2>&1; then
     bad "F: preflight should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight045-pk.log \
+    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight045-pk.log \
       && ok "F: preflight BLOCK INCOMPATIBLE_PK" || bad "F: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_045" >/tmp/mig045-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_045" >${MIG_TMP}/mig045-pk.log 2>&1; then
     bad "F: migration should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK' /tmp/mig045-pk.log \
+    grep -q 'INCOMPATIBLE_PK' ${MIG_TMP}/mig045-pk.log \
       && ok "F: migration BLOCK INCOMPATIBLE_PK" || bad "F: mig reason"
   fi
   trap - EXIT
@@ -5661,17 +5664,17 @@ scenario_migration_045_support_ai() {
     ALTER TABLE support_ai_analysis ALTER COLUMN ticket_id DROP NOT NULL;
     INSERT INTO support_ai_analysis (ticket_id, ai_summary) VALUES (NULL, 'null-ticket-row');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >/tmp/preflight045-nullt.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >${MIG_TMP}/preflight045-nullt.log 2>&1; then
     bad "G: preflight should BLOCK NULL ticket_id"
   else
-    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight045-nullt.log \
+    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight045-nullt.log \
       && ok "G: preflight BLOCK NULL_REQUIRED (ticket_id)" || bad "G: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_045" >/tmp/mig045-nullt.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_045" >${MIG_TMP}/mig045-nullt.log 2>&1; then
     bad "G: migration should BLOCK NULL ticket_id"
   else
-    grep -q 'NULL_REQUIRED' /tmp/mig045-nullt.log \
-      && ok "G: migration BLOCK NULL_REQUIRED" || bad "G: mig reason=$(tail -3 /tmp/mig045-nullt.log)"
+    grep -q 'NULL_REQUIRED' ${MIG_TMP}/mig045-nullt.log \
+      && ok "G: migration BLOCK NULL_REQUIRED" || bad "G: mig reason=$(tail -3 ${MIG_TMP}/mig045-nullt.log)"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM support_ai_analysis WHERE ai_summary='null-ticket-row'")" == "1" ]] \
     && ok "G: NULL ticket_id row preserved" || bad "G: row not preserved"
@@ -5688,17 +5691,17 @@ scenario_migration_045_support_ai() {
     ALTER TABLE support_knowledge_base ALTER COLUMN fix DROP NOT NULL;
     INSERT INTO support_knowledge_base (category, issue, fix) VALUES (NULL, NULL, NULL);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >/tmp/preflight045-nullkb.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >${MIG_TMP}/preflight045-nullkb.log 2>&1; then
     bad "H: preflight should BLOCK NULL KB required cols"
   else
-    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight045-nullkb.log \
+    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight045-nullkb.log \
       && ok "H: preflight BLOCK NULL_REQUIRED (KB)" || bad "H: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_045" >/tmp/mig045-nullkb.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_045" >${MIG_TMP}/mig045-nullkb.log 2>&1; then
     bad "H: migration should BLOCK NULL KB required cols"
   else
-    grep -q 'NULL_REQUIRED' /tmp/mig045-nullkb.log \
-      && ok "H: migration BLOCK NULL_REQUIRED" || bad "H: mig reason=$(tail -3 /tmp/mig045-nullkb.log)"
+    grep -q 'NULL_REQUIRED' ${MIG_TMP}/mig045-nullkb.log \
+      && ok "H: migration BLOCK NULL_REQUIRED" || bad "H: mig reason=$(tail -3 ${MIG_TMP}/mig045-nullkb.log)"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM support_knowledge_base WHERE category IS NULL")" == "1" ]] \
     && ok "H: NULL KB row preserved" || bad "H: row not preserved"
@@ -5714,17 +5717,17 @@ scenario_migration_045_support_ai() {
     INSERT INTO support_ai_analysis (ticket_id, ai_summary)
     VALUES ('dup045', 'a'), ('dup045', 'b');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >/tmp/preflight045-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >${MIG_TMP}/preflight045-dup.log 2>&1; then
     bad "I: preflight should BLOCK duplicate ticket_id"
   else
-    grep -qE 'DUPLICATE_UNIQUE_KEY|INCOMPATIBLE_UNIQUE|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight045-dup.log \
+    grep -qE 'DUPLICATE_UNIQUE_KEY|INCOMPATIBLE_UNIQUE|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight045-dup.log \
       && ok "I: preflight BLOCK duplicate ticket_id" || bad "I: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_045" >/tmp/mig045-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_045" >${MIG_TMP}/mig045-dup.log 2>&1; then
     bad "I: migration should BLOCK duplicate ticket_id"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY\|INCOMPATIBLE_UNIQUE' /tmp/mig045-dup.log \
-      && ok "I: migration BLOCK duplicate ticket_id" || bad "I: mig reason=$(tail -3 /tmp/mig045-dup.log)"
+    grep -q 'DUPLICATE_UNIQUE_KEY\|INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig045-dup.log \
+      && ok "I: migration BLOCK duplicate ticket_id" || bad "I: mig reason=$(tail -3 ${MIG_TMP}/mig045-dup.log)"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM support_ai_analysis WHERE ticket_id='dup045'")" == "2" ]] \
     && ok "I: duplicate ticket_id rows preserved" || bad "I: rows not preserved"
@@ -5740,17 +5743,17 @@ scenario_migration_045_support_ai() {
     ALTER TABLE support_ai_analysis ADD CONSTRAINT support_ai_analysis_ticket_id_key
       UNIQUE (ticket_id, ai_type);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >/tmp/preflight045-wuniq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >${MIG_TMP}/preflight045-wuniq.log 2>&1; then
     bad "J: preflight should BLOCK wider UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight045-wuniq.log \
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight045-wuniq.log \
       && ok "J: preflight BLOCK INCOMPATIBLE_UNIQUE (wider)" || bad "J: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_045" >/tmp/mig045-wuniq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_045" >${MIG_TMP}/mig045-wuniq.log 2>&1; then
     bad "J: migration should BLOCK wider UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig045-wuniq.log \
-      && ok "J: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "J: mig reason=$(tail -3 /tmp/mig045-wuniq.log)"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig045-wuniq.log \
+      && ok "J: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "J: mig reason=$(tail -3 ${MIG_TMP}/mig045-wuniq.log)"
   fi
   trap - EXIT
   teardown_db
@@ -5764,17 +5767,17 @@ scenario_migration_045_support_ai() {
     CREATE UNIQUE INDEX support_ai_analysis_ticket_id_key
       ON support_ai_analysis (ticket_id) WHERE ai_auto_replied IS TRUE;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >/tmp/preflight045-partial.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >${MIG_TMP}/preflight045-partial.log 2>&1; then
     bad "K: preflight should BLOCK partial UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight045-partial.log \
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight045-partial.log \
       && ok "K: preflight BLOCK INCOMPATIBLE_UNIQUE (partial)" || bad "K: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_045" >/tmp/mig045-partial.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_045" >${MIG_TMP}/mig045-partial.log 2>&1; then
     bad "K: migration should BLOCK partial UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig045-partial.log \
-      && ok "K: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "K: mig reason=$(tail -3 /tmp/mig045-partial.log)"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig045-partial.log \
+      && ok "K: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "K: mig reason=$(tail -3 ${MIG_TMP}/mig045-partial.log)"
   fi
   trap - EXIT
   teardown_db
@@ -5788,17 +5791,17 @@ scenario_migration_045_support_ai() {
     CREATE UNIQUE INDEX support_ai_analysis_ticket_id_expr
       ON support_ai_analysis (lower(ticket_id));
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >/tmp/preflight045-expr.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >${MIG_TMP}/preflight045-expr.log 2>&1; then
     bad "L: preflight should BLOCK expression UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight045-expr.log \
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight045-expr.log \
       && ok "L: preflight BLOCK INCOMPATIBLE_UNIQUE (expression)" || bad "L: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_045" >/tmp/mig045-expr.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_045" >${MIG_TMP}/mig045-expr.log 2>&1; then
     bad "L: migration should BLOCK expression UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig045-expr.log \
-      && ok "L: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "L: mig reason=$(tail -3 /tmp/mig045-expr.log)"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig045-expr.log \
+      && ok "L: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "L: mig reason=$(tail -3 ${MIG_TMP}/mig045-expr.log)"
   fi
   trap - EXIT
   teardown_db
@@ -5866,10 +5869,10 @@ scenario_migration_045_support_ai() {
   apply_migration_045
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM support_knowledge_base WHERE issue='dup-seed-issue'")" == "2" ]] \
     && ok "O: KB duplicate rows preserved after re-apply" || bad "O: KB rows altered"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >/tmp/preflight045-kbdup.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight045-kbdup.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_045" >${MIG_TMP}/preflight045-kbdup.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight045-kbdup.log \
     && ok "O: KB duplicates do not BLOCK (no invented UNIQUE)" \
-    || bad "O: $(grep chosen_action /tmp/preflight045-kbdup.log | tail -1)"
+    || bad "O: $(grep chosen_action ${MIG_TMP}/preflight045-kbdup.log | tail -1)"
   trap - EXIT
   teardown_db
 
@@ -5902,29 +5905,29 @@ scenario_migration_045_support_ai() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig045-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig045-p0-present.log 2>&1; then
     ok "Q: verify-schema passes with 045 objects"
   else
-    bad "Q: verify-schema failed after full chain"; tail -20 /tmp/mig045-p0-present.log
+    bad "Q: verify-schema failed after full chain"; tail -20 ${MIG_TMP}/mig045-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE support_ai_analysis CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig045-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig045-p0.log 2>&1; then
     bad "Q: verify-schema should fail without support_ai_analysis"
   else
-    grep -qi 'support_ai_analysis' /tmp/mig045-p0.log \
+    grep -qi 'support_ai_analysis' ${MIG_TMP}/mig045-p0.log \
       && ok "Q: P0 verify fails when support_ai_analysis absent" || bad "Q: verify log missing table"
   fi
   apply_migration_045
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig045-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig045-p0-restored.log 2>&1; then
     ok "Q: verify-schema passes after 045 restore"
   else
-    bad "Q: verify failed after restore"; tail -20 /tmp/mig045-p0-restored.log
+    bad "Q: verify failed after restore"; tail -20 ${MIG_TMP}/mig045-p0-restored.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE support_knowledge_base DROP COLUMN category;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig045-p0-col.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig045-p0-col.log 2>&1; then
     bad "Q: verify-schema should fail without support_knowledge_base.category"
   else
-    grep -qi 'category\|support_knowledge_base' /tmp/mig045-p0-col.log \
+    grep -qi 'category\|support_knowledge_base' ${MIG_TMP}/mig045-p0-col.log \
       && ok "Q: P0 verify fails when critical column missing" || bad "Q: verify log missing column"
   fi
   trap - EXIT
@@ -6203,10 +6206,10 @@ scenario_migration_046_support_enterprise() {
     || bad "A: idx_sm_ticket missing/wrong"
   apply_migration_046
   ok "A: re-run 046 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight046-ready.log \
-    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight046-ready.log | tail -1)"
-  grep -q 'SUPPORT_ENTERPRISE_SCHEMA_READY' /tmp/preflight046-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight046-ready.log \
+    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight046-ready.log | tail -1)"
+  grep -q 'SUPPORT_ENTERPRISE_SCHEMA_READY' ${MIG_TMP}/preflight046-ready.log \
     && ok "A: SUPPORT_ENTERPRISE_SCHEMA_READY" || bad "A: ready reason"
   trap - EXIT
   teardown_db
@@ -6216,8 +6219,8 @@ scenario_migration_046_support_enterprise() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE support_visitor_profiles CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-misstbl.log 2>&1
-  grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA' /tmp/preflight046-misstbl.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-misstbl.log 2>&1
+  grep -q 'SAFE_AUTO_REPAIR\|TABLE_MISSING\|PARTIAL_SCHEMA' ${MIG_TMP}/preflight046-misstbl.log \
     && ok "B: missing table → SAFE" || bad "B: preflight"
   apply_migration_046
   local restored
@@ -6231,11 +6234,11 @@ scenario_migration_046_support_enterprise() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE support_tickets DROP COLUMN ai_score;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-misscol.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight046-misscol.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-misscol.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight046-misscol.log \
     && bad "C: missing column must not be ALREADY_CORRECT" \
     || ok "C: missing column not ALREADY_CORRECT"
-  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|ai_score' /tmp/preflight046-misscol.log \
+  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|ai_score' ${MIG_TMP}/preflight046-misscol.log \
     && ok "C: missing ai_score → SAFE" || bad "C: preflight"
   apply_migration_046
   local col_ok
@@ -6253,11 +6256,11 @@ scenario_migration_046_support_enterprise() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP INDEX IF EXISTS idx_st_user;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-missidx.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight046-missidx.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-missidx.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight046-missidx.log \
     && bad "D: missing index must not be ALREADY_CORRECT" \
     || ok "D: missing index not ALREADY_CORRECT"
-  grep -qE 'SAFE_AUTO_REPAIR|MISSING_INDEXES|idx_st_user' /tmp/preflight046-missidx.log \
+  grep -qE 'SAFE_AUTO_REPAIR|MISSING_INDEXES|idx_st_user' ${MIG_TMP}/preflight046-missidx.log \
     && ok "D: missing index → SAFE" || bad "D: preflight"
   apply_migration_046
   local idx_restored
@@ -6274,11 +6277,11 @@ scenario_migration_046_support_enterprise() {
     ALTER TABLE support_ticket_attachments
       DROP CONSTRAINT IF EXISTS support_ticket_attachments_ticket_id_fkey;
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-missfk.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight046-missfk.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-missfk.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight046-missfk.log \
     && bad "E: missing FK must not be ALREADY_CORRECT" \
     || ok "E: missing FK not ALREADY_CORRECT"
-  grep -qE 'SAFE_AUTO_REPAIR|MISSING_FKS|support_ticket_attachments_ticket_id_fkey' /tmp/preflight046-missfk.log \
+  grep -qE 'SAFE_AUTO_REPAIR|MISSING_FKS|support_ticket_attachments_ticket_id_fkey' ${MIG_TMP}/preflight046-missfk.log \
     && ok "E: missing FK → SAFE" || bad "E: preflight"
   apply_migration_046
   fk_cascade=$(psql_db -At -c "
@@ -6295,11 +6298,11 @@ scenario_migration_046_support_enterprise() {
   psql_db -v ON_ERROR_STOP=1 -c "
     ALTER TABLE support_visitor_profiles DROP CONSTRAINT IF EXISTS support_visitor_profiles_email_key;
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-missuq.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight046-missuq.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-missuq.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight046-missuq.log \
     && bad "F: missing UNIQUE must not be ALREADY_CORRECT" \
     || ok "F: missing UNIQUE not ALREADY_CORRECT"
-  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|MISSING|email' /tmp/preflight046-missuq.log \
+  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|MISSING|email' ${MIG_TMP}/preflight046-missuq.log \
     && ok "F: missing UNIQUE → SAFE" || bad "F: preflight"
   apply_migration_046
   uq_ok=$(psql_db -At -c "
@@ -6321,17 +6324,17 @@ scenario_migration_046_support_enterprise() {
     ALTER TABLE support_tickets DROP COLUMN ai_score;
     ALTER TABLE support_tickets ADD COLUMN ai_score TEXT;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-type.log 2>&1; then
     bad "G: preflight should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-type.log \
+    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-type.log \
       && ok "G: preflight BLOCK INCOMPATIBLE_TYPE" || bad "G: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-type.log 2>&1; then
     bad "G: migration should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig046-type.log \
-      && ok "G: migration BLOCK INCOMPATIBLE_TYPE" || bad "G: mig reason=$(tail -3 /tmp/mig046-type.log)"
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig046-type.log \
+      && ok "G: migration BLOCK INCOMPATIBLE_TYPE" || bad "G: mig reason=$(tail -3 ${MIG_TMP}/mig046-type.log)"
   fi
   trap - EXIT
   teardown_db
@@ -6344,16 +6347,16 @@ scenario_migration_046_support_enterprise() {
     ALTER TABLE support_ticket_audit DROP CONSTRAINT support_ticket_audit_pkey;
     ALTER TABLE support_ticket_audit ADD PRIMARY KEY (id, ticket_id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-pk.log 2>&1; then
     bad "H: preflight should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-pk.log \
+    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-pk.log \
       && ok "H: preflight BLOCK INCOMPATIBLE_PK" || bad "H: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-pk.log 2>&1; then
     bad "H: migration should BLOCK wrong PK"
   else
-    grep -q 'INCOMPATIBLE_PK' /tmp/mig046-pk.log \
+    grep -q 'INCOMPATIBLE_PK' ${MIG_TMP}/mig046-pk.log \
       && ok "H: migration BLOCK INCOMPATIBLE_PK" || bad "H: mig reason"
   fi
   trap - EXIT
@@ -6368,17 +6371,17 @@ scenario_migration_046_support_enterprise() {
     INSERT INTO support_visitor_profiles (email, name)
     VALUES ('dup046@example.com', 'a'), ('dup046@example.com', 'b');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-dup.log 2>&1; then
     bad "I: preflight should BLOCK duplicate email"
   else
-    grep -qE 'DUPLICATE_UNIQUE_KEY|INCOMPATIBLE_UNIQUE|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-dup.log \
+    grep -qE 'DUPLICATE_UNIQUE_KEY|INCOMPATIBLE_UNIQUE|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-dup.log \
       && ok "I: preflight BLOCK DUPLICATE_UNIQUE_KEY" || bad "I: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-dup.log 2>&1; then
     bad "I: migration should BLOCK duplicate email"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY\|INCOMPATIBLE_UNIQUE' /tmp/mig046-dup.log \
-      && ok "I: migration BLOCK DUPLICATE_UNIQUE_KEY" || bad "I: mig reason=$(tail -3 /tmp/mig046-dup.log)"
+    grep -q 'DUPLICATE_UNIQUE_KEY\|INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig046-dup.log \
+      && ok "I: migration BLOCK DUPLICATE_UNIQUE_KEY" || bad "I: mig reason=$(tail -3 ${MIG_TMP}/mig046-dup.log)"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM support_visitor_profiles WHERE email='dup046@example.com'")" == "2" ]] \
     && ok "I: duplicate email rows preserved" || bad "I: rows not preserved"
@@ -6394,17 +6397,17 @@ scenario_migration_046_support_enterprise() {
     ALTER TABLE support_visitor_profiles ADD CONSTRAINT support_visitor_profiles_email_key
       UNIQUE (email, phone);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-wuniq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-wuniq.log 2>&1; then
     bad "J: preflight should BLOCK wider UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-wuniq.log \
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-wuniq.log \
       && ok "J: preflight BLOCK INCOMPATIBLE_UNIQUE (wider)" || bad "J: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-wuniq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-wuniq.log 2>&1; then
     bad "J: migration should BLOCK wider UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig046-wuniq.log \
-      && ok "J: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "J: mig reason=$(tail -3 /tmp/mig046-wuniq.log)"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig046-wuniq.log \
+      && ok "J: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "J: mig reason=$(tail -3 ${MIG_TMP}/mig046-wuniq.log)"
   fi
   trap - EXIT
   teardown_db
@@ -6418,17 +6421,17 @@ scenario_migration_046_support_enterprise() {
     CREATE UNIQUE INDEX support_visitor_profiles_email_key
       ON support_visitor_profiles (email) WHERE email IS NOT NULL;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-partial.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-partial.log 2>&1; then
     bad "K: preflight should BLOCK partial UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-partial.log \
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-partial.log \
       && ok "K: preflight BLOCK INCOMPATIBLE_UNIQUE (partial)" || bad "K: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-partial.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-partial.log 2>&1; then
     bad "K: migration should BLOCK partial UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig046-partial.log \
-      && ok "K: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "K: mig reason=$(tail -3 /tmp/mig046-partial.log)"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig046-partial.log \
+      && ok "K: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "K: mig reason=$(tail -3 ${MIG_TMP}/mig046-partial.log)"
   fi
   trap - EXIT
   teardown_db
@@ -6442,17 +6445,17 @@ scenario_migration_046_support_enterprise() {
     CREATE UNIQUE INDEX support_visitor_profiles_email_expr
       ON support_visitor_profiles (lower(email));
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-expr.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-expr.log 2>&1; then
     bad "L: preflight should BLOCK expression UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-expr.log \
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-expr.log \
       && ok "L: preflight BLOCK INCOMPATIBLE_UNIQUE (expression)" || bad "L: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-expr.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-expr.log 2>&1; then
     bad "L: migration should BLOCK expression UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig046-expr.log \
-      && ok "L: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "L: mig reason=$(tail -3 /tmp/mig046-expr.log)"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig046-expr.log \
+      && ok "L: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "L: mig reason=$(tail -3 ${MIG_TMP}/mig046-expr.log)"
   fi
   trap - EXIT
   teardown_db
@@ -6467,17 +6470,17 @@ scenario_migration_046_support_enterprise() {
     INSERT INTO support_ticket_attachments (ticket_id, file_name, file_url, uploaded_by)
     VALUES ('orphan-ticket-046', 'orphan.txt', 'http://orphan', 'uploader');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-orphan.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-orphan.log 2>&1; then
     bad "M: preflight should BLOCK orphan FK"
   else
-    grep -qE 'ORPHAN_FK|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-orphan.log \
+    grep -qE 'ORPHAN_FK|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-orphan.log \
       && ok "M: preflight BLOCK ORPHAN_FK" || bad "M: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-orphan.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-orphan.log 2>&1; then
     bad "M: migration should BLOCK orphan FK"
   else
-    grep -q 'ORPHAN_FK' /tmp/mig046-orphan.log \
-      && ok "M: migration BLOCK ORPHAN_FK" || bad "M: mig reason=$(tail -3 /tmp/mig046-orphan.log)"
+    grep -q 'ORPHAN_FK' ${MIG_TMP}/mig046-orphan.log \
+      && ok "M: migration BLOCK ORPHAN_FK" || bad "M: mig reason=$(tail -3 ${MIG_TMP}/mig046-orphan.log)"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM support_ticket_attachments WHERE ticket_id='orphan-ticket-046'")" == "1" ]] \
     && ok "M: orphan attachment row preserved" || bad "M: row not preserved"
@@ -6492,20 +6495,20 @@ scenario_migration_046_support_enterprise() {
     DROP INDEX IF EXISTS idx_st_user;
     CREATE INDEX idx_st_user ON support_messages(id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-stolen.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-stolen.log 2>&1; then
     bad "N: preflight should BLOCK stolen same-name index"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-stolen.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-stolen.log \
       && ok "N: preflight BLOCK INCOMPATIBLE_INDEX (stolen)" || bad "N: preflight reason"
-    grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight046-stolen.log \
+    grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight046-stolen.log \
       && bad "N: must never SAFE when same-name index incompatible" \
       || ok "N: no SAFE_AUTO_REPAIR over stolen index"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-stolen.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-stolen.log 2>&1; then
     bad "N: migration should BLOCK stolen index name"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig046-stolen.log \
-      && ok "N: migration BLOCK INCOMPATIBLE_INDEX" || bad "N: mig reason=$(tail -3 /tmp/mig046-stolen.log)"
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig046-stolen.log \
+      && ok "N: migration BLOCK INCOMPATIBLE_INDEX" || bad "N: mig reason=$(tail -3 ${MIG_TMP}/mig046-stolen.log)"
   fi
   trap - EXIT
   teardown_db
@@ -6518,19 +6521,19 @@ scenario_migration_046_support_enterprise() {
     DROP INDEX IF EXISTS idx_stau_ticket;
     CREATE INDEX idx_stau_ticket ON support_ticket_audit(ticket_id, created_at);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-wrongdesc.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-wrongdesc.log 2>&1; then
     bad "O: preflight must BLOCK ASC-only (missing DESC)"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-wrongdesc.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-wrongdesc.log \
       && ok "O: preflight BLOCK wrong DESC" || bad "O: preflight reason"
-    grep -q 'ALREADY_CORRECT\|SUPPORT_ENTERPRISE_SCHEMA_READY' /tmp/preflight046-wrongdesc.log \
+    grep -q 'ALREADY_CORRECT\|SUPPORT_ENTERPRISE_SCHEMA_READY' ${MIG_TMP}/preflight046-wrongdesc.log \
       && bad "O: must never ALREADY with wrong DESC" \
       || ok "O: no ALREADY_CORRECT for wrong DESC"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-wrongdesc.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-wrongdesc.log 2>&1; then
     bad "O: migration should BLOCK wrong DESC"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig046-wrongdesc.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig046-wrongdesc.log \
       && ok "O: migration BLOCK INCOMPATIBLE_INDEX wrong DESC" || bad "O: mig reason"
   fi
   trap - EXIT
@@ -6544,17 +6547,17 @@ scenario_migration_046_support_enterprise() {
     DROP INDEX IF EXISTS idx_st_sla_res;
     CREATE INDEX idx_st_sla_res ON support_tickets(sla_resolution_deadline);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-partialidx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-partialidx.log 2>&1; then
     bad "P: preflight should BLOCK missing partial predicate"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-partialidx.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-partialidx.log \
       && ok "P: preflight BLOCK wrong partial predicate" || bad "P: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-partialidx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-partialidx.log 2>&1; then
     bad "P: migration should BLOCK missing partial predicate"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig046-partialidx.log \
-      && ok "P: migration BLOCK INCOMPATIBLE_INDEX" || bad "P: mig reason=$(tail -3 /tmp/mig046-partialidx.log)"
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig046-partialidx.log \
+      && ok "P: migration BLOCK INCOMPATIBLE_INDEX" || bad "P: mig reason=$(tail -3 ${MIG_TMP}/mig046-partialidx.log)"
   fi
   trap - EXIT
   teardown_db
@@ -6568,19 +6571,19 @@ scenario_migration_046_support_enterprise() {
     CREATE INDEX idx_st_sla_res ON support_tickets (sla_resolution_deadline)
       WHERE status NOT IN ('closed','resolved') AND office_id IS NOT NULL;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-sla-and.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-sla-and.log 2>&1; then
     bad "P2: preflight should BLOCK extra AND predicate"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-sla-and.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-sla-and.log \
       && ok "P2: preflight BLOCK extra AND on sla predicate" || bad "P2: preflight reason"
-    grep -q 'ALREADY_CORRECT\|SUPPORT_ENTERPRISE_SCHEMA_READY' /tmp/preflight046-sla-and.log \
+    grep -q 'ALREADY_CORRECT\|SUPPORT_ENTERPRISE_SCHEMA_READY' ${MIG_TMP}/preflight046-sla-and.log \
       && bad "P2: must never ALREADY with extra AND" \
       || ok "P2: no ALREADY for extra AND"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-sla-and.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-sla-and.log 2>&1; then
     bad "P2: migration should BLOCK extra AND predicate"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig046-sla-and.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig046-sla-and.log \
       && ok "P2: migration BLOCK INCOMPATIBLE_INDEX extra AND" || bad "P2: mig reason"
   fi
   trap - EXIT
@@ -6595,16 +6598,16 @@ scenario_migration_046_support_enterprise() {
     CREATE INDEX idx_st_sla_res ON support_tickets (sla_resolution_deadline)
       WHERE status NOT IN ('closed','resolved','waiting');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-sla-extra.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-sla-extra.log 2>&1; then
     bad "P3: preflight should BLOCK extra status value"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-sla-extra.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-sla-extra.log \
       && ok "P3: preflight BLOCK extra status in sla predicate" || bad "P3: preflight reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-sla-extra.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-sla-extra.log 2>&1; then
     bad "P3: migration should BLOCK extra status value"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig046-sla-extra.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig046-sla-extra.log \
       && ok "P3: migration BLOCK INCOMPATIBLE_INDEX extra status" || bad "P3: mig reason"
   fi
   trap - EXIT
@@ -6618,20 +6621,20 @@ scenario_migration_046_support_enterprise() {
     UPDATE support_tickets SET office_id = 'off-nn' WHERE office_id IS NULL;
     ALTER TABLE support_tickets ALTER COLUMN office_id SET NOT NULL;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-nullable.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-nullable.log 2>&1; then
     bad "U: preflight should BLOCK unexpected NOT NULL office_id"
   else
-    grep -q 'INCOMPATIBLE_NULLABLE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-nullable.log \
+    grep -q 'INCOMPATIBLE_NULLABLE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-nullable.log \
       && ok "U: preflight BLOCK INCOMPATIBLE_NULLABLE" || bad "U: preflight reason"
-    grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight046-nullable.log \
+    grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight046-nullable.log \
       && bad "U: must never ALREADY with unexpected NOT NULL" \
       || ok "U: no ALREADY_CORRECT for unexpected NOT NULL"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-nullable.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-nullable.log 2>&1; then
     bad "U: migration should BLOCK unexpected NOT NULL"
   else
-    grep -q 'INCOMPATIBLE_NULLABLE' /tmp/mig046-nullable.log \
-      && ok "U: migration BLOCK INCOMPATIBLE_NULLABLE" || bad "U: mig reason=$(tail -3 /tmp/mig046-nullable.log)"
+    grep -q 'INCOMPATIBLE_NULLABLE' ${MIG_TMP}/mig046-nullable.log \
+      && ok "U: migration BLOCK INCOMPATIBLE_NULLABLE" || bad "U: mig reason=$(tail -3 ${MIG_TMP}/mig046-nullable.log)"
   fi
   trap - EXIT
   teardown_db
@@ -6644,19 +6647,19 @@ scenario_migration_046_support_enterprise() {
     ALTER TABLE support_tickets DROP COLUMN ai_score;
     ALTER TABLE support_tickets ADD COLUMN ai_score NUMERIC(5,2);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-typmod.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-typmod.log 2>&1; then
     bad "V: preflight should BLOCK wrong ai_score typmod"
   else
-    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-typmod.log \
+    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-typmod.log \
       && ok "V: preflight BLOCK wrong NUMERIC typmod" || bad "V: preflight reason"
-    grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight046-typmod.log \
+    grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight046-typmod.log \
       && bad "V: must never ALREADY with wrong typmod" \
       || ok "V: no ALREADY for wrong typmod"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-typmod.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-typmod.log 2>&1; then
     bad "V: migration should BLOCK wrong typmod"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig046-typmod.log \
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig046-typmod.log \
       && ok "V: migration BLOCK INCOMPATIBLE_TYPE typmod" || bad "V: mig reason"
   fi
   trap - EXIT
@@ -6681,20 +6684,20 @@ scenario_migration_046_support_enterprise() {
       ADD CONSTRAINT support_ticket_attachments_ticket_id_fkey
       FOREIGN KEY (ticket_id) REFERENCES decoy.support_tickets(id) ON DELETE CASCADE;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-fkoid.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-fkoid.log 2>&1; then
     bad "W: preflight should BLOCK FK to decoy.support_tickets"
   else
-    grep -q 'INCOMPATIBLE_FK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-fkoid.log \
+    grep -q 'INCOMPATIBLE_FK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-fkoid.log \
       && ok "W: preflight BLOCK wrong-schema FK" || bad "W: preflight reason"
-    grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight046-fkoid.log \
+    grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight046-fkoid.log \
       && bad "W: must never ALREADY with decoy FK" \
       || ok "W: no ALREADY for decoy FK"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-fkoid.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-fkoid.log 2>&1; then
     bad "W: migration should BLOCK wrong-schema FK"
   else
-    grep -q 'INCOMPATIBLE_FK' /tmp/mig046-fkoid.log \
-      && ok "W: migration BLOCK INCOMPATIBLE_FK (OID)" || bad "W: mig reason=$(tail -3 /tmp/mig046-fkoid.log)"
+    grep -q 'INCOMPATIBLE_FK' ${MIG_TMP}/mig046-fkoid.log \
+      && ok "W: migration BLOCK INCOMPATIBLE_FK (OID)" || bad "W: mig reason=$(tail -3 ${MIG_TMP}/mig046-fkoid.log)"
   fi
   trap - EXIT
   teardown_db
@@ -6704,19 +6707,19 @@ scenario_migration_046_support_enterprise() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE support_messages CASCADE;" >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-missmsg.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-missmsg.log 2>&1; then
     bad "X: preflight should BLOCK missing support_messages"
   else
-    grep -q 'MISSING_BASE_TABLE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-missmsg.log \
+    grep -q 'MISSING_BASE_TABLE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-missmsg.log \
       && ok "X: preflight BLOCK MISSING_BASE_TABLE (messages)" || bad "X: preflight reason"
-    grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight046-missmsg.log \
+    grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight046-missmsg.log \
       && bad "X: must never SAFE when support_messages missing" \
       || ok "X: no SAFE for missing support_messages"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-missmsg.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-missmsg.log 2>&1; then
     bad "X: migration should BLOCK missing support_messages"
   else
-    grep -q 'MISSING_BASE_TABLE\|INCOMPATIBLE_INDEX' /tmp/mig046-missmsg.log \
+    grep -q 'MISSING_BASE_TABLE\|INCOMPATIBLE_INDEX' ${MIG_TMP}/mig046-missmsg.log \
       && ok "X: migration BLOCK missing support_messages" || bad "X: mig reason"
   fi
   trap - EXIT
@@ -6734,20 +6737,20 @@ scenario_migration_046_support_enterprise() {
     VALUES ('t-y-seed', 'f.txt', 'https://example/f', 'u1');
     ALTER TABLE support_ticket_attachments DROP COLUMN uploaded_by;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-missreq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-missreq.log 2>&1; then
     bad "Y: preflight should BLOCK missing required col with rows"
   else
-    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-missreq.log \
+    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-missreq.log \
       && ok "Y: preflight BLOCK NULL_REQUIRED (missing col+rows)" || bad "Y: preflight reason"
-    grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight046-missreq.log \
+    grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight046-missreq.log \
       && bad "Y: must never SAFE for missing required col with rows" \
       || ok "Y: no SAFE for missing required col with rows"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-missreq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-missreq.log 2>&1; then
     bad "Y: migration should BLOCK missing required col with rows"
   else
-    grep -q 'NULL_REQUIRED' /tmp/mig046-missreq.log \
-      && ok "Y: migration BLOCK NULL_REQUIRED" || bad "Y: mig reason=$(tail -3 /tmp/mig046-missreq.log)"
+    grep -q 'NULL_REQUIRED' ${MIG_TMP}/mig046-missreq.log \
+      && ok "Y: migration BLOCK NULL_REQUIRED" || bad "Y: mig reason=$(tail -3 ${MIG_TMP}/mig046-missreq.log)"
   fi
   trap - EXIT
   teardown_db
@@ -6769,19 +6772,19 @@ scenario_migration_046_support_enterprise() {
     ) d")
   [[ "$dup_before" -ge 1 ]] && ok "Z: duplicate id groups present before apply" \
     || bad "Z: failed to seed duplicate ids"
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-duppk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-duppk.log 2>&1; then
     bad "Z: preflight should BLOCK missing PK with duplicate ids"
   else
-    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-duppk.log \
+    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-duppk.log \
       && ok "Z: preflight BLOCK INCOMPATIBLE_PK (dup ids)" || bad "Z: preflight reason"
-    grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight046-duppk.log \
+    grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight046-duppk.log \
       && bad "Z: must never SAFE for dup ids missing PK" \
       || ok "Z: no SAFE for dup ids missing PK"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-duppk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-duppk.log 2>&1; then
     bad "Z: migration should BLOCK missing PK with duplicate ids"
   else
-    grep -q 'INCOMPATIBLE_PK' /tmp/mig046-duppk.log \
+    grep -q 'INCOMPATIBLE_PK' ${MIG_TMP}/mig046-duppk.log \
       && ok "Z: migration BLOCK INCOMPATIBLE_PK" || bad "Z: mig reason"
   fi
   local dup_after
@@ -6803,19 +6806,19 @@ scenario_migration_046_support_enterprise() {
     CREATE UNIQUE INDEX support_visitor_profiles_email_key
       ON support_visitor_profiles (email) NULLS NOT DISTINCT;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >/tmp/preflight046-nnd.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_046" >${MIG_TMP}/preflight046-nnd.log 2>&1; then
     bad "AA: preflight should BLOCK NULLS NOT DISTINCT unique"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight046-nnd.log \
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight046-nnd.log \
       && ok "AA: preflight BLOCK NULLS NOT DISTINCT" || bad "AA: preflight reason"
-    grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight046-nnd.log \
+    grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight046-nnd.log \
       && bad "AA: must never ALREADY with NULLS NOT DISTINCT" \
       || ok "AA: no ALREADY for NULLS NOT DISTINCT"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >/tmp/mig046-nnd.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_046" >${MIG_TMP}/mig046-nnd.log 2>&1; then
     bad "AA: migration should BLOCK NULLS NOT DISTINCT"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig046-nnd.log \
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig046-nnd.log \
       && ok "AA: migration BLOCK INCOMPATIBLE_UNIQUE NND" || bad "AA: mig reason"
   fi
   trap - EXIT
@@ -6893,33 +6896,33 @@ scenario_migration_046_support_enterprise() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig046-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig046-p0-present.log 2>&1; then
     ok "T: verify-schema passes with 046 objects"
   else
-    bad "T: verify-schema failed after full chain"; tail -20 /tmp/mig046-p0-present.log
+    bad "T: verify-schema failed after full chain"; tail -20 ${MIG_TMP}/mig046-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE support_ticket_attachments CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig046-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig046-p0.log 2>&1; then
     bad "T: verify-schema should fail without support_ticket_attachments"
   else
-    grep -qi 'support_ticket_attachments' /tmp/mig046-p0.log \
+    grep -qi 'support_ticket_attachments' ${MIG_TMP}/mig046-p0.log \
       && ok "T: P0 verify fails when support_ticket_attachments absent" || bad "T: verify log missing table"
   fi
   apply_migration_046
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig046-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig046-p0-restored.log 2>&1; then
     ok "T: verify-schema passes after 046 restore"
   else
-    bad "T: verify failed after restore"; tail -20 /tmp/mig046-p0-restored.log
+    bad "T: verify failed after restore"; tail -20 ${MIG_TMP}/mig046-p0-restored.log
   fi
   # 057 rls_support_tickets references office_id; drop policy only for critical-column probe.
   psql_db -v ON_ERROR_STOP=1 -c "
     DROP POLICY IF EXISTS rls_support_tickets ON support_tickets;
     ALTER TABLE support_tickets DROP COLUMN office_id;
   " >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig046-p0-col.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig046-p0-col.log 2>&1; then
     bad "T: verify-schema should fail without support_tickets.office_id"
   else
-    grep -qi 'office_id\|support_tickets' /tmp/mig046-p0-col.log \
+    grep -qi 'office_id\|support_tickets' ${MIG_TMP}/mig046-p0-col.log \
       && ok "T: P0 verify fails when critical column missing" || bad "T: verify log missing column"
   fi
   trap - EXIT
@@ -7019,14 +7022,14 @@ scenario_migration_047_calendar() {
   [[ "$upsert_cnt" == "0" && "$cascade_cnt" == "0" ]] \
     && ok "A: ON CONFLICT (id) + ON DELETE CASCADE work" \
     || bad "A: upsert=$upsert_cnt cascade_rem=$cascade_cnt"
-  psql_db -f "$MIGRATION_047" >/tmp/mig047.log 2>&1
+  psql_db -f "$MIGRATION_047" >${MIG_TMP}/mig047.log 2>&1
   ok "A: re-run 047 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >/tmp/preflight047-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight047-ready.log \
-    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight047-ready.log | tail -1)"
-  grep -q 'CALENDAR_SCHEMA_READY' /tmp/preflight047-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >${MIG_TMP}/preflight047-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight047-ready.log \
+    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight047-ready.log | tail -1)"
+  grep -q 'CALENDAR_SCHEMA_READY' ${MIG_TMP}/preflight047-ready.log \
     && ok "A: CALENDAR_SCHEMA_READY" || bad "A: ready reason"
-  grep -q 'CALENDAR_SCHEMA_READY' /tmp/mig047.log \
+  grep -q 'CALENDAR_SCHEMA_READY' ${MIG_TMP}/mig047.log \
     && ok "A: migration RAISE NOTICE CALENDAR_SCHEMA_READY" || bad "A: missing CALENDAR_SCHEMA_READY notice"
   trap - EXIT
   teardown_db
@@ -7036,10 +7039,10 @@ scenario_migration_047_calendar() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE IF EXISTS event_reminders CASCADE; DROP TABLE IF EXISTS events CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >/tmp/preflight047-b.log 2>&1
-  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' /tmp/preflight047-b.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >${MIG_TMP}/preflight047-b.log 2>&1
+  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight047-b.log \
     && ok "B: preflight SAFE TABLE_MISSING" || bad "B: preflight"
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight047-b.log \
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight047-b.log \
     && bad "B: missing tables must not be ALREADY_CORRECT" \
     || ok "B: not ALREADY_CORRECT when tables missing"
   apply_migration_047
@@ -7054,8 +7057,8 @@ scenario_migration_047_calendar() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE events DROP COLUMN IF EXISTS location;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >/tmp/preflight047-c.log 2>&1
-  grep -q 'PARTIAL_SCHEMA\|SAFE_AUTO_REPAIR' /tmp/preflight047-c.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >${MIG_TMP}/preflight047-c.log 2>&1
+  grep -q 'PARTIAL_SCHEMA\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight047-c.log \
     && ok "C: preflight SAFE PARTIAL_SCHEMA" || bad "C: preflight"
   apply_migration_047
   local loc
@@ -7069,10 +7072,10 @@ scenario_migration_047_calendar() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP INDEX IF EXISTS idx_events_case_id; DROP INDEX IF EXISTS idx_events_office_start;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >/tmp/preflight047-d.log 2>&1
-  grep -q 'MISSING_INDEXES\|SAFE_AUTO_REPAIR' /tmp/preflight047-d.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >${MIG_TMP}/preflight047-d.log 2>&1
+  grep -q 'MISSING_INDEXES\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight047-d.log \
     && ok "D: preflight SAFE MISSING_INDEXES" || bad "D: preflight"
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight047-d.log \
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight047-d.log \
     && bad "D: missing indexes must not be ALREADY_CORRECT" \
     || ok "D: not ALREADY_CORRECT when indexes missing"
   apply_migration_047
@@ -7089,8 +7092,8 @@ scenario_migration_047_calendar() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE event_reminders DROP CONSTRAINT IF EXISTS event_reminders_event_id_fkey;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >/tmp/preflight047-e.log 2>&1
-  grep -q 'MISSING_FKS\|SAFE_AUTO_REPAIR' /tmp/preflight047-e.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >${MIG_TMP}/preflight047-e.log 2>&1
+  grep -q 'MISSING_FKS\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight047-e.log \
     && ok "E: preflight SAFE MISSING_FKS" || bad "E: preflight"
   apply_migration_047
   fk_ok=$(psql_db -At -c "SELECT COUNT(*) FROM pg_constraint WHERE conname='event_reminders_event_id_fkey';")
@@ -7106,17 +7109,17 @@ scenario_migration_047_calendar() {
     ALTER TABLE events ALTER COLUMN all_day DROP DEFAULT;
     ALTER TABLE events ALTER COLUMN all_day TYPE text USING all_day::text;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >/tmp/preflight047-f.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >${MIG_TMP}/preflight047-f.log 2>&1; then
     bad "F: preflight should BLOCK INCOMPATIBLE_TYPE"
   else
-    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight047-f.log \
+    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight047-f.log \
       && ok "F: preflight BLOCK INCOMPATIBLE_TYPE" || bad "F: expected INCOMPATIBLE_TYPE"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >/tmp/mig047-f.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >${MIG_TMP}/mig047-f.log 2>&1; then
     bad "F: migration should BLOCK INCOMPATIBLE_TYPE"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig047-f.log \
-      && ok "F: migration BLOCK INCOMPATIBLE_TYPE" || bad "F: mig reason=$(tail -3 /tmp/mig047-f.log)"
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig047-f.log \
+      && ok "F: migration BLOCK INCOMPATIBLE_TYPE" || bad "F: mig reason=$(tail -3 ${MIG_TMP}/mig047-f.log)"
   fi
   trap - EXIT
   teardown_db
@@ -7130,17 +7133,17 @@ scenario_migration_047_calendar() {
     ALTER TABLE events DROP CONSTRAINT events_pkey;
     ALTER TABLE events ADD PRIMARY KEY (id, office_id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >/tmp/preflight047-g.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >${MIG_TMP}/preflight047-g.log 2>&1; then
     bad "G: preflight should BLOCK INCOMPATIBLE_PK"
   else
-    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight047-g.log \
+    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight047-g.log \
       && ok "G: preflight BLOCK INCOMPATIBLE_PK" || bad "G: expected INCOMPATIBLE_PK"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >/tmp/mig047-g.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >${MIG_TMP}/mig047-g.log 2>&1; then
     bad "G: migration should BLOCK INCOMPATIBLE_PK"
   else
-    grep -q 'INCOMPATIBLE_PK' /tmp/mig047-g.log \
-      && ok "G: migration BLOCK INCOMPATIBLE_PK" || bad "G: mig reason=$(tail -3 /tmp/mig047-g.log)"
+    grep -q 'INCOMPATIBLE_PK' ${MIG_TMP}/mig047-g.log \
+      && ok "G: migration BLOCK INCOMPATIBLE_PK" || bad "G: mig reason=$(tail -3 ${MIG_TMP}/mig047-g.log)"
   fi
   trap - EXIT
   teardown_db
@@ -7154,20 +7157,20 @@ scenario_migration_047_calendar() {
     CREATE TABLE IF NOT EXISTS mig047_dummy (case_id text);
     CREATE INDEX idx_events_case_id ON mig047_dummy (case_id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >/tmp/preflight047-h.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >${MIG_TMP}/preflight047-h.log 2>&1; then
     bad "H: preflight should BLOCK INCOMPATIBLE_INDEX"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight047-h.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight047-h.log \
       && ok "H: preflight BLOCK stolen idx_events_case_id" || bad "H: expected INCOMPATIBLE_INDEX"
-    grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight047-h.log \
+    grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight047-h.log \
       && bad "H: must never SAFE when same-name index incompatible" \
       || ok "H: no SAFE_AUTO_REPAIR over stolen index"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >/tmp/mig047-h.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >${MIG_TMP}/mig047-h.log 2>&1; then
     bad "H: migration should BLOCK stolen index"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig047-h.log \
-      && ok "H: migration BLOCK stolen index (no DROP INDEX)" || bad "H: mig reason=$(tail -3 /tmp/mig047-h.log)"
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig047-h.log \
+      && ok "H: migration BLOCK stolen index (no DROP INDEX)" || bad "H: mig reason=$(tail -3 ${MIG_TMP}/mig047-h.log)"
   fi
   trap - EXIT
   teardown_db
@@ -7180,16 +7183,16 @@ scenario_migration_047_calendar() {
     DROP INDEX IF EXISTS idx_events_office_start;
     CREATE INDEX idx_events_office_start ON events (office_id, start_at DESC);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >/tmp/preflight047-i.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >${MIG_TMP}/preflight047-i.log 2>&1; then
     bad "I: preflight should BLOCK DESC idx_events_office_start"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight047-i.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight047-i.log \
       && ok "I: preflight BLOCK DESC idx_events_office_start" || bad "I: expected INCOMPATIBLE_INDEX"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >/tmp/mig047-i.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >${MIG_TMP}/mig047-i.log 2>&1; then
     bad "I: migration should BLOCK DESC index"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig047-i.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig047-i.log \
       && ok "I: migration BLOCK DESC index" || bad "I: mig reason"
   fi
   trap - EXIT
@@ -7203,16 +7206,16 @@ scenario_migration_047_calendar() {
     DROP INDEX IF EXISTS idx_events_case_id;
     CREATE INDEX idx_events_case_id ON events (case_id) WHERE case_id IS NOT NULL;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >/tmp/preflight047-j.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >${MIG_TMP}/preflight047-j.log 2>&1; then
     bad "J: preflight should BLOCK partial idx_events_case_id"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight047-j.log \
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight047-j.log \
       && ok "J: preflight BLOCK partial idx_events_case_id" || bad "J: expected INCOMPATIBLE_INDEX"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >/tmp/mig047-j.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >${MIG_TMP}/mig047-j.log 2>&1; then
     bad "J: migration should BLOCK partial index"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig047-j.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig047-j.log \
       && ok "J: migration BLOCK partial index" || bad "J: mig reason"
   fi
   trap - EXIT
@@ -7227,17 +7230,17 @@ scenario_migration_047_calendar() {
     INSERT INTO event_reminders (id, event_id, notify_before_minutes, notification_type, sent)
     VALUES ('orphan-047', 'missing-event-047', 60, 'email', false);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >/tmp/preflight047-k.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >${MIG_TMP}/preflight047-k.log 2>&1; then
     bad "K: preflight should BLOCK ORPHAN_FK"
   else
-    grep -q 'ORPHAN_FK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight047-k.log \
+    grep -q 'ORPHAN_FK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight047-k.log \
       && ok "K: preflight BLOCK ORPHAN_FK" || bad "K: expected ORPHAN_FK"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >/tmp/mig047-k.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >${MIG_TMP}/mig047-k.log 2>&1; then
     bad "K: migration should BLOCK ORPHAN_FK"
   else
-    grep -q 'ORPHAN_FK' /tmp/mig047-k.log \
-      && ok "K: migration BLOCK ORPHAN_FK (row preserved)" || bad "K: mig reason=$(tail -3 /tmp/mig047-k.log)"
+    grep -q 'ORPHAN_FK' ${MIG_TMP}/mig047-k.log \
+      && ok "K: migration BLOCK ORPHAN_FK (row preserved)" || bad "K: mig reason=$(tail -3 ${MIG_TMP}/mig047-k.log)"
   fi
   local orphan_cnt
   orphan_cnt=$(psql_db -At -c "SELECT COUNT(*) FROM event_reminders WHERE id='orphan-047';")
@@ -7254,16 +7257,16 @@ scenario_migration_047_calendar() {
     ALTER TABLE event_reminders ADD CONSTRAINT event_reminders_event_id_fkey
       FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE RESTRICT;
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >/tmp/preflight047-l.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >${MIG_TMP}/preflight047-l.log 2>&1; then
     bad "L: preflight should BLOCK INCOMPATIBLE_FK"
   else
-    grep -q 'INCOMPATIBLE_FK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight047-l.log \
+    grep -q 'INCOMPATIBLE_FK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight047-l.log \
       && ok "L: preflight BLOCK INCOMPATIBLE_FK RESTRICT" || bad "L: expected INCOMPATIBLE_FK"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >/tmp/mig047-l.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >${MIG_TMP}/mig047-l.log 2>&1; then
     bad "L: migration should BLOCK INCOMPATIBLE_FK"
   else
-    grep -q 'INCOMPATIBLE_FK' /tmp/mig047-l.log \
+    grep -q 'INCOMPATIBLE_FK' ${MIG_TMP}/mig047-l.log \
       && ok "L: migration BLOCK INCOMPATIBLE_FK" || bad "L: mig reason"
   fi
   trap - EXIT
@@ -7278,16 +7281,16 @@ scenario_migration_047_calendar() {
     INSERT INTO events (id, user_id, office_id, title, event_type, start_at, all_day, status)
     VALUES ('null-title-047', 'u1', 'o1', NULL, 'other', NOW(), false, 'upcoming');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >/tmp/preflight047-m.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >${MIG_TMP}/preflight047-m.log 2>&1; then
     bad "M: preflight should BLOCK NULL_REQUIRED"
   else
-    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight047-m.log \
+    grep -q 'NULL_REQUIRED\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight047-m.log \
       && ok "M: preflight BLOCK NULL_REQUIRED" || bad "M: expected NULL_REQUIRED"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >/tmp/mig047-m.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >${MIG_TMP}/mig047-m.log 2>&1; then
     bad "M: migration should BLOCK NULL_REQUIRED"
   else
-    grep -q 'NULL_REQUIRED' /tmp/mig047-m.log \
+    grep -q 'NULL_REQUIRED' ${MIG_TMP}/mig047-m.log \
       && ok "M: migration BLOCK NULL_REQUIRED" || bad "M: mig reason"
   fi
   trap - EXIT
@@ -7312,20 +7315,20 @@ scenario_migration_047_calendar() {
     ) d")
   [[ "$dup_before" -ge 1 ]] && ok "R: duplicate non-null id groups present before apply" \
     || bad "R: failed to seed duplicate ids"
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >/tmp/preflight047-r.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >${MIG_TMP}/preflight047-r.log 2>&1; then
     bad "R: preflight should BLOCK missing PK with duplicate ids"
   else
-    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight047-r.log \
+    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight047-r.log \
       && ok "R: preflight BLOCK INCOMPATIBLE_PK (dup ids)" || bad "R: expected INCOMPATIBLE_PK"
-    grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight047-r.log \
+    grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight047-r.log \
       && bad "R: must never SAFE for dup ids missing PK" \
       || ok "R: no SAFE for dup ids missing PK"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >/tmp/mig047-r.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >${MIG_TMP}/mig047-r.log 2>&1; then
     bad "R: migration should BLOCK missing PK with duplicate ids"
   else
-    grep -q 'INCOMPATIBLE_PK' /tmp/mig047-r.log \
-      && ok "R: migration BLOCK INCOMPATIBLE_PK" || bad "R: mig reason=$(tail -3 /tmp/mig047-r.log)"
+    grep -q 'INCOMPATIBLE_PK' ${MIG_TMP}/mig047-r.log \
+      && ok "R: migration BLOCK INCOMPATIBLE_PK" || bad "R: mig reason=$(tail -3 ${MIG_TMP}/mig047-r.log)"
   fi
   local dup_after
   dup_after=$(psql_db -At -c "SELECT COUNT(*) FROM events WHERE id='dup-047';")
@@ -7349,23 +7352,23 @@ scenario_migration_047_calendar() {
   rem_before=$(psql_db -At -c "SELECT COUNT(*) FROM event_reminders WHERE id='keep-rem-047';")
   [[ "$rem_before" == "1" ]] && ok "S: reminder row present with events missing" \
     || bad "S: failed to seed reminder after DROP events"
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >/tmp/preflight047-s.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_047" >${MIG_TMP}/preflight047-s.log 2>&1; then
     bad "S: preflight should BLOCK ORPHAN_FK when events missing and reminders have rows"
   else
-    grep -q 'ORPHAN_FK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight047-s.log \
+    grep -q 'ORPHAN_FK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight047-s.log \
       && ok "S: preflight BLOCK ORPHAN_FK (events missing)" || bad "S: expected ORPHAN_FK"
-    grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight047-s.log \
+    grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight047-s.log \
       && bad "S: must never TABLE_MISSING SAFE when reminder rows exist without events" \
       || ok "S: no SAFE/TABLE_MISSING over populated reminders"
-    grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight047-s.log \
+    grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight047-s.log \
       && bad "S: must never ALREADY when events missing and reminders have rows" \
       || ok "S: no ALREADY for parent-missing orphans"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >/tmp/mig047-s.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_047" >${MIG_TMP}/mig047-s.log 2>&1; then
     bad "S: migration should BLOCK ORPHAN_FK"
   else
-    grep -q 'ORPHAN_FK' /tmp/mig047-s.log \
-      && ok "S: migration BLOCK ORPHAN_FK (row preserved)" || bad "S: mig reason=$(tail -3 /tmp/mig047-s.log)"
+    grep -q 'ORPHAN_FK' ${MIG_TMP}/mig047-s.log \
+      && ok "S: migration BLOCK ORPHAN_FK (row preserved)" || bad "S: mig reason=$(tail -3 ${MIG_TMP}/mig047-s.log)"
   fi
   local rem_after
   rem_after=$(psql_db -At -c "SELECT COUNT(*) FROM event_reminders WHERE id='keep-rem-047';")
@@ -7423,23 +7426,23 @@ scenario_migration_047_calendar() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig047-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig047-p0-present.log 2>&1; then
     ok "Q: verify-schema passes with 047 objects"
   else
-    bad "Q: verify-schema failed after full chain"; tail -20 /tmp/mig047-p0-present.log
+    bad "Q: verify-schema failed after full chain"; tail -20 ${MIG_TMP}/mig047-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE IF EXISTS event_reminders CASCADE; DROP TABLE IF EXISTS events CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig047-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig047-p0.log 2>&1; then
     bad "Q: verify-schema should fail without events"
   else
-    grep -qiE 'events|event_reminders' /tmp/mig047-p0.log \
+    grep -qiE 'events|event_reminders' ${MIG_TMP}/mig047-p0.log \
       && ok "Q: P0 verify fails when events absent" || bad "Q: verify log missing events"
   fi
   apply_migration_047
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig047-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig047-p0-restored.log 2>&1; then
     ok "Q: verify-schema passes after 047 restore"
   else
-    bad "Q: verify failed after restore"; tail -20 /tmp/mig047-p0-restored.log
+    bad "Q: verify failed after restore"; tail -20 ${MIG_TMP}/mig047-p0-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -7464,9 +7467,9 @@ scenario_migration_048_hr_internal() {
   [[ "$uq_ok" == "t" ]] && ok "A: leave_balances UNIQUE(employee_id, leave_type, year) exact" || bad "A: UNIQUE missing/wrong"
   apply_migration_048
   ok "A: re-run 048 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_048" >/tmp/preflight048-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight048-ready.log && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight048-ready.log | tail -1)"
-  grep -q 'HR_INTERNAL_SCHEMA_READY' /tmp/preflight048-ready.log && ok "A: HR_INTERNAL_SCHEMA_READY" || bad "A: ready reason"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_048" >${MIG_TMP}/preflight048-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight048-ready.log && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight048-ready.log | tail -1)"
+  grep -q 'HR_INTERNAL_SCHEMA_READY' ${MIG_TMP}/preflight048-ready.log && ok "A: HR_INTERNAL_SCHEMA_READY" || bad "A: ready reason"
   trap - EXIT
   teardown_db
 
@@ -7475,8 +7478,8 @@ scenario_migration_048_hr_internal() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE employee_requests CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_048" >/tmp/preflight048-misstbl.log 2>&1
-  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' /tmp/preflight048-misstbl.log && ok "B: preflight SAFE TABLE_MISSING" || bad "B: preflight"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_048" >${MIG_TMP}/preflight048-misstbl.log 2>&1
+  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight048-misstbl.log && ok "B: preflight SAFE TABLE_MISSING" || bad "B: preflight"
   apply_migration_048
   [[ "$(psql_db -At -c "SELECT to_regclass('public.employee_requests') IS NOT NULL")" == "t" ]] && ok "B: employee_requests restored" || bad "B: restore failed"
   trap - EXIT
@@ -7487,8 +7490,8 @@ scenario_migration_048_hr_internal() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE hr_announcements DROP COLUMN IF EXISTS author_name;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_048" >/tmp/preflight048-misscol.log 2>&1
-  grep -q 'PARTIAL_SCHEMA\|SAFE_AUTO_REPAIR' /tmp/preflight048-misscol.log && ok "C: preflight SAFE PARTIAL_SCHEMA" || bad "C: preflight"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_048" >${MIG_TMP}/preflight048-misscol.log 2>&1
+  grep -q 'PARTIAL_SCHEMA\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight048-misscol.log && ok "C: preflight SAFE PARTIAL_SCHEMA" || bad "C: preflight"
   apply_migration_048
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='hr_announcements' AND column_name='author_name'")" == "1" ]] && ok "C: author_name restored" || bad "C: author_name missing"
   trap - EXIT
@@ -7499,15 +7502,15 @@ scenario_migration_048_hr_internal() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE employee_requests ALTER COLUMN subject DROP DEFAULT; ALTER TABLE employee_requests ALTER COLUMN subject TYPE integer USING 1;" >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_048" >/tmp/preflight048-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_048" >${MIG_TMP}/preflight048-type.log 2>&1; then
     bad "D: preflight should BLOCK INCOMPATIBLE_TYPE"
   else
-    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight048-type.log && ok "D: preflight BLOCK INCOMPATIBLE_TYPE" || bad "D: reason"
+    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight048-type.log && ok "D: preflight BLOCK INCOMPATIBLE_TYPE" || bad "D: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_048" >/tmp/mig048-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_048" >${MIG_TMP}/mig048-type.log 2>&1; then
     bad "D: migration should BLOCK INCOMPATIBLE_TYPE"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig048-type.log && ok "D: migration BLOCK INCOMPATIBLE_TYPE" || bad "D: mig reason"
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig048-type.log && ok "D: migration BLOCK INCOMPATIBLE_TYPE" || bad "D: mig reason"
   fi
   trap - EXIT
   teardown_db
@@ -7517,15 +7520,15 @@ scenario_migration_048_hr_internal() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE hr_announcements DROP CONSTRAINT hr_announcements_pkey; ALTER TABLE hr_announcements ADD PRIMARY KEY (id, office_id);" >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_048" >/tmp/preflight048-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_048" >${MIG_TMP}/preflight048-pk.log 2>&1; then
     bad "E: preflight should BLOCK INCOMPATIBLE_PK"
   else
-    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight048-pk.log && ok "E: preflight BLOCK INCOMPATIBLE_PK" || bad "E: reason"
+    grep -q 'INCOMPATIBLE_PK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight048-pk.log && ok "E: preflight BLOCK INCOMPATIBLE_PK" || bad "E: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_048" >/tmp/mig048-pk.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_048" >${MIG_TMP}/mig048-pk.log 2>&1; then
     bad "E: migration should BLOCK INCOMPATIBLE_PK"
   else
-    grep -q 'INCOMPATIBLE_PK' /tmp/mig048-pk.log && ok "E: migration BLOCK INCOMPATIBLE_PK" || bad "E: mig reason"
+    grep -q 'INCOMPATIBLE_PK' ${MIG_TMP}/mig048-pk.log && ok "E: migration BLOCK INCOMPATIBLE_PK" || bad "E: mig reason"
   fi
   trap - EXIT
   teardown_db
@@ -7535,15 +7538,15 @@ scenario_migration_048_hr_internal() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE leave_balances DROP CONSTRAINT leave_balances_employee_id_leave_type_year_key; ALTER TABLE leave_balances ADD CONSTRAINT leave_balances_employee_id_year_key UNIQUE (employee_id, year);" >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_048" >/tmp/preflight048-uq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_048" >${MIG_TMP}/preflight048-uq.log 2>&1; then
     bad "F: preflight should BLOCK INCOMPATIBLE_UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight048-uq.log && ok "F: preflight BLOCK INCOMPATIBLE_UNIQUE" || bad "F: reason"
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight048-uq.log && ok "F: preflight BLOCK INCOMPATIBLE_UNIQUE" || bad "F: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_048" >/tmp/mig048-uq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_048" >${MIG_TMP}/mig048-uq.log 2>&1; then
     bad "F: migration should BLOCK INCOMPATIBLE_UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig048-uq.log && ok "F: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "F: mig reason"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig048-uq.log && ok "F: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "F: mig reason"
   fi
   trap - EXIT
   teardown_db
@@ -7557,15 +7560,15 @@ scenario_migration_048_hr_internal() {
     VALUES ('o1','emp-extra-048','annual',2026,21,0);
     ALTER TABLE leave_balances ADD CONSTRAINT leave_balances_employee_id_year_key UNIQUE (employee_id, year);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_048" >/tmp/preflight048-extra-uq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_048" >${MIG_TMP}/preflight048-extra-uq.log 2>&1; then
     bad "F2: preflight should BLOCK INCOMPATIBLE_UNIQUE (approved + extra)"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight048-extra-uq.log && ok "F2: preflight BLOCK INCOMPATIBLE_UNIQUE (approved + extra)" || bad "F2: reason"
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight048-extra-uq.log && ok "F2: preflight BLOCK INCOMPATIBLE_UNIQUE (approved + extra)" || bad "F2: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_048" >/tmp/mig048-extra-uq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_048" >${MIG_TMP}/mig048-extra-uq.log 2>&1; then
     bad "F2: migration should BLOCK INCOMPATIBLE_UNIQUE (approved + extra)"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig048-extra-uq.log && ok "F2: migration BLOCK INCOMPATIBLE_UNIQUE (approved + extra)" || bad "F2: mig reason"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig048-extra-uq.log && ok "F2: migration BLOCK INCOMPATIBLE_UNIQUE (approved + extra)" || bad "F2: mig reason"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM leave_balances WHERE employee_id='emp-extra-048'")" == "1" ]] && ok "F2: leave_balances rows preserved" || bad "F2: rows changed"
   trap - EXIT
@@ -7576,15 +7579,15 @@ scenario_migration_048_hr_internal() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE leave_balances DROP CONSTRAINT leave_balances_employee_id_leave_type_year_key; INSERT INTO leave_balances (office_id, employee_id, leave_type, year, quota, used) VALUES ('o1','emp-1','annual',2026,21,0), ('o2','emp-1','annual',2026,30,2);" >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_048" >/tmp/preflight048-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_048" >${MIG_TMP}/preflight048-dup.log 2>&1; then
     bad "G: preflight should BLOCK DUPLICATE_UNIQUE_KEY"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight048-dup.log && ok "G: preflight BLOCK DUPLICATE_UNIQUE_KEY" || bad "G: reason"
+    grep -q 'DUPLICATE_UNIQUE_KEY\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight048-dup.log && ok "G: preflight BLOCK DUPLICATE_UNIQUE_KEY" || bad "G: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_048" >/tmp/mig048-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_048" >${MIG_TMP}/mig048-dup.log 2>&1; then
     bad "G: migration should BLOCK DUPLICATE_UNIQUE_KEY"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY' /tmp/mig048-dup.log && ok "G: migration BLOCK DUPLICATE_UNIQUE_KEY" || bad "G: mig reason"
+    grep -q 'DUPLICATE_UNIQUE_KEY' ${MIG_TMP}/mig048-dup.log && ok "G: migration BLOCK DUPLICATE_UNIQUE_KEY" || bad "G: mig reason"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM leave_balances WHERE employee_id='emp-1' AND leave_type='annual' AND year=2026")" == "2" ]] && ok "G: duplicate leave_balances rows preserved" || bad "G: rows changed"
   trap - EXIT
@@ -7613,22 +7616,22 @@ scenario_migration_048_hr_internal() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig048-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig048-p0-present.log 2>&1; then
     ok "I: verify-schema passes with 048 objects"
   else
-    bad "I: verify failed after full chain"; tail -20 /tmp/mig048-p0-present.log
+    bad "I: verify failed after full chain"; tail -20 ${MIG_TMP}/mig048-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE hr_announcements CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig048-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig048-p0.log 2>&1; then
     bad "I: verify-schema should fail without hr_announcements"
   else
-    grep -qi 'hr_announcements' /tmp/mig048-p0.log && ok "I: P0 verify fails when hr_announcements absent" || bad "I: verify log missing table"
+    grep -qi 'hr_announcements' ${MIG_TMP}/mig048-p0.log && ok "I: P0 verify fails when hr_announcements absent" || bad "I: verify log missing table"
   fi
   apply_migration_048
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig048-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig048-p0-restored.log 2>&1; then
     ok "I: verify-schema passes after 048 restore"
   else
-    bad "I: verify failed after restore"; tail -20 /tmp/mig048-p0-restored.log
+    bad "I: verify failed after restore"; tail -20 ${MIG_TMP}/mig048-p0-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -7654,9 +7657,9 @@ scenario_migration_049_hr_performance() {
   [[ "$uq_ok" == "t" ]] && ok "A: hr_settings UNIQUE(key) exact" || bad "A: UNIQUE missing/wrong"
   apply_migration_049
   ok "A: re-run 049 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_049" >/tmp/preflight049-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight049-ready.log && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight049-ready.log | tail -1)"
-  grep -q 'HR_PERFORMANCE_SCHEMA_READY' /tmp/preflight049-ready.log && ok "A: HR_PERFORMANCE_SCHEMA_READY" || bad "A: ready reason"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_049" >${MIG_TMP}/preflight049-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight049-ready.log && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight049-ready.log | tail -1)"
+  grep -q 'HR_PERFORMANCE_SCHEMA_READY' ${MIG_TMP}/preflight049-ready.log && ok "A: HR_PERFORMANCE_SCHEMA_READY" || bad "A: ready reason"
   trap - EXIT
   teardown_db
 
@@ -7707,8 +7710,8 @@ scenario_migration_049_hr_performance() {
     INSERT INTO employee_incentives (employee_id, amount)
     VALUES ('aaaaaaaa-bbbb-cccc-dddd-eeeeeeee0491', 100);
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_049" >/tmp/preflight049-legacy.log 2>&1
-  grep -q 'PARTIAL_SCHEMA\|SAFE_AUTO_REPAIR\|SET_NOT_NULL_PENDING' /tmp/preflight049-legacy.log && ok "B: preflight SAFE for missing office_id" || bad "B: preflight $(grep chosen_action /tmp/preflight049-legacy.log | tail -1)"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_049" >${MIG_TMP}/preflight049-legacy.log 2>&1
+  grep -q 'PARTIAL_SCHEMA\|SAFE_AUTO_REPAIR\|SET_NOT_NULL_PENDING' ${MIG_TMP}/preflight049-legacy.log && ok "B: preflight SAFE for missing office_id" || bad "B: preflight $(grep chosen_action ${MIG_TMP}/preflight049-legacy.log | tail -1)"
   apply_migration_049
   [[ "$(psql_db -At -c "SELECT office_id FROM performance_evaluations WHERE employee_id='aaaaaaaa-bbbb-cccc-dddd-eeeeeeee0491'")" == "office-049" ]] && ok "B: performance_evaluations.office_id backfilled" || bad "B: pe office_id"
   [[ "$(psql_db -At -c "SELECT office_id FROM employee_incentives WHERE employee_id='aaaaaaaa-bbbb-cccc-dddd-eeeeeeee0491'")" == "office-049" ]] && ok "B: employee_incentives.office_id backfilled" || bad "B: ei office_id"
@@ -7721,15 +7724,15 @@ scenario_migration_049_hr_performance() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE performance_evaluations ALTER COLUMN period DROP DEFAULT; ALTER TABLE performance_evaluations ALTER COLUMN period TYPE integer USING 1;" >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_049" >/tmp/preflight049-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_049" >${MIG_TMP}/preflight049-type.log 2>&1; then
     bad "C: preflight should BLOCK INCOMPATIBLE_TYPE"
   else
-    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight049-type.log && ok "C: preflight BLOCK INCOMPATIBLE_TYPE" || bad "C: reason"
+    grep -q 'INCOMPATIBLE_TYPE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight049-type.log && ok "C: preflight BLOCK INCOMPATIBLE_TYPE" || bad "C: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_049" >/tmp/mig049-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_049" >${MIG_TMP}/mig049-type.log 2>&1; then
     bad "C: migration should BLOCK INCOMPATIBLE_TYPE"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig049-type.log && ok "C: migration BLOCK INCOMPATIBLE_TYPE" || bad "C: mig reason"
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig049-type.log && ok "C: migration BLOCK INCOMPATIBLE_TYPE" || bad "C: mig reason"
   fi
   trap - EXIT
   teardown_db
@@ -7739,15 +7742,15 @@ scenario_migration_049_hr_performance() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE hr_settings DROP CONSTRAINT hr_settings_key_key; ALTER TABLE hr_settings ADD CONSTRAINT hr_settings_key_val_key UNIQUE (key, val);" >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_049" >/tmp/preflight049-uq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_049" >${MIG_TMP}/preflight049-uq.log 2>&1; then
     bad "D: preflight should BLOCK INCOMPATIBLE_UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight049-uq.log && ok "D: preflight BLOCK INCOMPATIBLE_UNIQUE" || bad "D: reason"
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight049-uq.log && ok "D: preflight BLOCK INCOMPATIBLE_UNIQUE" || bad "D: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_049" >/tmp/mig049-uq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_049" >${MIG_TMP}/mig049-uq.log 2>&1; then
     bad "D: migration should BLOCK INCOMPATIBLE_UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig049-uq.log && ok "D: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "D: mig reason"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig049-uq.log && ok "D: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "D: mig reason"
   fi
   trap - EXIT
   teardown_db
@@ -7757,15 +7760,15 @@ scenario_migration_049_hr_performance() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE hr_settings DROP CONSTRAINT hr_settings_key_key; INSERT INTO hr_settings (key, val) VALUES ('dup-049','a'), ('dup-049','b');" >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_049" >/tmp/preflight049-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_049" >${MIG_TMP}/preflight049-dup.log 2>&1; then
     bad "E: preflight should BLOCK DUPLICATE_UNIQUE_KEY"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight049-dup.log && ok "E: preflight BLOCK DUPLICATE_UNIQUE_KEY" || bad "E: reason"
+    grep -q 'DUPLICATE_UNIQUE_KEY\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight049-dup.log && ok "E: preflight BLOCK DUPLICATE_UNIQUE_KEY" || bad "E: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_049" >/tmp/mig049-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_049" >${MIG_TMP}/mig049-dup.log 2>&1; then
     bad "E: migration should BLOCK DUPLICATE_UNIQUE_KEY"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY' /tmp/mig049-dup.log && ok "E: migration BLOCK DUPLICATE_UNIQUE_KEY" || bad "E: mig reason"
+    grep -q 'DUPLICATE_UNIQUE_KEY' ${MIG_TMP}/mig049-dup.log && ok "E: migration BLOCK DUPLICATE_UNIQUE_KEY" || bad "E: mig reason"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM hr_settings WHERE key='dup-049'")" == "2" ]] && ok "E: duplicate hr_settings rows preserved" || bad "E: rows changed"
   trap - EXIT
@@ -7795,22 +7798,22 @@ scenario_migration_049_hr_performance() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig049-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig049-p0-present.log 2>&1; then
     ok "G: verify-schema passes with 049 objects"
   else
-    bad "G: verify failed after full chain"; tail -20 /tmp/mig049-p0-present.log
+    bad "G: verify failed after full chain"; tail -20 ${MIG_TMP}/mig049-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE performance_evaluations CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig049-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig049-p0.log 2>&1; then
     bad "G: verify-schema should fail without performance_evaluations"
   else
-    grep -qi 'performance_evaluations' /tmp/mig049-p0.log && ok "G: P0 verify fails when performance_evaluations absent" || bad "G: verify log missing table"
+    grep -qi 'performance_evaluations' ${MIG_TMP}/mig049-p0.log && ok "G: P0 verify fails when performance_evaluations absent" || bad "G: verify log missing table"
   fi
   apply_migration_049
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig049-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig049-p0-restored.log 2>&1; then
     ok "G: verify-schema passes after 049 restore"
   else
-    bad "G: verify failed after restore"; tail -20 /tmp/mig049-p0-restored.log
+    bad "G: verify failed after restore"; tail -20 ${MIG_TMP}/mig049-p0-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -7838,9 +7841,9 @@ scenario_migration_050_hr_enterprise() {
   [[ "$idx_ok" == "t" ]] && ok "A: idx_hrwf_office + idx_hral_office present" || bad "A: indexes"
   apply_migration_050
   ok "A: re-run 050 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_050" >/tmp/preflight050-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight050-ready.log && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight050-ready.log | tail -1)"
-  grep -q 'HR_ENTERPRISE_SCHEMA_READY' /tmp/preflight050-ready.log && ok "A: HR_ENTERPRISE_SCHEMA_READY" || bad "A: ready reason"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_050" >${MIG_TMP}/preflight050-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight050-ready.log && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight050-ready.log | tail -1)"
+  grep -q 'HR_ENTERPRISE_SCHEMA_READY' ${MIG_TMP}/preflight050-ready.log && ok "A: HR_ENTERPRISE_SCHEMA_READY" || bad "A: ready reason"
   trap - EXIT
   teardown_db
 
@@ -7849,8 +7852,8 @@ scenario_migration_050_hr_enterprise() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE hr_workflows CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_050" >/tmp/preflight050-misstbl.log 2>&1
-  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' /tmp/preflight050-misstbl.log && ok "B: preflight SAFE TABLE_MISSING" || bad "B: preflight"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_050" >${MIG_TMP}/preflight050-misstbl.log 2>&1
+  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight050-misstbl.log && ok "B: preflight SAFE TABLE_MISSING" || bad "B: preflight"
   apply_migration_050
   [[ "$(psql_db -At -c "SELECT to_regclass('public.hr_workflows') IS NOT NULL")" == "t" ]] && ok "B: hr_workflows restored" || bad "B: restore failed"
   trap - EXIT
@@ -7861,15 +7864,15 @@ scenario_migration_050_hr_enterprise() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE hr_roles DROP CONSTRAINT hr_roles_office_id_name_key; ALTER TABLE hr_roles ADD CONSTRAINT hr_roles_office_id_key UNIQUE (office_id);" >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_050" >/tmp/preflight050-uq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_050" >${MIG_TMP}/preflight050-uq.log 2>&1; then
     bad "C: preflight should BLOCK INCOMPATIBLE_UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight050-uq.log && ok "C: preflight BLOCK INCOMPATIBLE_UNIQUE" || bad "C: reason"
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight050-uq.log && ok "C: preflight BLOCK INCOMPATIBLE_UNIQUE" || bad "C: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_050" >/tmp/mig050-uq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_050" >${MIG_TMP}/mig050-uq.log 2>&1; then
     bad "C: migration should BLOCK INCOMPATIBLE_UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig050-uq.log && ok "C: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "C: mig reason"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig050-uq.log && ok "C: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "C: mig reason"
   fi
   trap - EXIT
   teardown_db
@@ -7883,15 +7886,15 @@ scenario_migration_050_hr_enterprise() {
     VALUES ('o-050','role-extra','Extra', '[]'::jsonb);
     ALTER TABLE hr_roles ADD CONSTRAINT hr_roles_name_only_key UNIQUE (name);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_050" >/tmp/preflight050-extra.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_050" >${MIG_TMP}/preflight050-extra.log 2>&1; then
     bad "D: preflight should BLOCK INCOMPATIBLE_UNIQUE (approved + extra)"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight050-extra.log && ok "D: preflight BLOCK INCOMPATIBLE_UNIQUE (approved + extra)" || bad "D: reason"
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight050-extra.log && ok "D: preflight BLOCK INCOMPATIBLE_UNIQUE (approved + extra)" || bad "D: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_050" >/tmp/mig050-extra.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_050" >${MIG_TMP}/mig050-extra.log 2>&1; then
     bad "D: migration should BLOCK INCOMPATIBLE_UNIQUE (approved + extra)"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig050-extra.log && ok "D: migration BLOCK INCOMPATIBLE_UNIQUE (approved + extra)" || bad "D: mig reason"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig050-extra.log && ok "D: migration BLOCK INCOMPATIBLE_UNIQUE (approved + extra)" || bad "D: mig reason"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM hr_roles WHERE name='role-extra'")" == "1" ]] && ok "D: hr_roles rows preserved" || bad "D: rows changed"
   trap - EXIT
@@ -7907,15 +7910,15 @@ scenario_migration_050_hr_enterprise() {
       ('o1','user-dup-050','lawyer'),
       ('o1','user-dup-050','partner');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_050" >/tmp/preflight050-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_050" >${MIG_TMP}/preflight050-dup.log 2>&1; then
     bad "E: preflight should BLOCK DUPLICATE_UNIQUE_KEY"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight050-dup.log && ok "E: preflight BLOCK DUPLICATE_UNIQUE_KEY" || bad "E: reason"
+    grep -q 'DUPLICATE_UNIQUE_KEY\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight050-dup.log && ok "E: preflight BLOCK DUPLICATE_UNIQUE_KEY" || bad "E: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_050" >/tmp/mig050-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_050" >${MIG_TMP}/mig050-dup.log 2>&1; then
     bad "E: migration should BLOCK DUPLICATE_UNIQUE_KEY"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY' /tmp/mig050-dup.log && ok "E: migration BLOCK DUPLICATE_UNIQUE_KEY" || bad "E: mig reason"
+    grep -q 'DUPLICATE_UNIQUE_KEY' ${MIG_TMP}/mig050-dup.log && ok "E: migration BLOCK DUPLICATE_UNIQUE_KEY" || bad "E: mig reason"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM hr_memberships WHERE user_id='user-dup-050'")" == "2" ]] && ok "E: duplicate membership rows preserved" || bad "E: rows changed"
   trap - EXIT
@@ -7926,15 +7929,15 @@ scenario_migration_050_hr_enterprise() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP INDEX idx_hral_office; CREATE INDEX idx_hral_office ON hr_audit_logs(office_id, created_at ASC);" >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_050" >/tmp/preflight050-idx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_050" >${MIG_TMP}/preflight050-idx.log 2>&1; then
     bad "F: preflight should BLOCK INCOMPATIBLE_INDEX"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight050-idx.log && ok "F: preflight BLOCK INCOMPATIBLE_INDEX" || bad "F: reason"
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight050-idx.log && ok "F: preflight BLOCK INCOMPATIBLE_INDEX" || bad "F: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_050" >/tmp/mig050-idx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_050" >${MIG_TMP}/mig050-idx.log 2>&1; then
     bad "F: migration should BLOCK INCOMPATIBLE_INDEX"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig050-idx.log && ok "F: migration BLOCK INCOMPATIBLE_INDEX" || bad "F: mig reason"
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig050-idx.log && ok "F: migration BLOCK INCOMPATIBLE_INDEX" || bad "F: mig reason"
   fi
   trap - EXIT
   teardown_db
@@ -7967,22 +7970,22 @@ scenario_migration_050_hr_enterprise() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig050-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig050-p0-present.log 2>&1; then
     ok "H: verify-schema passes with 050 objects"
   else
-    bad "H: verify failed after full chain"; tail -20 /tmp/mig050-p0-present.log
+    bad "H: verify failed after full chain"; tail -20 ${MIG_TMP}/mig050-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE hr_roles CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig050-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig050-p0.log 2>&1; then
     bad "H: verify-schema should fail without hr_roles"
   else
-    grep -qi 'hr_roles' /tmp/mig050-p0.log && ok "H: P0 verify fails when hr_roles absent" || bad "H: verify log missing table"
+    grep -qi 'hr_roles' ${MIG_TMP}/mig050-p0.log && ok "H: P0 verify fails when hr_roles absent" || bad "H: verify log missing table"
   fi
   apply_migration_050
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig050-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig050-p0-restored.log 2>&1; then
     ok "H: verify-schema passes after 050 restore"
   else
-    bad "H: verify failed after restore"; tail -20 /tmp/mig050-p0-restored.log
+    bad "H: verify failed after restore"; tail -20 ${MIG_TMP}/mig050-p0-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -8009,9 +8012,9 @@ scenario_migration_051_office_notification_settings() {
   [[ "$ts_ok" == "timestamp" ]] && ok "A: updated_at TIMESTAMP (without tz)" || bad "A: updated_at udt=$ts_ok"
   apply_migration_051
   ok "A: re-run 051 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_051" >/tmp/preflight051-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight051-ready.log && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight051-ready.log | tail -1)"
-  grep -q 'OFFICE_NOTIFICATION_SETTINGS_SCHEMA_READY' /tmp/preflight051-ready.log && ok "A: OFFICE_NOTIFICATION_SETTINGS_SCHEMA_READY" || bad "A: ready reason"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_051" >${MIG_TMP}/preflight051-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight051-ready.log && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight051-ready.log | tail -1)"
+  grep -q 'OFFICE_NOTIFICATION_SETTINGS_SCHEMA_READY' ${MIG_TMP}/preflight051-ready.log && ok "A: OFFICE_NOTIFICATION_SETTINGS_SCHEMA_READY" || bad "A: ready reason"
   trap - EXIT
   teardown_db
 
@@ -8020,8 +8023,8 @@ scenario_migration_051_office_notification_settings() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE office_notification_settings CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_051" >/tmp/preflight051-misstbl.log 2>&1
-  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' /tmp/preflight051-misstbl.log && ok "B: preflight SAFE TABLE_MISSING" || bad "B: preflight"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_051" >${MIG_TMP}/preflight051-misstbl.log 2>&1
+  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight051-misstbl.log && ok "B: preflight SAFE TABLE_MISSING" || bad "B: preflight"
   apply_migration_051
   [[ "$(psql_db -At -c "SELECT to_regclass('public.office_notification_settings') IS NOT NULL")" == "t" ]] && ok "B: table restored" || bad "B: restore failed"
   trap - EXIT
@@ -8032,15 +8035,15 @@ scenario_migration_051_office_notification_settings() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE office_notification_settings DROP CONSTRAINT office_notification_settings_office_id_event_type_key; ALTER TABLE office_notification_settings ADD CONSTRAINT office_notification_settings_office_id_key UNIQUE (office_id);" >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_051" >/tmp/preflight051-uq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_051" >${MIG_TMP}/preflight051-uq.log 2>&1; then
     bad "C: preflight should BLOCK INCOMPATIBLE_UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight051-uq.log && ok "C: preflight BLOCK INCOMPATIBLE_UNIQUE" || bad "C: reason"
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight051-uq.log && ok "C: preflight BLOCK INCOMPATIBLE_UNIQUE" || bad "C: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_051" >/tmp/mig051-uq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_051" >${MIG_TMP}/mig051-uq.log 2>&1; then
     bad "C: migration should BLOCK INCOMPATIBLE_UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig051-uq.log && ok "C: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "C: mig reason"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig051-uq.log && ok "C: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "C: mig reason"
   fi
   trap - EXIT
   teardown_db
@@ -8054,15 +8057,15 @@ scenario_migration_051_office_notification_settings() {
     VALUES ('o-051','evt-extra', true, true, false);
     ALTER TABLE office_notification_settings ADD CONSTRAINT office_notification_settings_event_type_key UNIQUE (event_type);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_051" >/tmp/preflight051-extra.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_051" >${MIG_TMP}/preflight051-extra.log 2>&1; then
     bad "D: preflight should BLOCK INCOMPATIBLE_UNIQUE (approved + extra)"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight051-extra.log && ok "D: preflight BLOCK INCOMPATIBLE_UNIQUE (approved + extra)" || bad "D: reason"
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight051-extra.log && ok "D: preflight BLOCK INCOMPATIBLE_UNIQUE (approved + extra)" || bad "D: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_051" >/tmp/mig051-extra.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_051" >${MIG_TMP}/mig051-extra.log 2>&1; then
     bad "D: migration should BLOCK INCOMPATIBLE_UNIQUE (approved + extra)"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig051-extra.log && ok "D: migration BLOCK INCOMPATIBLE_UNIQUE (approved + extra)" || bad "D: mig reason"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig051-extra.log && ok "D: migration BLOCK INCOMPATIBLE_UNIQUE (approved + extra)" || bad "D: mig reason"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM office_notification_settings WHERE event_type='evt-extra'")" == "1" ]] && ok "D: rows preserved" || bad "D: rows changed"
   trap - EXIT
@@ -8078,15 +8081,15 @@ scenario_migration_051_office_notification_settings() {
       ('o1','dup-evt', true, true, false),
       ('o1','dup-evt', false, true, false);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_051" >/tmp/preflight051-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_051" >${MIG_TMP}/preflight051-dup.log 2>&1; then
     bad "E: preflight should BLOCK DUPLICATE_UNIQUE_KEY"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight051-dup.log && ok "E: preflight BLOCK DUPLICATE_UNIQUE_KEY" || bad "E: reason"
+    grep -q 'DUPLICATE_UNIQUE_KEY\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight051-dup.log && ok "E: preflight BLOCK DUPLICATE_UNIQUE_KEY" || bad "E: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_051" >/tmp/mig051-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_051" >${MIG_TMP}/mig051-dup.log 2>&1; then
     bad "E: migration should BLOCK DUPLICATE_UNIQUE_KEY"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY' /tmp/mig051-dup.log && ok "E: migration BLOCK DUPLICATE_UNIQUE_KEY" || bad "E: mig reason"
+    grep -q 'DUPLICATE_UNIQUE_KEY' ${MIG_TMP}/mig051-dup.log && ok "E: migration BLOCK DUPLICATE_UNIQUE_KEY" || bad "E: mig reason"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM office_notification_settings WHERE event_type='dup-evt'")" == "2" ]] && ok "E: duplicate rows preserved" || bad "E: rows changed"
   trap - EXIT
@@ -8111,22 +8114,22 @@ scenario_migration_051_office_notification_settings() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig051-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig051-p0-present.log 2>&1; then
     ok "G: verify-schema passes with 051 objects"
   else
-    bad "G: verify failed after full chain"; tail -20 /tmp/mig051-p0-present.log
+    bad "G: verify failed after full chain"; tail -20 ${MIG_TMP}/mig051-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE office_notification_settings CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig051-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig051-p0.log 2>&1; then
     bad "G: verify-schema should fail without office_notification_settings"
   else
-    grep -qi 'office_notification_settings' /tmp/mig051-p0.log && ok "G: P0 verify fails when table absent" || bad "G: verify log missing table"
+    grep -qi 'office_notification_settings' ${MIG_TMP}/mig051-p0.log && ok "G: P0 verify fails when table absent" || bad "G: verify log missing table"
   fi
   apply_migration_051
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig051-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig051-p0-restored.log 2>&1; then
     ok "G: verify-schema passes after 051 restore"
   else
-    bad "G: verify failed after restore"; tail -20 /tmp/mig051-p0-restored.log
+    bad "G: verify failed after restore"; tail -20 ${MIG_TMP}/mig051-p0-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -8149,9 +8152,9 @@ scenario_migration_052_messaging_runtime_indexes() {
   [[ "$folder_cols" == "{office_id,folder}" ]] && ok "A: idx_msgs_office_folder (office_id, folder)" || bad "A: folder cols=$folder_cols"
   apply_migration_052
   ok "A: re-run 052 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_052" >/tmp/preflight052-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight052-ready.log && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight052-ready.log | tail -1)"
-  grep -q 'MESSAGING_RUNTIME_INDEXES_READY' /tmp/preflight052-ready.log && ok "A: MESSAGING_RUNTIME_INDEXES_READY" || bad "A: ready reason"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_052" >${MIG_TMP}/preflight052-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight052-ready.log && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight052-ready.log | tail -1)"
+  grep -q 'MESSAGING_RUNTIME_INDEXES_READY' ${MIG_TMP}/preflight052-ready.log && ok "A: MESSAGING_RUNTIME_INDEXES_READY" || bad "A: ready reason"
   trap - EXIT
   teardown_db
 
@@ -8160,8 +8163,8 @@ scenario_migration_052_messaging_runtime_indexes() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP INDEX IF EXISTS idx_msgs_office_folder;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_052" >/tmp/preflight052-miss.log 2>&1
-  grep -q 'MISSING_INDEXES\|SAFE_AUTO_REPAIR' /tmp/preflight052-miss.log && ok "B: preflight SAFE MISSING_INDEXES" || bad "B: preflight"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_052" >${MIG_TMP}/preflight052-miss.log 2>&1
+  grep -q 'MISSING_INDEXES\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight052-miss.log && ok "B: preflight SAFE MISSING_INDEXES" || bad "B: preflight"
   apply_migration_052
   [[ "$(psql_db -At -c "SELECT to_regclass('public.idx_msgs_office_folder') IS NOT NULL")" == "t" ]] && ok "B: idx_msgs_office_folder restored" || bad "B: restore failed"
   trap - EXIT
@@ -8172,15 +8175,15 @@ scenario_migration_052_messaging_runtime_indexes() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP INDEX idx_msgs_office_date; CREATE INDEX idx_msgs_office_date ON office_messages (office_id, created_at ASC);" >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_052" >/tmp/preflight052-desc.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_052" >${MIG_TMP}/preflight052-desc.log 2>&1; then
     bad "C: preflight should BLOCK INCOMPATIBLE_INDEX"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight052-desc.log && ok "C: preflight BLOCK INCOMPATIBLE_INDEX" || bad "C: reason"
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight052-desc.log && ok "C: preflight BLOCK INCOMPATIBLE_INDEX" || bad "C: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_052" >/tmp/mig052-desc.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_052" >${MIG_TMP}/mig052-desc.log 2>&1; then
     bad "C: migration should BLOCK INCOMPATIBLE_INDEX"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig052-desc.log && ok "C: migration BLOCK INCOMPATIBLE_INDEX" || bad "C: mig reason"
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig052-desc.log && ok "C: migration BLOCK INCOMPATIBLE_INDEX" || bad "C: mig reason"
   fi
   trap - EXIT
   teardown_db
@@ -8194,15 +8197,15 @@ scenario_migration_052_messaging_runtime_indexes() {
     CREATE TABLE IF NOT EXISTS mig052_dummy (office_id text, folder text);
     CREATE INDEX idx_msgs_office_folder ON mig052_dummy (office_id, folder);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_052" >/tmp/preflight052-stolen.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_052" >${MIG_TMP}/preflight052-stolen.log 2>&1; then
     bad "D: preflight should BLOCK INCOMPATIBLE_INDEX (stolen)"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight052-stolen.log && ok "D: preflight BLOCK INCOMPATIBLE_INDEX (stolen)" || bad "D: reason"
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight052-stolen.log && ok "D: preflight BLOCK INCOMPATIBLE_INDEX (stolen)" || bad "D: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_052" >/tmp/mig052-stolen.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_052" >${MIG_TMP}/mig052-stolen.log 2>&1; then
     bad "D: migration should BLOCK INCOMPATIBLE_INDEX (stolen)"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig052-stolen.log && ok "D: migration BLOCK INCOMPATIBLE_INDEX (stolen)" || bad "D: mig reason"
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig052-stolen.log && ok "D: migration BLOCK INCOMPATIBLE_INDEX (stolen)" || bad "D: mig reason"
   fi
   trap - EXIT
   teardown_db
@@ -8279,9 +8282,9 @@ scenario_migration_053_security_centers() {
   [[ "$fk_ok" == "t" ]] && ok "A: dr_test_runs FK CASCADE present" || bad "A: FK"
   apply_migration_053
   ok "A: re-run 053 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_053" >/tmp/preflight053-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight053-ready.log && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight053-ready.log | tail -1)"
-  grep -q 'SECURITY_CENTERS_SCHEMA_READY' /tmp/preflight053-ready.log && ok "A: SECURITY_CENTERS_SCHEMA_READY" || bad "A: ready reason"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_053" >${MIG_TMP}/preflight053-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight053-ready.log && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight053-ready.log | tail -1)"
+  grep -q 'SECURITY_CENTERS_SCHEMA_READY' ${MIG_TMP}/preflight053-ready.log && ok "A: SECURITY_CENTERS_SCHEMA_READY" || bad "A: ready reason"
   trap - EXIT
   teardown_db
 
@@ -8290,8 +8293,8 @@ scenario_migration_053_security_centers() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE data_requests CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_053" >/tmp/preflight053-misstbl.log 2>&1
-  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' /tmp/preflight053-misstbl.log && ok "B: preflight SAFE TABLE_MISSING" || bad "B: preflight"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_053" >${MIG_TMP}/preflight053-misstbl.log 2>&1
+  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight053-misstbl.log && ok "B: preflight SAFE TABLE_MISSING" || bad "B: preflight"
   apply_migration_053
   [[ "$(psql_db -At -c "SELECT to_regclass('public.data_requests') IS NOT NULL")" == "t" ]] && ok "B: data_requests restored" || bad "B: restore failed"
   trap - EXIT
@@ -8302,15 +8305,15 @@ scenario_migration_053_security_centers() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE compliance_controls DROP CONSTRAINT compliance_controls_framework_control_id_key; ALTER TABLE compliance_controls ADD CONSTRAINT compliance_controls_control_id_key UNIQUE (control_id);" >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_053" >/tmp/preflight053-uq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_053" >${MIG_TMP}/preflight053-uq.log 2>&1; then
     bad "C: preflight should BLOCK INCOMPATIBLE_UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight053-uq.log && ok "C: preflight BLOCK INCOMPATIBLE_UNIQUE" || bad "C: reason"
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight053-uq.log && ok "C: preflight BLOCK INCOMPATIBLE_UNIQUE" || bad "C: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_053" >/tmp/mig053-uq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_053" >${MIG_TMP}/mig053-uq.log 2>&1; then
     bad "C: migration should BLOCK INCOMPATIBLE_UNIQUE"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig053-uq.log && ok "C: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "C: mig reason"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig053-uq.log && ok "C: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "C: mig reason"
   fi
   trap - EXIT
   teardown_db
@@ -8323,15 +8326,15 @@ scenario_migration_053_security_centers() {
     INSERT INTO compliance_controls (framework, control_id, title) VALUES ('PDPL','PDPL-X','Extra');
     ALTER TABLE compliance_controls ADD CONSTRAINT compliance_controls_title_key UNIQUE (title);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_053" >/tmp/preflight053-extra.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_053" >${MIG_TMP}/preflight053-extra.log 2>&1; then
     bad "D: preflight should BLOCK INCOMPATIBLE_UNIQUE (approved + extra)"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight053-extra.log && ok "D: preflight BLOCK INCOMPATIBLE_UNIQUE (approved + extra)" || bad "D: reason"
+    grep -q 'INCOMPATIBLE_UNIQUE\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight053-extra.log && ok "D: preflight BLOCK INCOMPATIBLE_UNIQUE (approved + extra)" || bad "D: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_053" >/tmp/mig053-extra.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_053" >${MIG_TMP}/mig053-extra.log 2>&1; then
     bad "D: migration should BLOCK INCOMPATIBLE_UNIQUE (approved + extra)"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig053-extra.log && ok "D: migration BLOCK INCOMPATIBLE_UNIQUE (approved + extra)" || bad "D: mig reason"
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig053-extra.log && ok "D: migration BLOCK INCOMPATIBLE_UNIQUE (approved + extra)" || bad "D: mig reason"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM compliance_controls WHERE control_id='PDPL-X'")" == "1" ]] && ok "D: compliance_controls rows preserved" || bad "D: rows changed"
   trap - EXIT
@@ -8347,15 +8350,15 @@ scenario_migration_053_security_centers() {
       ('dup-res-053', 10),
       ('dup-res-053', 20);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_053" >/tmp/preflight053-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_053" >${MIG_TMP}/preflight053-dup.log 2>&1; then
     bad "E: preflight should BLOCK DUPLICATE_UNIQUE_KEY"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight053-dup.log && ok "E: preflight BLOCK DUPLICATE_UNIQUE_KEY" || bad "E: reason"
+    grep -q 'DUPLICATE_UNIQUE_KEY\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight053-dup.log && ok "E: preflight BLOCK DUPLICATE_UNIQUE_KEY" || bad "E: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_053" >/tmp/mig053-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_053" >${MIG_TMP}/mig053-dup.log 2>&1; then
     bad "E: migration should BLOCK DUPLICATE_UNIQUE_KEY"
   else
-    grep -q 'DUPLICATE_UNIQUE_KEY' /tmp/mig053-dup.log && ok "E: migration BLOCK DUPLICATE_UNIQUE_KEY" || bad "E: mig reason"
+    grep -q 'DUPLICATE_UNIQUE_KEY' ${MIG_TMP}/mig053-dup.log && ok "E: migration BLOCK DUPLICATE_UNIQUE_KEY" || bad "E: mig reason"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM retention_policies WHERE resource_type='dup-res-053'")" == "2" ]] && ok "E: duplicate retention rows preserved" || bad "E: rows changed"
   trap - EXIT
@@ -8366,15 +8369,15 @@ scenario_migration_053_security_centers() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP INDEX idx_audit_logs_created_at; CREATE INDEX idx_audit_logs_created_at ON audit_logs(created_at ASC);" >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_053" >/tmp/preflight053-idx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_053" >${MIG_TMP}/preflight053-idx.log 2>&1; then
     bad "F: preflight should BLOCK INCOMPATIBLE_INDEX"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight053-idx.log && ok "F: preflight BLOCK INCOMPATIBLE_INDEX" || bad "F: reason"
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight053-idx.log && ok "F: preflight BLOCK INCOMPATIBLE_INDEX" || bad "F: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_053" >/tmp/mig053-idx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_053" >${MIG_TMP}/mig053-idx.log 2>&1; then
     bad "F: migration should BLOCK INCOMPATIBLE_INDEX"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig053-idx.log && ok "F: migration BLOCK INCOMPATIBLE_INDEX" || bad "F: mig reason"
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig053-idx.log && ok "F: migration BLOCK INCOMPATIBLE_INDEX" || bad "F: mig reason"
   fi
   trap - EXIT
   teardown_db
@@ -8388,15 +8391,15 @@ scenario_migration_053_security_centers() {
     CREATE TABLE IF NOT EXISTS mig053_dummy (user_id text);
     CREATE INDEX idx_security_sessions_user ON mig053_dummy (user_id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_053" >/tmp/preflight053-stolen.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_053" >${MIG_TMP}/preflight053-stolen.log 2>&1; then
     bad "G: preflight should BLOCK INCOMPATIBLE_INDEX (stolen)"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight053-stolen.log && ok "G: preflight BLOCK INCOMPATIBLE_INDEX (stolen)" || bad "G: reason"
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight053-stolen.log && ok "G: preflight BLOCK INCOMPATIBLE_INDEX (stolen)" || bad "G: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_053" >/tmp/mig053-stolen.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_053" >${MIG_TMP}/mig053-stolen.log 2>&1; then
     bad "G: migration should BLOCK INCOMPATIBLE_INDEX (stolen)"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig053-stolen.log && ok "G: migration BLOCK INCOMPATIBLE_INDEX (stolen)" || bad "G: mig reason"
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig053-stolen.log && ok "G: migration BLOCK INCOMPATIBLE_INDEX (stolen)" || bad "G: mig reason"
   fi
   trap - EXIT
   teardown_db
@@ -8410,15 +8413,15 @@ scenario_migration_053_security_centers() {
     INSERT INTO dr_test_runs (restore_point_id, status)
     VALUES ('00000000-0000-0000-0000-000000000053', 'running');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_053" >/tmp/preflight053-orphan.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_053" >${MIG_TMP}/preflight053-orphan.log 2>&1; then
     bad "H: preflight should BLOCK ORPHAN_FK"
   else
-    grep -q 'ORPHAN_FK\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight053-orphan.log && ok "H: preflight BLOCK ORPHAN_FK" || bad "H: reason"
+    grep -q 'ORPHAN_FK\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight053-orphan.log && ok "H: preflight BLOCK ORPHAN_FK" || bad "H: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_053" >/tmp/mig053-orphan.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_053" >${MIG_TMP}/mig053-orphan.log 2>&1; then
     bad "H: migration should BLOCK ORPHAN_FK"
   else
-    grep -q 'ORPHAN_FK' /tmp/mig053-orphan.log && ok "H: migration BLOCK ORPHAN_FK" || bad "H: mig reason"
+    grep -q 'ORPHAN_FK' ${MIG_TMP}/mig053-orphan.log && ok "H: migration BLOCK ORPHAN_FK" || bad "H: mig reason"
   fi
   [[ "$(psql_db -At -c "SELECT COUNT(*) FROM dr_test_runs WHERE restore_point_id='00000000-0000-0000-0000-000000000053'")" == "1" ]] && ok "H: orphan dr_test_runs row preserved" || bad "H: rows changed"
   trap - EXIT
@@ -8454,22 +8457,22 @@ scenario_migration_053_security_centers() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig053-p0-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig053-p0-present.log 2>&1; then
     ok "J: verify-schema passes with 053 objects"
   else
-    bad "J: verify failed after full chain"; tail -20 /tmp/mig053-p0-present.log
+    bad "J: verify failed after full chain"; tail -20 ${MIG_TMP}/mig053-p0-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE security_sessions CASCADE;" >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig053-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig053-p0.log 2>&1; then
     bad "J: verify-schema should fail without security_sessions"
   else
-    grep -qi 'security_sessions' /tmp/mig053-p0.log && ok "J: P0 verify fails when security_sessions absent" || bad "J: verify log missing table"
+    grep -qi 'security_sessions' ${MIG_TMP}/mig053-p0.log && ok "J: P0 verify fails when security_sessions absent" || bad "J: verify log missing table"
   fi
   apply_migration_053
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig053-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig053-p0-restored.log 2>&1; then
     ok "J: verify-schema passes after 053 restore"
   else
-    bad "J: verify failed after restore"; tail -20 /tmp/mig053-p0-restored.log
+    bad "J: verify failed after restore"; tail -20 ${MIG_TMP}/mig053-p0-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -8502,9 +8505,9 @@ scenario_migration_054_platform_runtime() {
   [[ "$idx_ok" == "t" ]] && ok "A: platform Runtime indexes present" || bad "A: indexes missing"
   apply_migration_054
   ok "A: re-run 054 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_054" >/tmp/preflight054-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight054-ready.log && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight054-ready.log | tail -1)"
-  grep -q 'PLATFORM_RUNTIME_SCHEMA_READY' /tmp/preflight054-ready.log && ok "A: PLATFORM_RUNTIME_SCHEMA_READY" || bad "A: ready reason"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_054" >${MIG_TMP}/preflight054-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight054-ready.log && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight054-ready.log | tail -1)"
+  grep -q 'PLATFORM_RUNTIME_SCHEMA_READY' ${MIG_TMP}/preflight054-ready.log && ok "A: PLATFORM_RUNTIME_SCHEMA_READY" || bad "A: ready reason"
   trap - EXIT
   teardown_db
 
@@ -8513,8 +8516,8 @@ scenario_migration_054_platform_runtime() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE os_action_queue CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_054" >/tmp/preflight054-misstbl.log 2>&1
-  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' /tmp/preflight054-misstbl.log && ok "B: preflight SAFE TABLE_MISSING" || bad "B: preflight"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_054" >${MIG_TMP}/preflight054-misstbl.log 2>&1
+  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight054-misstbl.log && ok "B: preflight SAFE TABLE_MISSING" || bad "B: preflight"
   apply_migration_054
   [[ "$(psql_db -At -c "SELECT to_regclass('public.os_action_queue') IS NOT NULL")" == "t" ]] && ok "B: os_action_queue restored" || bad "B: restore failed"
   trap - EXIT
@@ -8525,15 +8528,15 @@ scenario_migration_054_platform_runtime() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP INDEX idx_gov_log_created; CREATE INDEX idx_gov_log_created ON governance_action_log (created_at ASC);" >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_054" >/tmp/preflight054-idx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_054" >${MIG_TMP}/preflight054-idx.log 2>&1; then
     bad "C: preflight should BLOCK INCOMPATIBLE_INDEX"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight054-idx.log && ok "C: preflight BLOCK INCOMPATIBLE_INDEX" || bad "C: reason"
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight054-idx.log && ok "C: preflight BLOCK INCOMPATIBLE_INDEX" || bad "C: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_054" >/tmp/mig054-idx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_054" >${MIG_TMP}/mig054-idx.log 2>&1; then
     bad "C: migration should BLOCK INCOMPATIBLE_INDEX"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig054-idx.log && ok "C: migration BLOCK INCOMPATIBLE_INDEX" || bad "C: mig reason"
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig054-idx.log && ok "C: migration BLOCK INCOMPATIBLE_INDEX" || bad "C: mig reason"
   fi
   trap - EXIT
   teardown_db
@@ -8547,15 +8550,15 @@ scenario_migration_054_platform_runtime() {
     CREATE TABLE IF NOT EXISTS mig054_dummy (admin_user_id text, created_at timestamptz);
     CREATE INDEX idx_sys_audit_admin ON mig054_dummy (admin_user_id, created_at);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_054" >/tmp/preflight054-stolen.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_054" >${MIG_TMP}/preflight054-stolen.log 2>&1; then
     bad "D: preflight should BLOCK INCOMPATIBLE_INDEX (stolen)"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight054-stolen.log && ok "D: preflight BLOCK INCOMPATIBLE_INDEX (stolen)" || bad "D: reason"
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight054-stolen.log && ok "D: preflight BLOCK INCOMPATIBLE_INDEX (stolen)" || bad "D: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_054" >/tmp/mig054-stolen.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_054" >${MIG_TMP}/mig054-stolen.log 2>&1; then
     bad "D: migration should BLOCK INCOMPATIBLE_INDEX (stolen)"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig054-stolen.log && ok "D: migration BLOCK INCOMPATIBLE_INDEX (stolen)" || bad "D: mig reason"
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig054-stolen.log && ok "D: migration BLOCK INCOMPATIBLE_INDEX (stolen)" || bad "D: mig reason"
   fi
   trap - EXIT
   teardown_db
@@ -8592,16 +8595,16 @@ scenario_migration_054_platform_runtime() {
   apply_migration_043; apply_migration_044; apply_migration_045; apply_migration_046
   apply_migration_047; apply_migration_048; apply_migration_049; apply_migration_050
   apply_migration_051; apply_migration_052; apply_migration_053
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig054-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig054-p0.log 2>&1; then
     bad "J: verify-schema should fail without 054 platform tables"
   else
-    grep -qi 'ct_security_events\|governance_action_log\|os_events' /tmp/mig054-p0.log && ok "J: P0 verify fails when 054 tables absent" || bad "J: verify log missing table"
+    grep -qi 'ct_security_events\|governance_action_log\|os_events' ${MIG_TMP}/mig054-p0.log && ok "J: P0 verify fails when 054 tables absent" || bad "J: verify log missing table"
   fi
   apply_migration_054
-  if verify_p0_through_migration 055 /tmp/mig054-p0-restored.log; then
+  if verify_p0_through_migration 055 ${MIG_TMP}/mig054-p0-restored.log; then
     ok "J: P0 through 054 present after restore"
   else
-    bad "J: verify failed after restore"; tail -20 /tmp/mig054-p0-restored.log
+    bad "J: verify failed after restore"; tail -20 ${MIG_TMP}/mig054-p0-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -8631,9 +8634,9 @@ scenario_migration_055_platform_runtime_b2() {
   [[ "$idx_ok" == "t" ]] && ok "A: B2 Runtime indexes present" || bad "A: indexes missing"
   apply_migration_055
   ok "A: re-run 055 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_055" >/tmp/preflight055-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight055-ready.log && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight055-ready.log | tail -1)"
-  grep -q 'PLATFORM_RUNTIME_B2_SCHEMA_READY' /tmp/preflight055-ready.log && ok "A: PLATFORM_RUNTIME_B2_SCHEMA_READY" || bad "A: ready reason"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_055" >${MIG_TMP}/preflight055-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight055-ready.log && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight055-ready.log | tail -1)"
+  grep -q 'PLATFORM_RUNTIME_B2_SCHEMA_READY' ${MIG_TMP}/preflight055-ready.log && ok "A: PLATFORM_RUNTIME_B2_SCHEMA_READY" || bad "A: ready reason"
   trap - EXIT
   teardown_db
 
@@ -8641,8 +8644,8 @@ scenario_migration_055_platform_runtime_b2() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE tenant_audit_archive CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_055" >/tmp/preflight055-misstbl.log 2>&1
-  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' /tmp/preflight055-misstbl.log && ok "B: preflight SAFE TABLE_MISSING" || bad "B: preflight"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_055" >${MIG_TMP}/preflight055-misstbl.log 2>&1
+  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight055-misstbl.log && ok "B: preflight SAFE TABLE_MISSING" || bad "B: preflight"
   apply_migration_055
   [[ "$(psql_db -At -c "SELECT to_regclass('public.tenant_audit_archive') IS NOT NULL")" == "t" ]] && ok "B: tenant_audit_archive restored" || bad "B: restore failed"
   trap - EXIT
@@ -8652,15 +8655,15 @@ scenario_migration_055_platform_runtime_b2() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP INDEX idx_tenant_audit_time; CREATE INDEX idx_tenant_audit_time ON tenant_audit_logs (created_at ASC);" >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_055" >/tmp/preflight055-idx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_055" >${MIG_TMP}/preflight055-idx.log 2>&1; then
     bad "C: preflight should BLOCK INCOMPATIBLE_INDEX"
   else
-    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight055-idx.log && ok "C: preflight BLOCK INCOMPATIBLE_INDEX" || bad "C: reason"
+    grep -q 'INCOMPATIBLE_INDEX\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight055-idx.log && ok "C: preflight BLOCK INCOMPATIBLE_INDEX" || bad "C: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_055" >/tmp/mig055-idx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_055" >${MIG_TMP}/mig055-idx.log 2>&1; then
     bad "C: migration should BLOCK INCOMPATIBLE_INDEX"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig055-idx.log && ok "C: migration BLOCK INCOMPATIBLE_INDEX" || bad "C: mig reason"
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig055-idx.log && ok "C: migration BLOCK INCOMPATIBLE_INDEX" || bad "C: mig reason"
   fi
   trap - EXIT
   teardown_db
@@ -8689,16 +8692,16 @@ scenario_migration_055_platform_runtime_b2() {
   apply_migration_043; apply_migration_044; apply_migration_045; apply_migration_046
   apply_migration_047; apply_migration_048; apply_migration_049; apply_migration_050
   apply_migration_051; apply_migration_052; apply_migration_053; apply_migration_054
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig055-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig055-p0.log 2>&1; then
     bad "J: verify-schema should fail without 055 tables"
   else
-    grep -qi 'tenant_bindings\|platform_integrations\|developer_accounts' /tmp/mig055-p0.log && ok "J: P0 verify fails when 055 tables absent" || bad "J: verify log missing table"
+    grep -qi 'tenant_bindings\|platform_integrations\|developer_accounts' ${MIG_TMP}/mig055-p0.log && ok "J: P0 verify fails when 055 tables absent" || bad "J: verify log missing table"
   fi
   apply_migration_055
-  if verify_p0_through_migration 056 /tmp/mig055-p0-restored.log; then
+  if verify_p0_through_migration 056 ${MIG_TMP}/mig055-p0-restored.log; then
     ok "J: P0 through 055 present after restore"
   else
-    bad "J: verify failed after restore"; tail -20 /tmp/mig055-p0-restored.log
+    bad "J: verify failed after restore"; tail -20 ${MIG_TMP}/mig055-p0-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -8727,9 +8730,9 @@ scenario_migration_056_rls_runtime() {
   [[ "$rls_ok" == "t" ]] && ok "A: supporting tables + cases RLS/FORCE/policies present" || bad "A: RLS readiness missing"
   apply_migration_056
   ok "A: re-run 056 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_056" >/tmp/preflight056-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight056-ready.log && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight056-ready.log | tail -1)"
-  grep -q 'RLS_RUNTIME_SCHEMA_READY' /tmp/preflight056-ready.log && ok "A: RLS_RUNTIME_SCHEMA_READY" || bad "A: ready reason"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_056" >${MIG_TMP}/preflight056-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight056-ready.log && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight056-ready.log | tail -1)"
+  grep -q 'RLS_RUNTIME_SCHEMA_READY' ${MIG_TMP}/preflight056-ready.log && ok "A: RLS_RUNTIME_SCHEMA_READY" || bad "A: ready reason"
   trap - EXIT
   teardown_db
 
@@ -8737,8 +8740,8 @@ scenario_migration_056_rls_runtime() {
   trap teardown_db EXIT
   apply_all_migrations
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE rls_enablement_log CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_056" >/tmp/preflight056-misstbl.log 2>&1
-  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' /tmp/preflight056-misstbl.log && ok "B: preflight SAFE TABLE_MISSING" || bad "B: preflight"
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_056" >${MIG_TMP}/preflight056-misstbl.log 2>&1
+  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight056-misstbl.log && ok "B: preflight SAFE TABLE_MISSING" || bad "B: preflight"
   apply_migration_056
   [[ "$(psql_db -At -c "SELECT to_regclass('public.rls_enablement_log') IS NOT NULL")" == "t" ]] && ok "B: rls_enablement_log restored" || bad "B: restore failed"
   trap - EXIT
@@ -8751,15 +8754,15 @@ scenario_migration_056_rls_runtime() {
     DROP POLICY zta_tenant_isolation_cases ON cases;
     CREATE POLICY zta_tenant_isolation_cases ON cases USING (true);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_056" >/tmp/preflight056-pol.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_056" >${MIG_TMP}/preflight056-pol.log 2>&1; then
     bad "C: preflight should BLOCK INCOMPATIBLE_POLICY"
   else
-    grep -q 'INCOMPATIBLE_POLICY\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight056-pol.log && ok "C: preflight BLOCK INCOMPATIBLE_POLICY" || bad "C: reason"
+    grep -q 'INCOMPATIBLE_POLICY\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight056-pol.log && ok "C: preflight BLOCK INCOMPATIBLE_POLICY" || bad "C: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_056" >/tmp/mig056-pol.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_056" >${MIG_TMP}/mig056-pol.log 2>&1; then
     bad "C: migration should BLOCK INCOMPATIBLE_POLICY"
   else
-    grep -q 'INCOMPATIBLE_POLICY' /tmp/mig056-pol.log && ok "C: migration BLOCK INCOMPATIBLE_POLICY" || bad "C: mig reason"
+    grep -q 'INCOMPATIBLE_POLICY' ${MIG_TMP}/mig056-pol.log && ok "C: migration BLOCK INCOMPATIBLE_POLICY" || bad "C: mig reason"
   fi
   trap - EXIT
   teardown_db
@@ -8791,16 +8794,16 @@ scenario_migration_056_rls_runtime() {
   apply_migration_047; apply_migration_048; apply_migration_049; apply_migration_050
   apply_migration_051; apply_migration_052; apply_migration_053; apply_migration_054
   apply_migration_055
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig056-p0.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig056-p0.log 2>&1; then
     bad "J: verify-schema should fail without 056 tables"
   else
-    grep -qi 'security_events\|rls_enablement_log' /tmp/mig056-p0.log && ok "J: P0 verify fails when 056 tables absent" || bad "J: verify log missing table"
+    grep -qi 'security_events\|rls_enablement_log' ${MIG_TMP}/mig056-p0.log && ok "J: P0 verify fails when 056 tables absent" || bad "J: verify log missing table"
   fi
   apply_migration_056
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/mig056-p0-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/mig056-p0-restored.log 2>&1; then
     ok "J: verify-schema passes after 056 restore"
   else
-    bad "J: verify failed after restore"; tail -20 /tmp/mig056-p0-restored.log
+    bad "J: verify failed after restore"; tail -20 ${MIG_TMP}/mig056-p0-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -8824,10 +8827,10 @@ scenario_migration_057_monitoring_isolation_rls() {
   [[ "$branch_ok" == "t" ]] && ok "A: rls_office_branches present" || bad "A: rls_office_branches missing"
   apply_migration_057
   ok "A: re-run 057 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_057" >/tmp/preflight057-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight057-ready.log \
-    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight057-ready.log | tail -1)"
-  grep -q 'MONITORING_ISOLATION_RLS_SCHEMA_READY' /tmp/preflight057-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_057" >${MIG_TMP}/preflight057-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight057-ready.log \
+    && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action ${MIG_TMP}/preflight057-ready.log | tail -1)"
+  grep -q 'MONITORING_ISOLATION_RLS_SCHEMA_READY' ${MIG_TMP}/preflight057-ready.log \
     && ok "A: MONITORING_ISOLATION_RLS_SCHEMA_READY" || bad "A: ready reason"
   trap - EXIT
   teardown_db
@@ -8839,16 +8842,16 @@ scenario_migration_057_monitoring_isolation_rls() {
     DROP POLICY IF EXISTS rls_office_branches ON office_branches;
     CREATE POLICY rls_office_branches ON office_branches USING (true);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_057" >/tmp/preflight057-pol.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_057" >${MIG_TMP}/preflight057-pol.log 2>&1; then
     bad "B: preflight should BLOCK INCOMPATIBLE_POLICY"
   else
-    grep -q 'INCOMPATIBLE_POLICY\|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight057-pol.log \
+    grep -q 'INCOMPATIBLE_POLICY\|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight057-pol.log \
       && ok "B: preflight BLOCK INCOMPATIBLE_POLICY" || bad "B: reason"
   fi
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_057" >/tmp/mig057-pol.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_057" >${MIG_TMP}/mig057-pol.log 2>&1; then
     bad "B: migration should BLOCK INCOMPATIBLE_POLICY"
   else
-    grep -q 'INCOMPATIBLE_POLICY' /tmp/mig057-pol.log && ok "B: migration BLOCK INCOMPATIBLE_POLICY" || bad "B: mig reason"
+    grep -q 'INCOMPATIBLE_POLICY' ${MIG_TMP}/mig057-pol.log && ok "B: migration BLOCK INCOMPATIBLE_POLICY" || bad "B: mig reason"
   fi
   trap - EXIT
   teardown_db
@@ -8951,10 +8954,10 @@ scenario_migration_011_stripe_infra() {
   apply_migration_015
   apply_migration_016
   apply_migration_017
-  if verify_p0_schema /tmp/verify-011.log; then
+  if verify_p0_schema ${MIG_TMP}/verify-011.log; then
     ok "A: verify-schema.sh passed after 011→017"
   else
-    bad "A: verify-schema.sh failed after 011→017"; tail -20 /tmp/verify-011.log
+    bad "A: verify-schema.sh failed after 011→017"; tail -20 ${MIG_TMP}/verify-011.log
   fi
 
   if ! grep -qE 'ensureStripeBufferTables|ensureReconciliationTable|CREATE TABLE IF NOT EXISTS stripe_' \
@@ -9086,11 +9089,11 @@ CREATE TABLE stripe_reconciliation_log (
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_011" >/tmp/mig011-dup.log 2>&1
+  psql_db -f "$MIGRATION_011" >${MIG_TMP}/mig011-dup.log 2>&1
   local dup_rc=$?
   set -e
   [[ "$dup_rc" -eq 0 ]] && ok "D: migration 011 succeeds with duplicate stripe_event_id" || {
-    bad "D: migration failed with duplicates"; cat /tmp/mig011-dup.log
+    bad "D: migration failed with duplicates"; cat ${MIG_TMP}/mig011-dup.log
   }
 
   local dup_uniq dup_rows warn_hit
@@ -9099,7 +9102,7 @@ SQL
     WHERE conrelid='public.stripe_events'::regclass AND contype='u'
       AND pg_get_constraintdef(oid) ILIKE '%stripe_event_id%';")
   dup_rows=$(psql_db -At -c "SELECT COUNT(*) FROM stripe_events WHERE stripe_event_id='evt_dup_011';")
-  warn_hit=$(grep -c 'skipping unique stripe_events.stripe_event_id' /tmp/mig011-dup.log || true)
+  warn_hit=$(grep -c 'skipping unique stripe_events.stripe_event_id' ${MIG_TMP}/mig011-dup.log || true)
 
   [[ "$dup_uniq" == "0" ]] && ok "D: unique NOT created when duplicates exist" || bad "D: unique was created"
   [[ "$dup_rows" == "2" ]] && ok "D: duplicate rows unmodified" || bad "D: rows changed count=$dup_rows"
@@ -9153,11 +9156,11 @@ CREATE TABLE stripe_reconciliation_log (
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_011" >/tmp/mig011-badstatus.log 2>&1
+  psql_db -f "$MIGRATION_011" >${MIG_TMP}/mig011-badstatus.log 2>&1
   local badstatus_rc=$?
   set -e
   [[ "$badstatus_rc" -eq 0 ]] && ok "E: migration 011 succeeds with invalid status value" || {
-    bad "E: migration failed on invalid status"; cat /tmp/mig011-badstatus.log
+    bad "E: migration failed on invalid status"; cat ${MIG_TMP}/mig011-badstatus.log
   }
 
   local bad_check bad_row warn_status
@@ -9167,7 +9170,7 @@ SQL
       AND pg_get_constraintdef(oid) ILIKE '%pending%processing%done%failed%';")
   bad_row=$(psql_db -At -c "
     SELECT COUNT(*) FROM stripe_events WHERE stripe_event_id='evt_badstatus_011' AND status='queued';")
-  warn_status=$(grep -c 'skipping stripe_events status CHECK' /tmp/mig011-badstatus.log || true)
+  warn_status=$(grep -c 'skipping stripe_events status CHECK' ${MIG_TMP}/mig011-badstatus.log || true)
 
   [[ "$bad_check" == "0" ]] && ok "E: status CHECK skipped for invalid legacy status" || bad "E: CHECK was added"
   [[ "$bad_row" == "1" ]] && ok "E: invalid legacy row unchanged" || bad "E: legacy row altered"
@@ -9244,10 +9247,10 @@ scenario_migration_012_payment_transactions() {
   apply_migration_015
   apply_migration_016
   apply_migration_017
-  if verify_p0_schema /tmp/verify-012.log; then
+  if verify_p0_schema ${MIG_TMP}/verify-012.log; then
     ok "A: verify-schema.sh passed after 012+013+014+015+016+017"
   else
-    bad "A: verify-schema.sh failed after 012+013+014+015+016+017"; tail -20 /tmp/verify-012.log
+    bad "A: verify-schema.sh failed after 012+013+014+015+016+017"; tail -20 ${MIG_TMP}/verify-012.log
   fi
 
   if ! grep -qE 'ensurePaymentCols|ALTER TABLE payment_transactions' \
@@ -9350,11 +9353,11 @@ INSERT INTO payment_transactions (office_id, amount, status, stripe_event_id) VA
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_012" >/tmp/mig012-dup.log 2>&1
+  psql_db -f "$MIGRATION_012" >${MIG_TMP}/mig012-dup.log 2>&1
   local dup_rc=$?
   set -e
   [[ "$dup_rc" -eq 0 ]] && ok "D: migration 012 succeeds with duplicate stripe_event_id" || {
-    bad "D: migration failed with duplicates"; cat /tmp/mig012-dup.log
+    bad "D: migration failed with duplicates"; cat ${MIG_TMP}/mig012-dup.log
   }
 
   local dup_uniq dup_rows warn_hit fee_cols
@@ -9363,7 +9366,7 @@ SQL
     WHERE schemaname='public' AND indexname='idx_payment_transactions_stripe_event_id';")
   dup_rows=$(psql_db -At -c "
     SELECT COUNT(*) FROM payment_transactions WHERE stripe_event_id='evt_pt_dup';")
-  warn_hit=$(grep -c 'skipping unique stripe_event_id' /tmp/mig012-dup.log || true)
+  warn_hit=$(grep -c 'skipping unique stripe_event_id' ${MIG_TMP}/mig012-dup.log || true)
   fee_cols=$(psql_db -At -c "
     SELECT COUNT(*) FROM information_schema.columns
     WHERE table_schema='public' AND table_name='payment_transactions'
@@ -9398,11 +9401,11 @@ VALUES ('office_bad', 99, 'completed', 'pending_wire');
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_012" >/tmp/mig012-badsettlement.log 2>&1
+  psql_db -f "$MIGRATION_012" >${MIG_TMP}/mig012-badsettlement.log 2>&1
   local bad_rc=$?
   set -e
   [[ "$bad_rc" -eq 0 ]] && ok "E: migration 012 succeeds with invalid settlement_status" || {
-    bad "E: migration failed on invalid settlement"; cat /tmp/mig012-badsettlement.log
+    bad "E: migration failed on invalid settlement"; cat ${MIG_TMP}/mig012-badsettlement.log
   }
 
   local bad_check bad_row warn_sett
@@ -9413,7 +9416,7 @@ SQL
   bad_row=$(psql_db -At -c "
     SELECT COUNT(*) FROM payment_transactions
     WHERE office_id='office_bad' AND settlement_status='pending_wire';")
-  warn_sett=$(grep -c 'skipping settlement_status CHECK' /tmp/mig012-badsettlement.log || true)
+  warn_sett=$(grep -c 'skipping settlement_status CHECK' ${MIG_TMP}/mig012-badsettlement.log || true)
 
   [[ "$bad_check" == "0" ]] && ok "E: settlement_status CHECK skipped" || bad "E: CHECK was added"
   [[ "$bad_row" == "1" ]] && ok "E: invalid legacy row unchanged" || bad "E: legacy row altered"
@@ -9478,10 +9481,10 @@ scenario_migration_013_erp() {
   apply_migration_015
   apply_migration_016
   apply_migration_017
-  if verify_p0_schema /tmp/verify-013.log; then
+  if verify_p0_schema ${MIG_TMP}/verify-013.log; then
     ok "A: verify-schema.sh passed after 013+014+015+016+017"
   else
-    bad "A: verify-schema.sh failed after 013+014+015+016+017"; tail -20 /tmp/verify-013.log
+    bad "A: verify-schema.sh failed after 013+014+015+016+017"; tail -20 ${MIG_TMP}/verify-013.log
   fi
 
   if ! grep -qE 'ensureERPTables|CREATE TABLE IF NOT EXISTS office_erp_ledger|CREATE TABLE IF NOT EXISTS chart_of_accounts' \
@@ -9645,11 +9648,11 @@ CREATE TABLE financial_anomalies (
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_013" >/tmp/mig013-dup.log 2>&1
+  psql_db -f "$MIGRATION_013" >${MIG_TMP}/mig013-dup.log 2>&1
   local dup_rc=$?
   set -e
   [[ "$dup_rc" -eq 0 ]] && ok "D: migration 013 succeeds with CoA duplicates" || {
-    bad "D: migration failed with CoA duplicates"; cat /tmp/mig013-dup.log
+    bad "D: migration failed with CoA duplicates"; cat ${MIG_TMP}/mig013-dup.log
   }
 
   local dup_uniq dup_rows warn_hit
@@ -9659,7 +9662,7 @@ SQL
       AND pg_get_constraintdef(oid) ILIKE '%account_code%';")
   dup_rows=$(psql_db -At -c "
     SELECT COUNT(*) FROM chart_of_accounts WHERE office_id='off_dup' AND account_code='1100';")
-  warn_hit=$(grep -c 'skipping chart_of_accounts UNIQUE' /tmp/mig013-dup.log || true)
+  warn_hit=$(grep -c 'skipping chart_of_accounts UNIQUE' ${MIG_TMP}/mig013-dup.log || true)
 
   [[ "$dup_uniq" == "0" ]] && ok "D: CoA UNIQUE NOT created when duplicates exist" || bad "D: unique was created"
   [[ "$dup_rows" == "2" ]] && ok "D: duplicate CoA rows unmodified" || bad "D: rows=$dup_rows"
@@ -9791,11 +9794,11 @@ VALUES ('00000000-0000-4000-8000-000000000099'::uuid, 'office-ji', '2000', 'AP',
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_013" >/tmp/mig013-orphan-ji.log 2>&1
+  psql_db -f "$MIGRATION_013" >${MIG_TMP}/mig013-orphan-ji.log 2>&1
   local orphan_rc=$?
   set -e
   [[ "$orphan_rc" -eq 0 ]] && ok "F: migration 013 succeeds with orphan journal_items" || {
-    bad "F: migration failed with orphan journal_items"; cat /tmp/mig013-orphan-ji.log
+    bad "F: migration failed with orphan journal_items"; cat ${MIG_TMP}/mig013-orphan-ji.log
   }
 
   local orphan_fk orphan_warn
@@ -9803,7 +9806,7 @@ SQL
     SELECT COUNT(*) FROM pg_constraint
     WHERE conrelid='public.journal_items'::regclass AND contype='f'
       AND conname = 'journal_items_entry_id_fkey';")
-  orphan_warn=$(grep -c 'skipping journal_items FK to journal_entries' /tmp/mig013-orphan-ji.log || true)
+  orphan_warn=$(grep -c 'skipping journal_items FK to journal_entries' ${MIG_TMP}/mig013-orphan-ji.log || true)
   [[ "$orphan_fk" == "0" ]] && ok "F: journal_items_entry_id_fkey skipped when orphans exist" || \
     bad "F: FK was created despite orphans"
   [[ "$orphan_warn" -ge 1 ]] && ok "F: WARNING emitted for orphan journal_items FK skip" || \
@@ -9870,11 +9873,11 @@ VALUES ('not-a-uuid', 'office-tm', '1000', 'Cash', 'Asset', 1, 0);
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_013" >/tmp/mig013-type-mismatch.log 2>&1
+  psql_db -f "$MIGRATION_013" >${MIG_TMP}/mig013-type-mismatch.log 2>&1
   local type_rc=$?
   set -e
   [[ "$type_rc" -eq 0 ]] && ok "G: migration 013 continues on entry_id/id type mismatch" || {
-    bad "G: migration aborted on type mismatch"; cat /tmp/mig013-type-mismatch.log
+    bad "G: migration aborted on type mismatch"; cat ${MIG_TMP}/mig013-type-mismatch.log
   }
 
   local type_fk type_warn erp_ok
@@ -9882,7 +9885,7 @@ SQL
     SELECT COUNT(*) FROM pg_constraint
     WHERE conrelid='public.journal_items'::regclass AND contype='f'
       AND conname = 'journal_items_entry_id_fkey';")
-  type_warn=$(grep -cE 'incompatible types|datatype_mismatch' /tmp/mig013-type-mismatch.log || true)
+  type_warn=$(grep -cE 'incompatible types|datatype_mismatch' ${MIG_TMP}/mig013-type-mismatch.log || true)
   erp_ok=$(psql_db -At -c "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='office_erp_ledger');")
   [[ "$type_fk" == "0" ]] && ok "G: journal_items_entry_id_fkey skipped on type mismatch" || \
     bad "G: FK was created despite type mismatch"
@@ -9948,11 +9951,11 @@ CREATE TABLE financial_anomalies (
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_013" >/tmp/mig013-badcheck.log 2>&1
+  psql_db -f "$MIGRATION_013" >${MIG_TMP}/mig013-badcheck.log 2>&1
   local bad_rc=$?
   set -e
   [[ "$bad_rc" -eq 0 ]] && ok "E: migration 013 succeeds with invalid CHECK values" || {
-    bad "E: migration failed on invalid checks"; cat /tmp/mig013-badcheck.log
+    bad "E: migration failed on invalid checks"; cat ${MIG_TMP}/mig013-badcheck.log
   }
 
   local entry_check type_check bad_row warn_entry warn_type
@@ -9966,8 +9969,8 @@ SQL
       AND pg_get_constraintdef(oid) ILIKE '%Asset%Liability%';")
   bad_row=$(psql_db -At -c "
     SELECT COUNT(*) FROM office_erp_ledger WHERE office_id='off_bad' AND entry_type='TRANSFER';")
-  warn_entry=$(grep -c 'skipping office_erp_ledger entry_type CHECK' /tmp/mig013-badcheck.log || true)
-  warn_type=$(grep -c 'skipping chart_of_accounts account_type CHECK' /tmp/mig013-badcheck.log || true)
+  warn_entry=$(grep -c 'skipping office_erp_ledger entry_type CHECK' ${MIG_TMP}/mig013-badcheck.log || true)
+  warn_type=$(grep -c 'skipping chart_of_accounts account_type CHECK' ${MIG_TMP}/mig013-badcheck.log || true)
 
   [[ "$entry_check" == "0" ]] && ok "E: entry_type CHECK skipped" || bad "E: entry_type CHECK added"
   [[ "$type_check" == "0" ]] && ok "E: account_type CHECK skipped" || bad "E: account_type CHECK added"
@@ -10047,10 +10050,10 @@ scenario_migration_014_bankruptcy() {
   apply_migration_015
   apply_migration_016
   apply_migration_017
-  if verify_p0_schema /tmp/verify-014.log; then
+  if verify_p0_schema ${MIG_TMP}/verify-014.log; then
     ok "A: verify-schema.sh passed after 014+015+016+017"
   else
-    bad "A: verify-schema.sh failed after 014+015+016+017"; tail -20 /tmp/verify-014.log
+    bad "A: verify-schema.sh failed after 014+015+016+017"; tail -20 ${MIG_TMP}/verify-014.log
   fi
 
   if ! grep -qE 'CREATE TABLE|CREATE INDEX' \
@@ -10166,11 +10169,11 @@ INSERT INTO bankruptcy_cases (office_id, case_number, debtor_name, debtor_type, 
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_014" >/tmp/mig014-dup.log 2>&1
+  psql_db -f "$MIGRATION_014" >${MIG_TMP}/mig014-dup.log 2>&1
   local dup_rc=$?
   set -e
   [[ "$dup_rc" -eq 0 ]] && ok "C: migration 014 succeeds with duplicate case_number" || {
-    bad "C: migration 014 failed with duplicate case_number"; cat /tmp/mig014-dup.log
+    bad "C: migration 014 failed with duplicate case_number"; cat ${MIG_TMP}/mig014-dup.log
   }
 
   local dup_uniq dup_rows dup_warn
@@ -10181,7 +10184,7 @@ SQL
       AND conname='bankruptcy_cases_office_id_case_number_key';")
   dup_rows=$(psql_db -At -c "
     SELECT COUNT(*) FROM bankruptcy_cases WHERE office_id='off_dup' AND case_number='BK-DUP-1';")
-  dup_warn=$(grep -c 'skipping bankruptcy_cases UNIQUE' /tmp/mig014-dup.log || true)
+  dup_warn=$(grep -c 'skipping bankruptcy_cases UNIQUE' ${MIG_TMP}/mig014-dup.log || true)
 
   [[ "$dup_uniq" == "0" ]] && ok "C: bankruptcy_cases UNIQUE skipped on duplicates" || bad "C: unique was created"
   [[ "$dup_rows" == "2" ]] && ok "C: duplicate case rows unmodified" || bad "C: rows=$dup_rows"
@@ -10214,11 +10217,11 @@ VALUES ('off_bad', 'BK-BAD-1', 'Bad Status Debtor', 'company', 'liquidation', 'o
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_014" >/tmp/mig014-badcheck.log 2>&1
+  psql_db -f "$MIGRATION_014" >${MIG_TMP}/mig014-badcheck.log 2>&1
   local bad_rc=$?
   set -e
   [[ "$bad_rc" -eq 0 ]] && ok "D: migration 014 succeeds with invalid bankruptcy status" || {
-    bad "D: migration 014 failed on invalid status"; cat /tmp/mig014-badcheck.log
+    bad "D: migration 014 failed on invalid status"; cat ${MIG_TMP}/mig014-badcheck.log
   }
 
   local status_check bad_status_row status_warn
@@ -10229,7 +10232,7 @@ SQL
       AND conname='bankruptcy_cases_status_check';")
   bad_status_row=$(psql_db -At -c "
     SELECT COUNT(*) FROM bankruptcy_cases WHERE office_id='off_bad' AND status='open';")
-  status_warn=$(grep -c 'skipping bankruptcy_cases status CHECK' /tmp/mig014-badcheck.log || true)
+  status_warn=$(grep -c 'skipping bankruptcy_cases status CHECK' ${MIG_TMP}/mig014-badcheck.log || true)
 
   [[ "$status_check" == "0" ]] && ok "D: bankruptcy_cases status CHECK skipped" || bad "D: status CHECK added"
   [[ "$bad_status_row" == "1" ]] && ok "D: invalid legacy status row unchanged" || bad "D: legacy status row altered"
@@ -10271,11 +10274,11 @@ VALUES ('00000000-0000-4000-8000-000000000099'::uuid, 'off_fk', 'Orphan Creditor
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_014" >/tmp/mig014-orphan-fk.log 2>&1
+  psql_db -f "$MIGRATION_014" >${MIG_TMP}/mig014-orphan-fk.log 2>&1
   local orphan_rc=$?
   set -e
   [[ "$orphan_rc" -eq 0 ]] && ok "E: migration 014 succeeds with orphan bk_creditors.case_id" || {
-    bad "E: migration 014 failed with orphan creditor"; cat /tmp/mig014-orphan-fk.log
+    bad "E: migration 014 failed with orphan creditor"; cat ${MIG_TMP}/mig014-orphan-fk.log
   }
 
   local creditor_fk orphan_warn orphan_row
@@ -10284,7 +10287,7 @@ SQL
     WHERE conrelid='public.bk_creditors'::regclass
       AND contype='f'
       AND conname='bk_creditors_case_id_fkey';")
-  orphan_warn=$(grep -c 'skipping bk_creditors FK to bankruptcy_cases' /tmp/mig014-orphan-fk.log || true)
+  orphan_warn=$(grep -c 'skipping bk_creditors FK to bankruptcy_cases' ${MIG_TMP}/mig014-orphan-fk.log || true)
   orphan_row=$(psql_db -At -c "
     SELECT COUNT(*) FROM bk_creditors WHERE name='Orphan Creditor';")
 
@@ -10377,10 +10380,10 @@ scenario_migration_015_tasks_branches() {
   apply_migration_016
   apply_migration_017
 
-  if verify_p0_schema /tmp/verify-015.log; then
+  if verify_p0_schema ${MIG_TMP}/verify-015.log; then
     ok "A: verify-schema.sh passed after 015+016+017"
   else
-    bad "A: verify-schema.sh failed after 015+016+017"; tail -20 /tmp/verify-015.log
+    bad "A: verify-schema.sh failed after 015+016+017"; tail -20 ${MIG_TMP}/verify-015.log
   fi
 
   if ! grep -qE 'ALTER TABLE tasks|ensureTables\(\)\.catch' \
@@ -10468,11 +10471,11 @@ VALUES ('off_fk', 'Orphan branch task', '00000000-0000-4000-8000-000000000099'::
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_015" >/tmp/mig015-orphan-fk.log 2>&1
+  psql_db -f "$MIGRATION_015" >${MIG_TMP}/mig015-orphan-fk.log 2>&1
   local orphan_rc=$?
   set -e
   [[ "$orphan_rc" -eq 0 ]] && ok "C: migration 015 succeeds with orphan tasks.branch_id" || {
-    bad "C: migration 015 failed with orphan task branch"; cat /tmp/mig015-orphan-fk.log
+    bad "C: migration 015 failed with orphan task branch"; cat ${MIG_TMP}/mig015-orphan-fk.log
   }
 
   local task_branch_fk orphan_warn orphan_task
@@ -10481,7 +10484,7 @@ SQL
     WHERE conrelid='public.tasks'::regclass
       AND contype='f'
       AND conname='tasks_branch_id_fkey';")
-  orphan_warn=$(grep -c 'skipping tasks FK to office_branches' /tmp/mig015-orphan-fk.log || true)
+  orphan_warn=$(grep -c 'skipping tasks FK to office_branches' ${MIG_TMP}/mig015-orphan-fk.log || true)
   orphan_task=$(psql_db -At -c "SELECT COUNT(*) FROM tasks WHERE title='Orphan branch task';")
 
   [[ "$task_branch_fk" == "0" ]] && ok "C: tasks.branch_id FK skipped on orphan" || bad "C: tasks branch FK was created"
@@ -10513,11 +10516,11 @@ VALUES ('off_type', 'Text branch task', 'not-a-uuid');
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_015" >/tmp/mig015-type-mismatch.log 2>&1
+  psql_db -f "$MIGRATION_015" >${MIG_TMP}/mig015-type-mismatch.log 2>&1
   local type_rc=$?
   set -e
   [[ "$type_rc" -eq 0 ]] && ok "D: migration 015 succeeds with tasks.branch_id TEXT" || {
-    bad "D: migration 015 failed on branch_id datatype mismatch"; cat /tmp/mig015-type-mismatch.log
+    bad "D: migration 015 failed on branch_id datatype mismatch"; cat ${MIG_TMP}/mig015-type-mismatch.log
   }
 
   local branch_udt mismatch_fk mismatch_warn text_task
@@ -10529,7 +10532,7 @@ SQL
     WHERE conrelid='public.tasks'::regclass
       AND contype='f'
       AND conname='tasks_branch_id_fkey';")
-  mismatch_warn=$(grep -c 'incompatible types tasks.branch_id' /tmp/mig015-type-mismatch.log || true)
+  mismatch_warn=$(grep -c 'incompatible types tasks.branch_id' ${MIG_TMP}/mig015-type-mismatch.log || true)
   text_task=$(psql_db -At -c "SELECT COUNT(*) FROM tasks WHERE branch_id='not-a-uuid';")
 
   [[ "$branch_udt" == "text" ]] && ok "D: tasks.branch_id TEXT preserved" || bad "D: branch_id udt=$branch_udt"
@@ -10636,10 +10639,10 @@ SQL
   ok "A/F: re-run 016 on fresh arabic schema succeeded (idempotent)"
   apply_migration_017
 
-  if verify_p0_schema /tmp/verify-016.log; then
+  if verify_p0_schema ${MIG_TMP}/verify-016.log; then
     ok "A: verify-schema.sh passed after 016+017"
   else
-    bad "A: verify-schema.sh failed after 016+017"; tail -20 /tmp/verify-016.log
+    bad "A: verify-schema.sh failed after 016+017"; tail -20 ${MIG_TMP}/verify-016.log
   fi
 
   if ! grep -qE 'ensureFullTextSearch|ADD COLUMN IF NOT EXISTS search_vector|CREATE INDEX IF NOT EXISTS idx_messages_search' \
@@ -10705,11 +10708,11 @@ CREATE TABLE office_messages (
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_016" >/tmp/mig016-partial.log 2>&1
+  psql_db -f "$MIGRATION_016" >${MIG_TMP}/mig016-partial.log 2>&1
   local partial_rc=$?
   set -e
   [[ "$partial_rc" -eq 0 ]] && ok "B: migration 016 succeeds with partial office_messages" || {
-    bad "B: migration 016 failed with partial office_messages"; cat /tmp/mig016-partial.log
+    bad "B: migration 016 failed with partial office_messages"; cat ${MIG_TMP}/mig016-partial.log
   }
 
   local partial_cols partial_vector gin_partial partial_cfg
@@ -10757,11 +10760,11 @@ CREATE TABLE office_messages (
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_016" >/tmp/mig016-nongen.log 2>&1
+  psql_db -f "$MIGRATION_016" >${MIG_TMP}/mig016-nongen.log 2>&1
   local nongen_rc=$?
   set -e
   [[ "$nongen_rc" -eq 0 ]] && ok "C: migration 016 succeeds with non-generated tsvector" || {
-    bad "C: migration 016 failed with non-generated tsvector"; cat /tmp/mig016-nongen.log
+    bad "C: migration 016 failed with non-generated tsvector"; cat ${MIG_TMP}/mig016-nongen.log
   }
 
   local existing_udt existing_idx nongen_warn
@@ -10775,9 +10778,9 @@ SQL
     WHERE schemaname='public'
       AND tablename='office_messages'
       AND indexname='idx_messages_search';")
-  nongen_warn=$(grep -c '016_fts: skipping search_vector — existing tsvector is not a compatible generated expression' /tmp/mig016-nongen.log || true)
+  nongen_warn=$(grep -c '016_fts: skipping search_vector — existing tsvector is not a compatible generated expression' ${MIG_TMP}/mig016-nongen.log || true)
   local gin_unverified_warn
-  gin_unverified_warn=$(grep -c '016_fts: skipping idx_messages_search — search_vector expression unverifiable' /tmp/mig016-nongen.log || true)
+  gin_unverified_warn=$(grep -c '016_fts: skipping idx_messages_search — search_vector expression unverifiable' ${MIG_TMP}/mig016-nongen.log || true)
 
   [[ "$existing_udt" == "tsvector" ]] && ok "C: non-generated tsvector preserved" || bad "C: existing search_vector udt=$existing_udt"
   [[ "$nongen_warn" -ge 1 ]] && ok "C: WARNING emitted for non-generated tsvector" || bad "C: non-generated WARNING absent"
@@ -10803,16 +10806,16 @@ CREATE TABLE office_messages (
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_016" >/tmp/mig016-bad-expr.log 2>&1
+  psql_db -f "$MIGRATION_016" >${MIG_TMP}/mig016-bad-expr.log 2>&1
   local bad_expr_rc=$?
   set -e
   [[ "$bad_expr_rc" -eq 0 ]] && ok "C2: migration 016 succeeds with unreadable generated expression" || {
-    bad "C2: migration 016 failed with unreadable expression"; cat /tmp/mig016-bad-expr.log
+    bad "C2: migration 016 failed with unreadable expression"; cat ${MIG_TMP}/mig016-bad-expr.log
   }
 
   local bad_expr_warn bad_expr_gin bad_expr_idx
-  bad_expr_warn=$(grep -c '016_fts: skipping search_vector — existing tsvector is not a compatible generated expression' /tmp/mig016-bad-expr.log || true)
-  bad_expr_gin=$(grep -c '016_fts: skipping idx_messages_search — search_vector expression unverifiable' /tmp/mig016-bad-expr.log || true)
+  bad_expr_warn=$(grep -c '016_fts: skipping search_vector — existing tsvector is not a compatible generated expression' ${MIG_TMP}/mig016-bad-expr.log || true)
+  bad_expr_gin=$(grep -c '016_fts: skipping idx_messages_search — search_vector expression unverifiable' ${MIG_TMP}/mig016-bad-expr.log || true)
   bad_expr_idx=$(psql_db -At -c "
     SELECT COUNT(*) FROM pg_indexes
     WHERE schemaname='public'
@@ -10841,11 +10844,11 @@ CREATE TABLE office_messages (
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_016" >/tmp/mig016-bad-vector.log 2>&1
+  psql_db -f "$MIGRATION_016" >${MIG_TMP}/mig016-bad-vector.log 2>&1
   local bad_vector_rc=$?
   set -e
   [[ "$bad_vector_rc" -eq 0 ]] && ok "D: migration 016 succeeds with incompatible search_vector" || {
-    bad "D: migration 016 failed with incompatible search_vector"; cat /tmp/mig016-bad-vector.log
+    bad "D: migration 016 failed with incompatible search_vector"; cat ${MIG_TMP}/mig016-bad-vector.log
   }
 
   local bad_vector_udt bad_vector_warn bad_vector_idx
@@ -10854,7 +10857,7 @@ SQL
     WHERE table_schema='public'
       AND table_name='office_messages'
       AND column_name='search_vector';")
-  bad_vector_warn=$(grep -c '016_fts: skipping search_vector — incompatible existing type' /tmp/mig016-bad-vector.log || true)
+  bad_vector_warn=$(grep -c '016_fts: skipping search_vector — incompatible existing type' ${MIG_TMP}/mig016-bad-vector.log || true)
   bad_vector_idx=$(psql_db -At -c "
     SELECT COUNT(*) FROM pg_indexes
     WHERE schemaname='public'
@@ -10924,11 +10927,11 @@ SQL
   admin_cnt=$(psql_db -At -c "SELECT COUNT(*) FROM office_page;")
   [[ "$admin_cnt" -ge 1 ]] && ok "admin list offices (db.select officePageTable)" || bad "office_page empty"
 
-  if verify_p0_schema /tmp/verify-endpoints.log; then
+  if verify_p0_schema ${MIG_TMP}/verify-endpoints.log; then
     ok "verify-schema.sh passed after full chain including 006→017"
   else
     bad "verify-schema.sh failed on endpoint scenario"
-    tail -15 /tmp/verify-endpoints.log
+    tail -15 ${MIG_TMP}/verify-endpoints.log
   fi
 
   trap - EXIT
@@ -10945,9 +10948,9 @@ scenario_incomplete_schema_no_runtime_ddl() {
   # Simulate what loginTracking / metrics would do without migration 006
   local login_rc vitals_rc
   set +e
-  psql_db -c "INSERT INTO login_logs (user_id, status) VALUES ('u1', 'success');" >/tmp/inc-login.log 2>&1
+  psql_db -c "INSERT INTO login_logs (user_id, status) VALUES ('u1', 'success');" >${MIG_TMP}/inc-login.log 2>&1
   login_rc=$?
-  psql_db -c "INSERT INTO web_vitals (name, value, rating) VALUES ('LCP', 1, 'good');" >/tmp/inc-vitals.log 2>&1
+  psql_db -c "INSERT INTO web_vitals (name, value, rating) VALUES ('LCP', 1, 'good');" >${MIG_TMP}/inc-vitals.log 2>&1
   vitals_rc=$?
   set -e
 
@@ -11035,14 +11038,14 @@ scenario_migration_017_cases_schema() {
   # Minimal DB without cases
   psql_db -c 'CREATE EXTENSION IF NOT EXISTS "pgcrypto";' >/dev/null
   set +e
-  psql_db -f "$MIGRATION_017" >/tmp/mig017-nocases.log 2>&1
+  psql_db -f "$MIGRATION_017" >${MIG_TMP}/mig017-nocases.log 2>&1
   local nocases_rc=$?
   set -e
   [[ "$nocases_rc" -eq 0 ]] && ok "A: migration 017 succeeds when cases absent" || {
-    bad "A: migration 017 aborted when cases absent"; cat /tmp/mig017-nocases.log
+    bad "A: migration 017 aborted when cases absent"; cat ${MIG_TMP}/mig017-nocases.log
   }
   local nocases_warn
-  nocases_warn=$(grep -c '017_cases: skipping column repair — cases table missing' /tmp/mig017-nocases.log || true)
+  nocases_warn=$(grep -c '017_cases: skipping column repair — cases table missing' ${MIG_TMP}/mig017-nocases.log || true)
   [[ "$nocases_warn" -ge 1 ]] && ok "A: WARNING for absent cases table" || bad "A: absent-table WARNING missing"
   trap - EXIT
   teardown_db
@@ -11117,7 +11120,7 @@ SQL
 
   # office_id has no FK — invalid office must not abort seed INSERT
   set +e
-  psql_db <<'SQL' >/tmp/mig017-bad-office.log 2>&1
+  psql_db <<'SQL' >${MIG_TMP}/mig017-bad-office.log 2>&1
 INSERT INTO cases (id, title, case_number, case_type, status, client_name, office_id, created_at, updated_at)
 VALUES (
   'ddddca99-0000-0000-0000-000000000099',
@@ -11140,16 +11143,16 @@ SQL
   apply_migration_017
   ok "B/F: re-run 017 idempotent"
 
-  if verify_p0_schema /tmp/verify-017.log; then
+  if verify_p0_schema ${MIG_TMP}/verify-017.log; then
     ok "B: verify-schema.sh passed after 017"
   else
-    bad "B: verify-schema.sh failed after 017"; tail -20 /tmp/verify-017.log
+    bad "B: verify-schema.sh failed after 017"; tail -20 ${MIG_TMP}/verify-017.log
   fi
 
   # Stale/missing seed column simulation: drop case_number → INSERT fails with 42703
   psql_db -c 'ALTER TABLE cases DROP COLUMN case_number;' >/dev/null
   set +e
-  psql_db <<'SQL' >/tmp/mig017-stale.log 2>&1
+  psql_db <<'SQL' >${MIG_TMP}/mig017-stale.log 2>&1
 INSERT INTO cases (id, title, case_number, case_type, status, client_name, office_id, created_at, updated_at)
 VALUES ('ddddca02-0000-0000-0000-000000000002','x','2025/T/1','تأمين','open','y','ddddeeee-0000-0000-0000-000000000099',NOW(),NOW())
 ON CONFLICT (id) DO NOTHING;
@@ -11158,7 +11161,7 @@ SQL
   set -e
   [[ "$stale_rc" -ne 0 ]] && ok "C: stale/missing case_number makes Demo INSERT fail (42703)" \
     || bad "C: expected INSERT failure when case_number missing"
-  grep -qi 'case_number' /tmp/mig017-stale.log \
+  grep -qi 'case_number' ${MIG_TMP}/mig017-stale.log \
     && ok "C: failure mentions case_number (not vague table-missing)" \
     || bad "C: error log did not mention case_number"
 
@@ -11206,14 +11209,14 @@ VALUES
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_017" >/tmp/mig017-dup.log 2>&1
+  psql_db -f "$MIGRATION_017" >${MIG_TMP}/mig017-dup.log 2>&1
   local dup_rc=$?
   set -e
   [[ "$dup_rc" -eq 0 ]] && ok "E: migration 017 succeeds with non-null office_id duplicates" || {
-    bad "E: migration 017 aborted on duplicates"; cat /tmp/mig017-dup.log
+    bad "E: migration 017 aborted on duplicates"; cat ${MIG_TMP}/mig017-dup.log
   }
   local dup_warn dup_idx
-  dup_warn=$(grep -c 'duplicate (office_id, case_number) rows' /tmp/mig017-dup.log || true)
+  dup_warn=$(grep -c 'duplicate (office_id, case_number) rows' ${MIG_TMP}/mig017-dup.log || true)
   dup_idx=$(psql_db -At -c "
     SELECT COUNT(*) FROM pg_indexes
     WHERE schemaname='public' AND indexname='idx_uq_cases_office_case_number';")
@@ -11254,14 +11257,14 @@ VALUES
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_017" >/tmp/mig017-null-office.log 2>&1
+  psql_db -f "$MIGRATION_017" >${MIG_TMP}/mig017-null-office.log 2>&1
   local null_office_rc=$?
   set -e
   [[ "$null_office_rc" -eq 0 ]] && ok "E2: migration 017 succeeds with NULL office_id duplicate case_numbers" || {
-    bad "E2: migration 017 aborted on NULL office_id dups"; cat /tmp/mig017-null-office.log
+    bad "E2: migration 017 aborted on NULL office_id dups"; cat ${MIG_TMP}/mig017-null-office.log
   }
   local null_warn null_idx
-  null_warn=$(grep -c 'duplicate (office_id, case_number) rows' /tmp/mig017-null-office.log || true)
+  null_warn=$(grep -c 'duplicate (office_id, case_number) rows' ${MIG_TMP}/mig017-null-office.log || true)
   null_idx=$(psql_db -At -c "
     SELECT COUNT(*) FROM pg_indexes
     WHERE schemaname='public' AND indexname='idx_uq_cases_office_case_number';")
@@ -11286,11 +11289,11 @@ CREATE VIEW cases AS SELECT id, title FROM cases_base;
 SQL
 
   set +e
-  psql_db -f "$MIGRATION_017" >/tmp/mig017-bad-alter.log 2>&1
+  psql_db -f "$MIGRATION_017" >${MIG_TMP}/mig017-bad-alter.log 2>&1
   local bad_alter_rc=$?
   set -e
   [[ "$bad_alter_rc" -ne 0 ]] && ok "F: unexpected ALTER failure aborts migration" || {
-    bad "F: migration swallowed unexpected ALTER failure"; cat /tmp/mig017-bad-alter.log
+    bad "F: migration swallowed unexpected ALTER failure"; cat ${MIG_TMP}/mig017-bad-alter.log
   }
 
   trap - EXIT
@@ -11304,13 +11307,13 @@ scenario_migration_018_money_numeric_batch1() {
   # ── A. Missing tables → NOTICE, success ───────────────────────────────────
   setup_db "mig018_empty"
   trap teardown_db EXIT
-  psql_db -f "$MIGRATION_018" >/tmp/mig018-empty.log 2>&1
+  psql_db -f "$MIGRATION_018" >${MIG_TMP}/mig018-empty.log 2>&1
   local empty_rc=$?
   [[ "$empty_rc" -eq 0 ]] && ok "A: migration 018 succeeds when money tables absent" || {
-    bad "A: migration 018 aborted when tables absent"; cat /tmp/mig018-empty.log
+    bad "A: migration 018 aborted when tables absent"; cat ${MIG_TMP}/mig018-empty.log
   }
   local empty_notice
-  empty_notice=$(grep -c '018_money: skipping' /tmp/mig018-empty.log || true)
+  empty_notice=$(grep -c '018_money: skipping' ${MIG_TMP}/mig018-empty.log || true)
   [[ "$empty_notice" -ge 1 ]] && ok "A: NOTICE emitted for missing tables" || bad "A: missing NOTICE for absent tables"
 
   # ── B. Fresh 003 REAL columns → 018 converts + preserves values ───────────
@@ -11456,22 +11459,22 @@ SQL
   apply_migration_018
   ok "B/F: re-run 018 idempotent"
 
-  if verify_p0_schema /tmp/verify-018.log; then
+  if verify_p0_schema ${MIG_TMP}/verify-018.log; then
     ok "B: verify-schema.sh passed after 018"
   else
-    bad "B: verify-schema.sh failed after 018"; tail -20 /tmp/verify-018.log
+    bad "B: verify-schema.sh failed after 018"; tail -20 ${MIG_TMP}/verify-018.log
   fi
 
   # ── C. Partial column presence ────────────────────────────────────────────
   setup_db "mig018_partial"
   apply_migrations_base
   psql_db -c "ALTER TABLE invoices DROP COLUMN amount;" >/dev/null
-  psql_db -f "$MIGRATION_018" >/tmp/mig018-partial.log 2>&1
+  psql_db -f "$MIGRATION_018" >${MIG_TMP}/mig018-partial.log 2>&1
   local partial_rc=$?
   [[ "$partial_rc" -eq 0 ]] && ok "C: migration 018 succeeds with partial columns" || {
-    bad "C: migration 018 aborted on partial"; cat /tmp/mig018-partial.log
+    bad "C: migration 018 aborted on partial"; cat ${MIG_TMP}/mig018-partial.log
   }
-  grep -q '018_money: skipping invoices.amount — column missing' /tmp/mig018-partial.log \
+  grep -q '018_money: skipping invoices.amount — column missing' ${MIG_TMP}/mig018-partial.log \
     && ok "C: NOTICE for missing invoices.amount" || bad "C: missing column NOTICE absent"
 
   local plans_type
@@ -11486,13 +11489,13 @@ SQL
   apply_migrations_base
   psql_db -c "ALTER TABLE invoices ALTER COLUMN amount TYPE text USING amount::text;" >/dev/null
   set +e
-  psql_db -f "$MIGRATION_018" >/tmp/mig018-badtype.log 2>&1
+  psql_db -f "$MIGRATION_018" >${MIG_TMP}/mig018-badtype.log 2>&1
   local badtype_rc=$?
   set -e
   [[ "$badtype_rc" -ne 0 ]] && ok "D: migration 018 aborts on unexpected type" || {
-    bad "D: migration swallowed unexpected type"; cat /tmp/mig018-badtype.log
+    bad "D: migration swallowed unexpected type"; cat ${MIG_TMP}/mig018-badtype.log
   }
-  grep -qi 'refusing to convert' /tmp/mig018-badtype.log \
+  grep -qi 'refusing to convert' ${MIG_TMP}/mig018-badtype.log \
     && ok "D: refusing-to-convert error emitted" || bad "D: abort message missing"
   if ! grep -qi 'WHEN others' "$MIGRATION_018"; then
     ok "D: migration 018 has no WHEN others"
@@ -11521,13 +11524,13 @@ scenario_migration_019_money_numeric_batch2() {
   # ── A. Missing tables → NOTICE, success ───────────────────────────────────
   setup_db "mig019_empty"
   trap teardown_db EXIT
-  psql_db -f "$MIGRATION_019" >/tmp/mig019-empty.log 2>&1
+  psql_db -f "$MIGRATION_019" >${MIG_TMP}/mig019-empty.log 2>&1
   local empty_rc=$?
   [[ "$empty_rc" -eq 0 ]] && ok "A: migration 019 succeeds when tables absent" || {
-    bad "A: migration 019 aborted when tables absent"; cat /tmp/mig019-empty.log
+    bad "A: migration 019 aborted when tables absent"; cat ${MIG_TMP}/mig019-empty.log
   }
   local empty_notice
-  empty_notice=$(grep -c '019_money: skipping' /tmp/mig019-empty.log || true)
+  empty_notice=$(grep -c '019_money: skipping' ${MIG_TMP}/mig019-empty.log || true)
   [[ "$empty_notice" -ge 1 ]] && ok "A: NOTICE emitted for missing tables" || bad "A: missing NOTICE"
 
   # ── B. Fresh bare NUMERIC through 018 → 019 converts safe SAR values ──────
@@ -11649,10 +11652,10 @@ SQL
   apply_migration_019
   ok "B/F: re-run 019 idempotent"
 
-  if verify_p0_schema /tmp/verify-019.log; then
+  if verify_p0_schema ${MIG_TMP}/verify-019.log; then
     ok "B: verify-schema.sh passed after 019"
   else
-    bad "B: verify-schema.sh failed after 019"; tail -20 /tmp/verify-019.log
+    bad "B: verify-schema.sh failed after 019"; tail -20 ${MIG_TMP}/verify-019.log
   fi
 
   # ── C. Partial column presence ────────────────────────────────────────────
@@ -11662,12 +11665,12 @@ SQL
   apply_migration_017
   apply_migration_018
   psql_db -c "ALTER TABLE payment_transactions DROP COLUMN stripe_fee;" >/dev/null
-  psql_db -f "$MIGRATION_019" >/tmp/mig019-partial.log 2>&1
+  psql_db -f "$MIGRATION_019" >${MIG_TMP}/mig019-partial.log 2>&1
   local partial_rc=$?
   [[ "$partial_rc" -eq 0 ]] && ok "C: migration 019 succeeds with partial columns" || {
-    bad "C: aborted on partial"; cat /tmp/mig019-partial.log
+    bad "C: aborted on partial"; cat ${MIG_TMP}/mig019-partial.log
   }
-  grep -q '019_money: skipping payment_transactions.stripe_fee — column missing' /tmp/mig019-partial.log \
+  grep -q '019_money: skipping payment_transactions.stripe_fee — column missing' ${MIG_TMP}/mig019-partial.log \
     && ok "C: NOTICE for missing stripe_fee" || bad "C: missing column NOTICE absent"
   local amt_type
   amt_type=$(psql_db -At -c "
@@ -11686,13 +11689,13 @@ SQL
     INSERT INTO payment_transactions (id, office_id, amount, status)
     VALUES ('11111111-1111-1111-1111-1111111111aa'::uuid, 'off-b', 1.234, 'pending');" >/dev/null
   set +e
-  psql_db -f "$MIGRATION_019" >/tmp/mig019-scale.log 2>&1
+  psql_db -f "$MIGRATION_019" >${MIG_TMP}/mig019-scale.log 2>&1
   local scale_rc=$?
   set -e
   [[ "$scale_rc" -ne 0 ]] && ok "D: aborts on >2 meaningful decimals" || {
-    bad "D: did not abort on scale>2"; cat /tmp/mig019-scale.log
+    bad "D: did not abort on scale>2"; cat ${MIG_TMP}/mig019-scale.log
   }
-  grep -qi 'more than 2 meaningful decimal places' /tmp/mig019-scale.log \
+  grep -qi 'more than 2 meaningful decimal places' ${MIG_TMP}/mig019-scale.log \
     && ok "D: scale abort message emitted" || bad "D: scale message missing"
 
   # ── E. Overflow must abort ────────────────────────────────────────────────
@@ -11705,13 +11708,13 @@ SQL
     INSERT INTO payment_transactions (id, office_id, amount, status)
     VALUES ('11111111-1111-1111-1111-1111111111bb'::uuid, 'off-c', 10000000000000000, 'pending');" >/dev/null
   set +e
-  psql_db -f "$MIGRATION_019" >/tmp/mig019-overflow.log 2>&1
+  psql_db -f "$MIGRATION_019" >${MIG_TMP}/mig019-overflow.log 2>&1
   local ov_rc=$?
   set -e
   [[ "$ov_rc" -ne 0 ]] && ok "E: aborts on NUMERIC(18,2) overflow" || {
-    bad "E: did not abort on overflow"; cat /tmp/mig019-overflow.log
+    bad "E: did not abort on overflow"; cat ${MIG_TMP}/mig019-overflow.log
   }
-  grep -qi 'exceeding NUMERIC(18,2) range' /tmp/mig019-overflow.log \
+  grep -qi 'exceeding NUMERIC(18,2) range' ${MIG_TMP}/mig019-overflow.log \
     && ok "E: overflow abort message emitted" || bad "E: overflow message missing"
 
   # ── F. Unexpected type (real) must abort ──────────────────────────────────
@@ -11722,13 +11725,13 @@ SQL
   apply_migration_018
   psql_db -c "ALTER TABLE payment_transactions ALTER COLUMN amount TYPE real USING amount::real;" >/dev/null
   set +e
-  psql_db -f "$MIGRATION_019" >/tmp/mig019-badtype.log 2>&1
+  psql_db -f "$MIGRATION_019" >${MIG_TMP}/mig019-badtype.log 2>&1
   local badtype_rc=$?
   set -e
   [[ "$badtype_rc" -ne 0 ]] && ok "F: aborts on unexpected real type" || {
-    bad "F: swallowed unexpected type"; cat /tmp/mig019-badtype.log
+    bad "F: swallowed unexpected type"; cat ${MIG_TMP}/mig019-badtype.log
   }
-  grep -qi 'unexpected type' /tmp/mig019-badtype.log \
+  grep -qi 'unexpected type' ${MIG_TMP}/mig019-badtype.log \
     && ok "F: unexpected-type message emitted" || bad "F: type message missing"
   if ! grep -qi 'WHEN others' "$MIGRATION_019"; then
     ok "F: migration 019 has no WHEN others"
@@ -11800,13 +11803,13 @@ SQL
   set +e
   psql_db -v ON_ERROR_STOP=1 -c "
     INSERT INTO rag_chunks (office_id, document_id, chunk_index, content)
-    VALUES ('office-a', 'doc-b', 0, 'cross-office must fail');" >/tmp/mig021-cross.log 2>&1
+    VALUES ('office-a', 'doc-b', 0, 'cross-office must fail');" >${MIG_TMP}/mig021-cross.log 2>&1
   local cross_rc=$?
   set -e
   [[ "$cross_rc" -ne 0 ]] && ok "021: cross-office chunk INSERT rejected" || {
-    bad "021: cross-office chunk INSERT was allowed"; cat /tmp/mig021-cross.log
+    bad "021: cross-office chunk INSERT was allowed"; cat ${MIG_TMP}/mig021-cross.log
   }
-  grep -qiE 'foreign key|rag_chunks_office_document_fkey' /tmp/mig021-cross.log \
+  grep -qiE 'foreign key|rag_chunks_office_document_fkey' ${MIG_TMP}/mig021-cross.log \
     && ok "021: rejection cites composite FK" \
     || bad "021: unexpected error on cross-office insert"
 
@@ -11914,10 +11917,10 @@ SQL
   apply_migration_015
   apply_migration_016
   apply_migration_017
-  if verify_p0_schema /tmp/verify-025-fresh.log; then
+  if verify_p0_schema ${MIG_TMP}/verify-025-fresh.log; then
     ok "A: verify-schema after 010→017 + 025"
   else
-    bad "A: verify-schema failed after 010→017 + 025"; tail -20 /tmp/verify-025-fresh.log
+    bad "A: verify-schema failed after 010→017 + 025"; tail -20 ${MIG_TMP}/verify-025-fresh.log
   fi
 
   trap - EXIT
@@ -12145,10 +12148,10 @@ SQL
   apply_migration_015
   apply_migration_016
   apply_migration_017
-  if verify_p0_schema /tmp/verify-026-fresh.log; then
+  if verify_p0_schema ${MIG_TMP}/verify-026-fresh.log; then
     ok "A: verify-schema after 010→017 + 025 + 026"
   else
-    bad "A: verify-schema failed after 026"; tail -20 /tmp/verify-026-fresh.log
+    bad "A: verify-schema failed after 026"; tail -20 ${MIG_TMP}/verify-026-fresh.log
   fi
 
   trap - EXIT
@@ -12351,10 +12354,10 @@ SQL
   apply_migration_015
   apply_migration_016
   apply_migration_017
-  if verify_p0_schema /tmp/verify-027-fresh.log; then
+  if verify_p0_schema ${MIG_TMP}/verify-027-fresh.log; then
     ok "A: verify-schema after 010→017 + 025 + 026 + 027"
   else
-    bad "A: verify-schema failed after 027"; tail -20 /tmp/verify-027-fresh.log
+    bad "A: verify-schema failed after 027"; tail -20 ${MIG_TMP}/verify-027-fresh.log
   fi
 
   trap - EXIT
@@ -12467,11 +12470,11 @@ SQL
   [[ "$chosen_action" == "BLOCKED_CLEAN_DUPLICATES" ]] && ok "C: preflight chosen_action=BLOCKED_CLEAN_DUPLICATES" || bad "C: chosen_action=$chosen_action"
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_027" >/tmp/mig027-dup.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_027" >${MIG_TMP}/mig027-dup.log 2>&1
   local mig_rc=$?
   set -e
   [[ "$mig_rc" -ne 0 ]] && ok "C: migration 027 aborted on duplicates (rc=$mig_rc)" || bad "C: migration 027 should abort on duplicates"
-  grep -q 'duplicate group' /tmp/mig027-dup.log && ok "C: RAISE EXCEPTION mentions duplicate groups" || bad "C: missing duplicate EXCEPTION message"
+  grep -q 'duplicate group' ${MIG_TMP}/mig027-dup.log && ok "C: RAISE EXCEPTION mentions duplicate groups" || bad "C: missing duplicate EXCEPTION message"
 
   local uniq_after
   uniq_after=$(psql_db -At -c "
@@ -12529,11 +12532,11 @@ scenario_migration_028_case_autopilot_reports() {
   setup_db "mig028_preflight_absent"
   trap teardown_db EXIT
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_028" >/tmp/preflight028-absent.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_028" >${MIG_TMP}/preflight028-absent.log 2>&1
   local pf_abs_rc=$?
   set -e
   [[ "$pf_abs_rc" -eq 0 ]] && ok "A0: preflight succeeds when table absent (ON_ERROR_STOP)" || bad "A0: preflight failed when table absent"
-  grep -q 'chosen_action=apply_028_create_missing_table' /tmp/preflight028-absent.log \
+  grep -q 'chosen_action=apply_028_create_missing_table' ${MIG_TMP}/preflight028-absent.log \
     && ok "A0: chosen_action=apply_028_create_missing_table" \
     || bad "A0: missing apply_028_create_missing_table"
   trap - EXIT
@@ -12658,10 +12661,10 @@ SQL
   apply_migration_015
   apply_migration_016
   apply_migration_017
-  if verify_p0_schema /tmp/verify-028-fresh.log; then
+  if verify_p0_schema ${MIG_TMP}/verify-028-fresh.log; then
     ok "A: verify-schema after 010→017 + 025→028"
   else
-    bad "A: verify-schema failed after 028"; tail -20 /tmp/verify-028-fresh.log
+    bad "A: verify-schema failed after 028"; tail -20 ${MIG_TMP}/verify-028-fresh.log
   fi
 
   trap - EXIT
@@ -12763,18 +12766,18 @@ INSERT INTO case_autopilot_reports (case_id, office_id, health_score) VALUES
 SQL
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_028" >/tmp/preflight028-dups.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_028" >${MIG_TMP}/preflight028-dups.log 2>&1
   set -e
-  grep -q 'chosen_action=BLOCKED_CLEAN_DUPLICATES' /tmp/preflight028-dups.log \
+  grep -q 'chosen_action=BLOCKED_CLEAN_DUPLICATES' ${MIG_TMP}/preflight028-dups.log \
     && ok "C: preflight chosen_action=BLOCKED_CLEAN_DUPLICATES" \
     || bad "C: preflight did not block duplicates"
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_028" >/tmp/mig028-dup.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_028" >${MIG_TMP}/mig028-dup.log 2>&1
   local mig_rc=$?
   set -e
   [[ "$mig_rc" -ne 0 ]] && ok "C: migration 028 aborted on duplicates (rc=$mig_rc)" || bad "C: migration 028 should abort on duplicates"
-  grep -qE 'duplicate case_id|BLOCKED_CLEAN_DUPLICATES' /tmp/mig028-dup.log && ok "C: RAISE EXCEPTION mentions duplicate case_id" || bad "C: missing duplicate EXCEPTION message"
+  grep -qE 'duplicate case_id|BLOCKED_CLEAN_DUPLICATES' ${MIG_TMP}/mig028-dup.log && ok "C: RAISE EXCEPTION mentions duplicate case_id" || bad "C: missing duplicate EXCEPTION message"
 
   local arbiter_after
   arbiter_after=$(psql_db -At -c "$(mig028_arbiter_sql)" 2>/dev/null || echo f)
@@ -12787,11 +12790,11 @@ INSERT INTO case_autopilot_reports (case_id, office_id, health_score) VALUES
   (NULL, 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee1', 1);
 SQL
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_028" >/tmp/preflight028-null.log 2>&1
-  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_028" >/tmp/mig028-null.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_028" >${MIG_TMP}/preflight028-null.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_028" >${MIG_TMP}/mig028-null.log 2>&1
   local null_rc=$?
   set -e
-  grep -q 'chosen_action=BLOCKED_CLEAN_DUPLICATES' /tmp/preflight028-null.log \
+  grep -q 'chosen_action=BLOCKED_CLEAN_DUPLICATES' ${MIG_TMP}/preflight028-null.log \
     && ok "C2: preflight blocks NULL case_id" || bad "C2: preflight should block NULL case_id"
   [[ "$null_rc" -ne 0 ]] && ok "C2: migration aborted on NULL case_id" || bad "C2: migration should abort on NULL case_id"
 
@@ -12830,11 +12833,11 @@ VALUES ('u1', 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee1', 11);
 SQL
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_028" >/tmp/preflight028-unique.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_028" >${MIG_TMP}/preflight028-unique.log 2>&1
   set -e
-  grep -q 'on_conflict_case_id_supported=t' /tmp/preflight028-unique.log \
+  grep -q 'on_conflict_case_id_supported=t' ${MIG_TMP}/preflight028-unique.log \
     && ok "D: preflight accepts real UNIQUE(case_id)" || bad "D: UNIQUE(case_id) not accepted as arbiter"
-  grep -qE 'chosen_action=apply_028_repair_columns_indexes_pk' /tmp/preflight028-unique.log \
+  grep -qE 'chosen_action=apply_028_repair_columns_indexes_pk' ${MIG_TMP}/preflight028-unique.log \
     && ok "D: preflight safe apply with UNIQUE arbiter" || bad "D: unexpected chosen_action for UNIQUE"
 
   apply_migration_028
@@ -12882,14 +12885,14 @@ SQL
   [[ "$arbiter_partial" == "f" ]] && ok "E1: partial UNIQUE rejected as arbiter" || bad "E1: partial UNIQUE incorrectly accepted"
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_028" >/tmp/preflight028-partial.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_028" >${MIG_TMP}/preflight028-partial.log 2>&1
   set -e
-  grep -q 'on_conflict_case_id_supported=f' /tmp/preflight028-partial.log \
+  grep -q 'on_conflict_case_id_supported=f' ${MIG_TMP}/preflight028-partial.log \
     && ok "E1: preflight on_conflict_case_id_supported=f for partial" \
     || bad "E1: preflight should not claim ON CONFLICT supported"
-  grep -q 'chosen_action=apply_028_repair_add_case_id_arbiter' /tmp/preflight028-partial.log \
+  grep -q 'chosen_action=apply_028_repair_add_case_id_arbiter' ${MIG_TMP}/preflight028-partial.log \
     && ok "E1: preflight repair-add-arbiter (not false-safe)" \
-    || bad "E1: chosen_action=$(grep chosen_action /tmp/preflight028-partial.log | tail -1)"
+    || bad "E1: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight028-partial.log | tail -1)"
 
   apply_migration_028
   arbiter_partial=$(psql_db -At -c "$(mig028_arbiter_sql)")
@@ -12934,9 +12937,9 @@ SQL
   [[ "$arbiter_expr" == "f" ]] && ok "E2: UNIQUE(lower(case_id)) rejected as arbiter" || bad "E2: expression unique incorrectly accepted"
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_028" >/tmp/preflight028-expr.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_028" >${MIG_TMP}/preflight028-expr.log 2>&1
   set -e
-  grep -q 'on_conflict_case_id_supported=f' /tmp/preflight028-expr.log \
+  grep -q 'on_conflict_case_id_supported=f' ${MIG_TMP}/preflight028-expr.log \
     && ok "E2: preflight rejects expression unique" || bad "E2: preflight falsely supports expression unique"
 
   apply_migration_028
@@ -12980,15 +12983,15 @@ SQL
   [[ "$arbiter_multi" == "f" ]] && ok "E3: multi-column unique rejected as arbiter" || bad "E3: multi-column unique incorrectly accepted"
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_028" >/tmp/preflight028-multi.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_028" >${MIG_TMP}/preflight028-multi.log 2>&1
   set -e
-  grep -q 'on_conflict_case_id_supported=f' /tmp/preflight028-multi.log \
+  grep -q 'on_conflict_case_id_supported=f' ${MIG_TMP}/preflight028-multi.log \
     && ok "E3: preflight rejects multi-column unique" || bad "E3: preflight falsely supports multi-column unique"
 
   apply_migration_028
   local probe_ok
   set +e
-  psql_db <<'SQL' >/tmp/mig028-multi-upsert.log 2>&1
+  psql_db <<'SQL' >${MIG_TMP}/mig028-multi-upsert.log 2>&1
 INSERT INTO case_autopilot_reports
   (case_id, office_id, health_score, grade, risks, missing_data, next_steps,
    tasks_created, outcome_prediction, ai_summary, run_at)
@@ -13053,11 +13056,11 @@ VALUES ('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee1', 'عقد', 'نص الرسالة',
 SQL
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >/tmp/preflight029-absent.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >${MIG_TMP}/preflight029-absent.log 2>&1
   set -e
-  grep -q 'chosen_action=SAFE_AUTO_REPAIR_ADD_COLUMN' /tmp/preflight029-absent.log \
+  grep -q 'chosen_action=SAFE_AUTO_REPAIR_ADD_COLUMN' ${MIG_TMP}/preflight029-absent.log \
     && ok "A0: preflight SAFE_AUTO_REPAIR_ADD_COLUMN" \
-    || bad "A0: chosen_action=$(grep chosen_action /tmp/preflight029-absent.log | tail -1)"
+    || bad "A0: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight029-absent.log | tail -1)"
 
   apply_migration_029
   local gen_cfg gin_cnt
@@ -13075,11 +13078,11 @@ SQL
   ok "A: idempotent re-run on repaired schema succeeded"
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >/tmp/preflight029-after-a.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >${MIG_TMP}/preflight029-after-a.log 2>&1
   set -e
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight029-after-a.log \
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight029-after-a.log \
     && ok "A: preflight ALREADY_CORRECT after repair" \
-    || bad "A: post chosen_action=$(grep chosen_action /tmp/preflight029-after-a.log | tail -1)"
+    || bad "A: post chosen_action=$(grep chosen_action ${MIG_TMP}/preflight029-after-a.log | tail -1)"
 
   trap - EXIT
   teardown_db
@@ -13092,11 +13095,11 @@ SQL
   apply_migration_016
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >/tmp/preflight029-arabic.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >${MIG_TMP}/preflight029-arabic.log 2>&1
   set -e
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight029-arabic.log \
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight029-arabic.log \
     && ok "B: preflight ALREADY_CORRECT (arabic path after 016)" \
-    || bad "B: chosen_action=$(grep chosen_action /tmp/preflight029-arabic.log | tail -1)"
+    || bad "B: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight029-arabic.log | tail -1)"
   apply_migration_029
   ok "B: migration 029 no-op on already-correct arabic"
   [[ "$(read_generated_fts_cfg)" == "arabic" ]] && ok "B: cfg remains arabic" || bad "B: cfg changed"
@@ -13126,11 +13129,11 @@ CREATE INDEX idx_messages_search ON office_messages USING gin (search_vector);
 SQL
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >/tmp/preflight029-simple.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >${MIG_TMP}/preflight029-simple.log 2>&1
   set -e
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight029-simple.log \
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight029-simple.log \
     && ok "C: preflight ALREADY_CORRECT (simple)" \
-    || bad "C: chosen_action=$(grep chosen_action /tmp/preflight029-simple.log | tail -1)"
+    || bad "C: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight029-simple.log | tail -1)"
   apply_migration_029
   ok "C: migration 029 no-op on already-correct simple"
   [[ "$(read_generated_fts_cfg)" == "simple" ]] && ok "C: cfg remains simple" || bad "C: cfg changed"
@@ -13147,11 +13150,11 @@ SQL
   psql_db -c "DROP INDEX IF EXISTS idx_messages_search;" >/dev/null
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >/tmp/preflight029-nogin.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >${MIG_TMP}/preflight029-nogin.log 2>&1
   set -e
-  grep -q 'chosen_action=SAFE_AUTO_REPAIR_ADD_GIN' /tmp/preflight029-nogin.log \
+  grep -q 'chosen_action=SAFE_AUTO_REPAIR_ADD_GIN' ${MIG_TMP}/preflight029-nogin.log \
     && ok "D0: preflight SAFE_AUTO_REPAIR_ADD_GIN" \
-    || bad "D0: chosen_action=$(grep chosen_action /tmp/preflight029-nogin.log | tail -1)"
+    || bad "D0: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight029-nogin.log | tail -1)"
 
   apply_migration_029
   gin_cnt=$(psql_db -At -c "
@@ -13179,19 +13182,19 @@ CREATE TABLE office_messages (
 SQL
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >/tmp/preflight029-wrongtype.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >${MIG_TMP}/preflight029-wrongtype.log 2>&1
   set -e
-  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' /tmp/preflight029-wrongtype.log \
+  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight029-wrongtype.log \
     && ok "E0: preflight BLOCK wrong type" || bad "E0: wrong-type preflight"
-  grep -q 'WRONG_SEARCH_VECTOR_TYPE' /tmp/preflight029-wrongtype.log \
+  grep -q 'WRONG_SEARCH_VECTOR_TYPE' ${MIG_TMP}/preflight029-wrongtype.log \
     && ok "E0: reason_code WRONG_SEARCH_VECTOR_TYPE" || bad "E0: missing reason"
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_029" >/tmp/mig029-wrongtype.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_029" >${MIG_TMP}/mig029-wrongtype.log 2>&1
   local rc_wrong=$?
   set -e
   [[ "$rc_wrong" -ne 0 ]] && ok "E: migration aborts on wrong type" || bad "E: migration should abort"
-  grep -q 'BLOCK_AND_MANUAL_REVIEW' /tmp/mig029-wrongtype.log \
+  grep -q 'BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/mig029-wrongtype.log \
     && ok "E: EXCEPTION mentions BLOCK" || bad "E: missing BLOCK message"
   local still_text
   still_text=$(psql_db -At -c "
@@ -13217,17 +13220,17 @@ CREATE TABLE office_messages (
 SQL
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >/tmp/preflight029-nongen.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >${MIG_TMP}/preflight029-nongen.log 2>&1
   set -e
-  grep -q 'NON_GENERATED_TSVECTOR' /tmp/preflight029-nongen.log \
+  grep -q 'NON_GENERATED_TSVECTOR' ${MIG_TMP}/preflight029-nongen.log \
     && ok "F0: reason NON_GENERATED_TSVECTOR" || bad "F0: missing nongen reason"
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_029" >/tmp/mig029-nongen.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_029" >${MIG_TMP}/mig029-nongen.log 2>&1
   local rc_nongen=$?
   set -e
   [[ "$rc_nongen" -ne 0 ]] && ok "F: migration aborts on non-generated" || bad "F: should abort"
-  grep -qE 'DROP COLUMN' /tmp/mig029-nongen.log && bad "F: must not DROP COLUMN" || ok "F: no DROP COLUMN attempted"
+  grep -qE 'DROP COLUMN' ${MIG_TMP}/mig029-nongen.log && bad "F: must not DROP COLUMN" || ok "F: no DROP COLUMN attempted"
 
   trap - EXIT
   teardown_db
@@ -13249,13 +13252,13 @@ CREATE INDEX idx_messages_search ON office_messages USING gin (search_vector);
 SQL
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >/tmp/preflight029-english.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >${MIG_TMP}/preflight029-english.log 2>&1
   set -e
-  grep -q 'UNSUPPORTED_FTS_CONFIG' /tmp/preflight029-english.log \
+  grep -q 'UNSUPPORTED_FTS_CONFIG' ${MIG_TMP}/preflight029-english.log \
     && ok "G0: reason UNSUPPORTED_FTS_CONFIG" || bad "G0: missing unsupported reason"
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_029" >/tmp/mig029-english.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_029" >${MIG_TMP}/mig029-english.log 2>&1
   local rc_eng=$?
   set -e
   [[ "$rc_eng" -ne 0 ]] && ok "G: migration aborts on unsupported cfg" || bad "G: should abort"
@@ -13283,13 +13286,13 @@ CREATE INDEX idx_messages_search ON office_messages (id);
 SQL
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >/tmp/preflight029-wrongam.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >${MIG_TMP}/preflight029-wrongam.log 2>&1
   set -e
-  grep -qE 'WRONG_INDEX_AM|WRONG_INDEX_DEFINITION' /tmp/preflight029-wrongam.log \
+  grep -qE 'WRONG_INDEX_AM|WRONG_INDEX_DEFINITION' ${MIG_TMP}/preflight029-wrongam.log \
     && ok "H0: preflight BLOCK wrong index" || bad "H0: missing wrong-index reason"
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_029" >/tmp/mig029-wrongam.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_029" >${MIG_TMP}/mig029-wrongam.log 2>&1
   local rc_am=$?
   set -e
   [[ "$rc_am" -ne 0 ]] && ok "H: migration aborts on wrong index AM/def" || bad "H: should abort"
@@ -13328,13 +13331,13 @@ WHERE indexrelid = 'public.idx_messages_search'::regclass;
 SQL
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >/tmp/preflight029-invalid.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >${MIG_TMP}/preflight029-invalid.log 2>&1
   set -e
-  grep -q 'INDEX_NOT_VALID_OR_NOT_READY' /tmp/preflight029-invalid.log \
+  grep -q 'INDEX_NOT_VALID_OR_NOT_READY' ${MIG_TMP}/preflight029-invalid.log \
     && ok "I0: preflight BLOCK invalid index" || bad "I0: missing invalid-index reason"
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_029" >/tmp/mig029-invalid.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_029" >${MIG_TMP}/mig029-invalid.log 2>&1
   local rc_inv=$?
   set -e
   [[ "$rc_inv" -ne 0 ]] && ok "I: migration aborts on invalid index" || bad "I: should abort"
@@ -13384,26 +13387,26 @@ VALUES ('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee1', 'عقد', 'نص', 'user-a', 'sen
 SQL
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >/tmp/preflight029-conflict.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >${MIG_TMP}/preflight029-conflict.log 2>&1
   set -e
-  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' /tmp/preflight029-conflict.log \
+  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight029-conflict.log \
     && ok "L0: preflight BLOCK absent search_vector + wrong existing idx_messages_search" \
-    || bad "L0: chosen_action=$(grep chosen_action /tmp/preflight029-conflict.log | tail -1)"
-  grep -qE 'WRONG_INDEX_AM|WRONG_INDEX_DEFINITION|CONFLICTING_INDEX_NAME' /tmp/preflight029-conflict.log \
+    || bad "L0: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight029-conflict.log | tail -1)"
+  grep -qE 'WRONG_INDEX_AM|WRONG_INDEX_DEFINITION|CONFLICTING_INDEX_NAME' ${MIG_TMP}/preflight029-conflict.log \
     && ok "L0: reason codes conflicting index (not SAFE_AUTO_REPAIR_ADD_COLUMN)" \
     || bad "L0: missing conflicting-index reason"
-  grep -q 'chosen_action=SAFE_AUTO_REPAIR_ADD_COLUMN' /tmp/preflight029-conflict.log \
+  grep -q 'chosen_action=SAFE_AUTO_REPAIR_ADD_COLUMN' ${MIG_TMP}/preflight029-conflict.log \
     && bad "L0: must not classify SAFE_AUTO_REPAIR_ADD_COLUMN" \
     || ok "L0: not classified as SAFE_AUTO_REPAIR_ADD_COLUMN"
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_029" >/tmp/mig029-conflict.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_029" >${MIG_TMP}/mig029-conflict.log 2>&1
   local rc_conflict=$?
   set -e
   [[ "$rc_conflict" -ne 0 ]] \
     && ok "L: migration does not commit false-ready state (aborts)" \
     || bad "L: migration should abort on conflicting idx_messages_search"
-  grep -qE 'BLOCK_AND_MANUAL_REVIEW|POST_APPLY_READINESS_FAILED' /tmp/mig029-conflict.log \
+  grep -qE 'BLOCK_AND_MANUAL_REVIEW|POST_APPLY_READINESS_FAILED' ${MIG_TMP}/mig029-conflict.log \
     && ok "L: abort mentions BLOCK/post-apply failure" \
     || bad "L: missing abort reason"
   local conflict_vector conflict_am
@@ -13449,17 +13452,17 @@ CREATE INDEX idx_messages_search ON office_messages
 SQL
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >/tmp/preflight029-partial.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >${MIG_TMP}/preflight029-partial.log 2>&1
   set -e
-  grep -q 'PARTIAL_INDEX' /tmp/preflight029-partial.log \
+  grep -q 'PARTIAL_INDEX' ${MIG_TMP}/preflight029-partial.log \
     && ok "M0: preflight BLOCK partial GIN" \
     || bad "M0: missing PARTIAL_INDEX reason"
-  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' /tmp/preflight029-partial.log \
+  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight029-partial.log \
     && ok "M0: chosen_action BLOCK for partial GIN" \
     || bad "M0: not blocked"
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_029" >/tmp/mig029-partial.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_029" >${MIG_TMP}/mig029-partial.log 2>&1
   local rc_partial=$?
   set -e
   [[ "$rc_partial" -ne 0 ]] && ok "M: migration aborts on partial GIN" || bad "M: should abort"
@@ -13496,17 +13499,17 @@ CREATE INDEX idx_messages_search ON office_messages USING gin (search_vector);
 SQL
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >/tmp/preflight029-wrongexpr.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >${MIG_TMP}/preflight029-wrongexpr.log 2>&1
   set -e
-  grep -q 'WRONG_GENERATED_EXPRESSION' /tmp/preflight029-wrongexpr.log \
+  grep -q 'WRONG_GENERATED_EXPRESSION' ${MIG_TMP}/preflight029-wrongexpr.log \
     && ok "N0: preflight BLOCK wrong-expression generated vector" \
     || bad "N0: missing WRONG_GENERATED_EXPRESSION"
-  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' /tmp/preflight029-wrongexpr.log \
+  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight029-wrongexpr.log \
     && ok "N0: chosen_action BLOCK" \
     || bad "N0: not blocked"
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_029" >/tmp/mig029-wrongexpr.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_029" >${MIG_TMP}/mig029-wrongexpr.log 2>&1
   local rc_wexpr=$?
   set -e
   [[ "$rc_wexpr" -ne 0 ]] && ok "N: migration aborts on wrong expression" || bad "N: should abort"
@@ -13544,11 +13547,11 @@ CREATE INDEX idx_messages_search ON office_messages USING gin (search_vector);
 SQL
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >/tmp/preflight029-stored.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_029" >${MIG_TMP}/preflight029-stored.log 2>&1
   set -e
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight029-stored.log \
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight029-stored.log \
     && ok "O: correct stored generated vector + valid GIN remains ALREADY_CORRECT" \
-    || bad "O: chosen_action=$(grep chosen_action /tmp/preflight029-stored.log | tail -1)"
+    || bad "O: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight029-stored.log | tail -1)"
   apply_migration_029
   ok "O: migration 029 no-op on STORED+GIN ready shape"
   local att_gen
@@ -13598,11 +13601,11 @@ SQL
   [[ "$pre_udt" == "int4" ]] && ok "A pre: case_id is INTEGER" || bad "A pre: case_id udt=$pre_udt"
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_030" >/tmp/preflight030-int.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_030" >${MIG_TMP}/preflight030-int.log 2>&1
   set -e
-  grep -q 'chosen_action=SAFE_CONVERT_INTEGER_TO_TEXT' /tmp/preflight030-int.log \
+  grep -q 'chosen_action=SAFE_CONVERT_INTEGER_TO_TEXT' ${MIG_TMP}/preflight030-int.log \
     && ok "A0: preflight SAFE_CONVERT_INTEGER_TO_TEXT" \
-    || bad "A0: chosen_action=$(grep chosen_action /tmp/preflight030-int.log | tail -1)"
+    || bad "A0: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight030-int.log | tail -1)"
 
   apply_migration_030
 
@@ -13637,11 +13640,11 @@ SQL
   ok "A: re-apply 030 on converted TEXT succeeded (idempotent)"
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_030" >/tmp/preflight030-after-a.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_030" >${MIG_TMP}/preflight030-after-a.log 2>&1
   set -e
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight030-after-a.log \
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight030-after-a.log \
     && ok "A: post-apply preflight ALREADY_CORRECT" \
-    || bad "A: post chosen_action=$(grep chosen_action /tmp/preflight030-after-a.log | tail -1)"
+    || bad "A: post chosen_action=$(grep chosen_action ${MIG_TMP}/preflight030-after-a.log | tail -1)"
 
   # TEXT-to-TEXT join works for UUID case_id after convert
   psql_db <<SQL >/dev/null
@@ -13681,11 +13684,11 @@ VALUES ('oa', 'keep', 'b', 'u1', 'sent', '42');
 SQL
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_030" >/tmp/preflight030-text.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_030" >${MIG_TMP}/preflight030-text.log 2>&1
   set -e
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight030-text.log \
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight030-text.log \
     && ok "B: already-TEXT preflight ALREADY_CORRECT" \
-    || bad "B: chosen_action=$(grep chosen_action /tmp/preflight030-text.log | tail -1)"
+    || bad "B: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight030-text.log | tail -1)"
 
   apply_migration_030
   local keep_val
@@ -13713,21 +13716,21 @@ CREATE TABLE office_messages (
 SQL
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_030" >/tmp/preflight030-block.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_030" >${MIG_TMP}/preflight030-block.log 2>&1
   set -e
-  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' /tmp/preflight030-block.log \
+  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight030-block.log \
     && ok "C0: unexpected type preflight BLOCK" \
-    || bad "C0: chosen_action=$(grep chosen_action /tmp/preflight030-block.log | tail -1)"
-  grep -q 'UNEXPECTED_CASE_ID_TYPE' /tmp/preflight030-block.log \
+    || bad "C0: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight030-block.log | tail -1)"
+  grep -q 'UNEXPECTED_CASE_ID_TYPE' ${MIG_TMP}/preflight030-block.log \
     && ok "C0: reason_code UNEXPECTED_CASE_ID_TYPE" \
     || bad "C0: missing UNEXPECTED_CASE_ID_TYPE"
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_030" >/tmp/mig030-block.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_030" >${MIG_TMP}/mig030-block.log 2>&1
   local block_rc=$?
   set -e
   [[ "$block_rc" -ne 0 ]] && ok "C: migration 030 aborts on unexpected type" || bad "C: migration should abort"
-  grep -q 'BLOCK_AND_MANUAL_REVIEW' /tmp/mig030-block.log \
+  grep -q 'BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/mig030-block.log \
     && ok "C: RAISE EXCEPTION mentions BLOCK_AND_MANUAL_REVIEW" \
     || bad "C: missing BLOCK message"
 
@@ -13763,13 +13766,13 @@ VALUES ('${OFFICE_B}', 'cross-office', 'b', 'u2', 'U2', 'sent', '${CASE_UUID}');
 SQL
 
   set +e
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_030" >/tmp/preflight030-cross.log 2>&1
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_030" >${MIG_TMP}/preflight030-cross.log 2>&1
   set -e
-  grep -q 'cross_office_matches' /tmp/preflight030-cross.log \
+  grep -q 'cross_office_matches' ${MIG_TMP}/preflight030-cross.log \
     && ok "D: preflight reports cross_office_matches" \
     || bad "D: missing cross_office_matches"
   grep -qiE 'CROSS_OFFICE_MATCHES_PRESENT|cross_office_matches require manual review|WARNING cross_office' \
-    /tmp/preflight030-cross.log \
+    ${MIG_TMP}/preflight030-cross.log \
     && ok "D: cross-office surfaced for manual review" \
     || bad "D: cross-office warning missing"
 
@@ -13803,11 +13806,11 @@ scenario_migration_031_message_conversations() {
   # A0: preflight on absent tables
   setup_db "mig031_preflight_absent"
   trap teardown_db EXIT
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >/tmp/preflight031-absent.log 2>&1
-  grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight031-absent.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >${MIG_TMP}/preflight031-absent.log 2>&1
+  grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight031-absent.log \
     && ok "A0: chosen_action=SAFE_AUTO_REPAIR (tables missing)" \
     || bad "A0: missing SAFE_AUTO_REPAIR for absent tables"
-  grep -q 'reason_code=TABLE_MISSING' /tmp/preflight031-absent.log \
+  grep -q 'reason_code=TABLE_MISSING' ${MIG_TMP}/preflight031-absent.log \
     && ok "A0: reason_code=TABLE_MISSING" \
     || bad "A0: reason_code TABLE_MISSING missing"
   trap - EXIT
@@ -13877,8 +13880,8 @@ scenario_migration_031_message_conversations() {
   apply_migration_031
   ok "A: re-run 031 idempotent"
 
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >/tmp/preflight031-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight031-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >${MIG_TMP}/preflight031-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight031-ready.log \
     && ok "A: preflight ALREADY_CORRECT after apply" \
     || bad "A: preflight not ALREADY_CORRECT"
   trap - EXIT
@@ -13910,8 +13913,8 @@ scenario_migration_031_message_conversations() {
       UNIQUE (conversation_id, user_id)
     );
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >/tmp/preflight031-case.log 2>&1
-  grep -q 'reason_code=CASE_ID_MISSING' /tmp/preflight031-case.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >${MIG_TMP}/preflight031-case.log 2>&1
+  grep -q 'reason_code=CASE_ID_MISSING' ${MIG_TMP}/preflight031-case.log \
     && ok "B: preflight CASE_ID_MISSING" \
     || bad "B: expected CASE_ID_MISSING"
   apply_migration_031
@@ -13975,10 +13978,10 @@ scenario_migration_031_message_conversations() {
       ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'o1', 'u1'),
       ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'o1', 'u1');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_031" >/tmp/mig031-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_031" >${MIG_TMP}/mig031-dup.log 2>&1; then
     bad "D: 031 should BLOCK on duplicate membership"
   else
-    grep -q 'DUPLICATE_MEMBERSHIP' /tmp/mig031-dup.log \
+    grep -q 'DUPLICATE_MEMBERSHIP' ${MIG_TMP}/mig031-dup.log \
       && ok "D: BLOCK DUPLICATE_MEMBERSHIP" \
       || bad "D: missing DUPLICATE_MEMBERSHIP in error"
   fi
@@ -14012,10 +14015,10 @@ scenario_migration_031_message_conversations() {
     );
     CREATE INDEX idx_convs_case_id ON message_conversations (case_id);
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_031" >/tmp/mig031-idx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_031" >${MIG_TMP}/mig031-idx.log 2>&1; then
     bad "E: 031 should BLOCK on incompatible idx_convs_case_id"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig031-idx.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig031-idx.log \
       && ok "E: BLOCK INCOMPATIBLE_INDEX" \
       || bad "E: missing INCOMPATIBLE_INDEX"
   fi
@@ -14050,8 +14053,8 @@ scenario_migration_031_message_conversations() {
     INSERT INTO conversation_members (conversation_id, office_id, user_id)
     VALUES ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'o1', 'u1');
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_031" >/tmp/mig031-orphan.log 2>&1; then
-    grep -q 'FK_DEFERRED_ORPHANS\|DEFERRED\|fk_status=DEFERRED' /tmp/mig031-orphan.log \
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_031" >${MIG_TMP}/mig031-orphan.log 2>&1; then
+    grep -q 'FK_DEFERRED_ORPHANS\|DEFERRED\|fk_status=DEFERRED' ${MIG_TMP}/mig031-orphan.log \
       && ok "F: apply with orphans; FK deferred surfaced" \
       || ok "F: apply with orphans succeeded (FK deferred)"
     local fk_present
@@ -14064,7 +14067,7 @@ scenario_migration_031_message_conversations() {
     [[ "$fk_present" == "f" ]] && ok "F: FK not installed when orphans present" || bad "F: FK unexpectedly installed"
   else
     bad "F: 031 should succeed with FK deferred on orphans"
-    tail -30 /tmp/mig031-orphan.log
+    tail -30 ${MIG_TMP}/mig031-orphan.log
   fi
   trap - EXIT
   teardown_db
@@ -14098,11 +14101,11 @@ scenario_migration_031_message_conversations() {
       UNIQUE (conversation_id, user_id)
     );
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >/tmp/preflight031-badtype.log 2>&1
-  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' /tmp/preflight031-badtype.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >${MIG_TMP}/preflight031-badtype.log 2>&1
+  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight031-badtype.log \
     && ok "H1: preflight BLOCK on wrong office_id type" \
-    || bad "H1: chosen_action=$(grep chosen_action /tmp/preflight031-badtype.log | tail -1)"
-  grep -q 'reason_code=INCOMPATIBLE_TYPE' /tmp/preflight031-badtype.log \
+    || bad "H1: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight031-badtype.log | tail -1)"
+  grep -q 'reason_code=INCOMPATIBLE_TYPE' ${MIG_TMP}/preflight031-badtype.log \
     && ok "H1: reason_code=INCOMPATIBLE_TYPE" \
     || bad "H1: missing INCOMPATIBLE_TYPE"
   trap - EXIT
@@ -14119,15 +14122,15 @@ scenario_migration_031_message_conversations() {
     ALTER TABLE conversation_members DROP CONSTRAINT IF EXISTS conversation_members_conversation_id_user_id_key;
     CREATE UNIQUE INDEX conversation_members_wrong_unique ON conversation_members (user_id, office_id);
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >/tmp/preflight031-wronguniq.log 2>&1
-  if grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight031-wronguniq.log; then
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >${MIG_TMP}/preflight031-wronguniq.log 2>&1
+  if grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight031-wronguniq.log; then
     bad "H2: wrong two-col unique must not be ALREADY_CORRECT"
   else
     ok "H2: wrong two-col unique is not ALREADY_CORRECT"
   fi
-  grep -qE 'chosen_action=SAFE_AUTO_REPAIR|chosen_action=BLOCK_AND_MANUAL_REVIEW' /tmp/preflight031-wronguniq.log \
+  grep -qE 'chosen_action=SAFE_AUTO_REPAIR|chosen_action=BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight031-wronguniq.log \
     && ok "H2: preflight SAFE or BLOCK for wrong unique" \
-    || bad "H2: unexpected action $(grep chosen_action /tmp/preflight031-wronguniq.log | tail -1)"
+    || bad "H2: unexpected action $(grep chosen_action ${MIG_TMP}/preflight031-wronguniq.log | tail -1)"
   # Apply should add correct UNIQUE arbiter
   apply_migration_031
   local arbiter_ok
@@ -14149,15 +14152,15 @@ scenario_migration_031_message_conversations() {
   apply_migration_016
   apply_migration_031
   psql_db -v ON_ERROR_STOP=1 -c "DROP INDEX IF EXISTS idx_conv_updated;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >/tmp/preflight031-missingidx.log 2>&1
-  if grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight031-missingidx.log; then
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >${MIG_TMP}/preflight031-missingidx.log 2>&1
+  if grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight031-missingidx.log; then
     bad "H3: missing idx_conv_updated must not be ALREADY_CORRECT"
   else
     ok "H3: missing required index is not ALREADY_CORRECT"
   fi
-  grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight031-missingidx.log \
+  grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight031-missingidx.log \
     && ok "H3: SAFE_AUTO_REPAIR to recreate missing index" \
-    || bad "H3: chosen_action=$(grep chosen_action /tmp/preflight031-missingidx.log | tail -1)"
+    || bad "H3: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight031-missingidx.log | tail -1)"
   trap - EXIT
   teardown_db
 
@@ -14171,16 +14174,16 @@ scenario_migration_031_message_conversations() {
     DROP INDEX idx_conv_office;
     CREATE INDEX idx_conv_office ON message_conversations (title);
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >/tmp/preflight031-badofficeidx.log 2>&1
-  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' /tmp/preflight031-badofficeidx.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >${MIG_TMP}/preflight031-badofficeidx.log 2>&1
+  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight031-badofficeidx.log \
     && ok "H4: preflight BLOCK wrong idx_conv_office" \
-    || bad "H4: chosen_action=$(grep chosen_action /tmp/preflight031-badofficeidx.log | tail -1)"
-  grep -q 'INCOMPATIBLE_INDEX' /tmp/preflight031-badofficeidx.log \
+    || bad "H4: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight031-badofficeidx.log | tail -1)"
+  grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/preflight031-badofficeidx.log \
     && ok "H4: reason INCOMPATIBLE_INDEX" || bad "H4: missing INCOMPATIBLE_INDEX"
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_031" >/tmp/mig031-badofficeidx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_031" >${MIG_TMP}/mig031-badofficeidx.log 2>&1; then
     bad "H4: migration should BLOCK wrong idx_conv_office"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig031-badofficeidx.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig031-badofficeidx.log \
       && ok "H4: migration BLOCK wrong idx_conv_office" || bad "H4: mig missing INCOMPATIBLE_INDEX"
   fi
   trap - EXIT
@@ -14196,14 +14199,14 @@ scenario_migration_031_message_conversations() {
     DROP INDEX idx_conv_updated;
     CREATE INDEX idx_conv_updated ON message_conversations (office_id, updated_at ASC);
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >/tmp/preflight031-badupdated.log 2>&1
-  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' /tmp/preflight031-badupdated.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >${MIG_TMP}/preflight031-badupdated.log 2>&1
+  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight031-badupdated.log \
     && ok "H5: preflight BLOCK wrong idx_conv_updated ASC" \
-    || bad "H5: chosen_action=$(grep chosen_action /tmp/preflight031-badupdated.log | tail -1)"
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_031" >/tmp/mig031-badupdated.log 2>&1; then
+    || bad "H5: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight031-badupdated.log | tail -1)"
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_031" >${MIG_TMP}/mig031-badupdated.log 2>&1; then
     bad "H5: migration should BLOCK ASC idx_conv_updated"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig031-badupdated.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig031-badupdated.log \
       && ok "H5: migration BLOCK ASC idx_conv_updated" || bad "H5: mig missing INCOMPATIBLE_INDEX"
   fi
   trap - EXIT
@@ -14219,14 +14222,14 @@ scenario_migration_031_message_conversations() {
     DROP INDEX idx_conv_members_user;
     CREATE INDEX idx_conv_members_user ON conversation_members (office_id, user_id);
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >/tmp/preflight031-badmuser.log 2>&1
-  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' /tmp/preflight031-badmuser.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >${MIG_TMP}/preflight031-badmuser.log 2>&1
+  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight031-badmuser.log \
     && ok "H6: preflight BLOCK wrong idx_conv_members_user" \
-    || bad "H6: chosen_action=$(grep chosen_action /tmp/preflight031-badmuser.log | tail -1)"
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_031" >/tmp/mig031-badmuser.log 2>&1; then
+    || bad "H6: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight031-badmuser.log | tail -1)"
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_031" >${MIG_TMP}/mig031-badmuser.log 2>&1; then
     bad "H6: migration should BLOCK wrong members index"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig031-badmuser.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig031-badmuser.log \
       && ok "H6: migration BLOCK wrong members index" || bad "H6: mig missing INCOMPATIBLE_INDEX"
   fi
   trap - EXIT
@@ -14262,13 +14265,13 @@ scenario_migration_031_message_conversations() {
       ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'o1', 'u1'),
       ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'o1', 'u1');
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >/tmp/preflight031-casedup.log 2>&1
-  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' /tmp/preflight031-casedup.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >${MIG_TMP}/preflight031-casedup.log 2>&1
+  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight031-casedup.log \
     && ok "H7: missing case_id + dups => BLOCK (not SAFE)" \
-    || bad "H7: chosen_action=$(grep chosen_action /tmp/preflight031-casedup.log | tail -1)"
-  grep -q 'DUPLICATE_MEMBERSHIP' /tmp/preflight031-casedup.log \
+    || bad "H7: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight031-casedup.log | tail -1)"
+  grep -q 'DUPLICATE_MEMBERSHIP' ${MIG_TMP}/preflight031-casedup.log \
     && ok "H7: reason DUPLICATE_MEMBERSHIP" || bad "H7: missing DUPLICATE_MEMBERSHIP"
-  grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight031-casedup.log \
+  grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight031-casedup.log \
     && bad "H7: must not claim SAFE_AUTO_REPAIR" || ok "H7: not SAFE_AUTO_REPAIR"
   trap - EXIT
   teardown_db
@@ -14288,13 +14291,13 @@ scenario_migration_031_message_conversations() {
       joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >/tmp/preflight031-missingbad.log 2>&1
-  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' /tmp/preflight031-missingbad.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >${MIG_TMP}/preflight031-missingbad.log 2>&1
+  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight031-missingbad.log \
     && ok "H8: table missing + bad type => BLOCK" \
-    || bad "H8: chosen_action=$(grep chosen_action /tmp/preflight031-missingbad.log | tail -1)"
-  grep -q 'INCOMPATIBLE_TYPE' /tmp/preflight031-missingbad.log \
+    || bad "H8: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight031-missingbad.log | tail -1)"
+  grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/preflight031-missingbad.log \
     && ok "H8: reason INCOMPATIBLE_TYPE" || bad "H8: missing INCOMPATIBLE_TYPE"
-  grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight031-missingbad.log \
+  grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight031-missingbad.log \
     && bad "H8: must not short-circuit to SAFE" || ok "H8: not SAFE short-circuit"
   trap - EXIT
   teardown_db
@@ -14327,11 +14330,11 @@ scenario_migration_031_message_conversations() {
     INSERT INTO message_conversations (id, office_id, type, created_by)
     VALUES ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', NULL, 'direct', 'u1');
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >/tmp/preflight031-nullreq.log 2>&1
-  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' /tmp/preflight031-nullreq.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >${MIG_TMP}/preflight031-nullreq.log 2>&1
+  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight031-nullreq.log \
     && ok "H9: NULL required identifier => BLOCK" \
-    || bad "H9: chosen_action=$(grep chosen_action /tmp/preflight031-nullreq.log | tail -1)"
-  grep -q 'NULL_REQUIRED_IDENTIFIERS' /tmp/preflight031-nullreq.log \
+    || bad "H9: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight031-nullreq.log | tail -1)"
+  grep -q 'NULL_REQUIRED_IDENTIFIERS' ${MIG_TMP}/preflight031-nullreq.log \
     && ok "H9: reason NULL_REQUIRED_IDENTIFIERS" || bad "H9: missing NULL_REQUIRED_IDENTIFIERS"
   trap - EXIT
   teardown_db
@@ -14369,13 +14372,13 @@ scenario_migration_031_message_conversations() {
     INSERT INTO conversation_members (conversation_id, office_id, user_id, role)
     VALUES ('ffffffff-ffff-ffff-ffff-ffffffffffff', 'o1', 'u1', 'admin');
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >/tmp/preflight031-setnn.log 2>&1
-  grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight031-setnn.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >${MIG_TMP}/preflight031-setnn.log 2>&1
+  grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight031-setnn.log \
     && ok "H10: nullable clean columns => SAFE_AUTO_REPAIR" \
-    || bad "H10: chosen_action=$(grep chosen_action /tmp/preflight031-setnn.log | tail -1)"
-  grep -qE 'SET_NOT_NULL_PENDING|PARTIAL_SCHEMA' /tmp/preflight031-setnn.log \
+    || bad "H10: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight031-setnn.log | tail -1)"
+  grep -qE 'SET_NOT_NULL_PENDING|PARTIAL_SCHEMA' ${MIG_TMP}/preflight031-setnn.log \
     && ok "H10: reason SET_NOT_NULL_PENDING or PARTIAL_SCHEMA" \
-    || bad "H10: unexpected reason $(grep reason_code /tmp/preflight031-setnn.log | tail -1)"
+    || bad "H10: unexpected reason $(grep reason_code ${MIG_TMP}/preflight031-setnn.log | tail -1)"
   apply_migration_031
   nn_ok=$(psql_db -At -c "
     SELECT bool_and(a.attnotnull)
@@ -14386,10 +14389,10 @@ scenario_migration_031_message_conversations() {
       AND a.attname IN ('office_id','type','created_by','created_at','updated_at')
       AND NOT a.attisdropped AND a.attnum > 0")
   [[ "$nn_ok" == "t" ]] && ok "H10: migration SET NOT NULL applied" || bad "H10: NOT NULL not set after 031"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >/tmp/preflight031-setnn-after.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight031-setnn-after.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_031" >${MIG_TMP}/preflight031-setnn-after.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight031-setnn-after.log \
     && ok "H10: post-apply ALREADY_CORRECT" \
-    || bad "H10: post chosen_action=$(grep chosen_action /tmp/preflight031-setnn-after.log | tail -1)"
+    || bad "H10: post chosen_action=$(grep chosen_action ${MIG_TMP}/preflight031-setnn-after.log | tail -1)"
   trap - EXIT
   teardown_db
 
@@ -14422,11 +14425,11 @@ scenario_migration_032_gateway_settings() {
   # A0: absent tables
   setup_db "mig032_preflight_absent"
   trap teardown_db EXIT
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >/tmp/preflight032-absent.log 2>&1
-  grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight032-absent.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >${MIG_TMP}/preflight032-absent.log 2>&1
+  grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight032-absent.log \
     && ok "A0: SAFE_AUTO_REPAIR (tables missing)" \
     || bad "A0: missing SAFE_AUTO_REPAIR"
-  grep -q 'reason_code=TABLE_MISSING' /tmp/preflight032-absent.log \
+  grep -q 'reason_code=TABLE_MISSING' ${MIG_TMP}/preflight032-absent.log \
     && ok "A0: TABLE_MISSING" || bad "A0: reason"
   trap - EXIT
   teardown_db
@@ -14469,10 +14472,10 @@ scenario_migration_032_gateway_settings() {
 
   apply_migration_032
   ok "A: re-run 032 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >/tmp/preflight032-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight032-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >${MIG_TMP}/preflight032-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight032-ready.log \
     && ok "A: preflight ALREADY_CORRECT" \
-    || bad "A: chosen_action=$(grep chosen_action /tmp/preflight032-ready.log | tail -1)"
+    || bad "A: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight032-ready.log | tail -1)"
   trap - EXIT
   teardown_db
 
@@ -14510,11 +14513,11 @@ scenario_migration_032_gateway_settings() {
     INSERT INTO moyasar_settings (office_id, publishable_key) VALUES ('default', 'legacy-pk');
     INSERT INTO checkout_settings (office_id, public_key) VALUES ('default', 'legacy-pub');
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >/tmp/preflight032-def.log 2>&1
-  grep -qE 'DROP_OFFICE_ID_DEFAULT|SAFE_AUTO_REPAIR' /tmp/preflight032-def.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >${MIG_TMP}/preflight032-def.log 2>&1
+  grep -qE 'DROP_OFFICE_ID_DEFAULT|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight032-def.log \
     && ok "B: preflight SAFE for DROP DEFAULT" \
-    || bad "B: chosen_action=$(grep chosen_action /tmp/preflight032-def.log | tail -1)"
-  grep -q 'legacy_office_id_default_rows=' /tmp/preflight032-def.log \
+    || bad "B: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight032-def.log | tail -1)"
+  grep -q 'legacy_office_id_default_rows=' ${MIG_TMP}/preflight032-def.log \
     && ok "B: legacy default rows reported" \
     || bad "B: missing legacy default count"
   apply_migration_032
@@ -14597,15 +14600,15 @@ scenario_migration_032_gateway_settings() {
     );
     INSERT INTO moyasar_settings (office_id) VALUES ('o1'), ('o1');
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >/tmp/preflight032-dup.log 2>&1
-  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' /tmp/preflight032-dup.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >${MIG_TMP}/preflight032-dup.log 2>&1
+  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight032-dup.log \
     && ok "D: preflight BLOCK duplicates" || bad "D: preflight action"
-  grep -q 'DUPLICATE_OFFICE_ID' /tmp/preflight032-dup.log \
+  grep -q 'DUPLICATE_OFFICE_ID' ${MIG_TMP}/preflight032-dup.log \
     && ok "D: reason DUPLICATE_OFFICE_ID" || bad "D: reason"
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_032" >/tmp/mig032-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_032" >${MIG_TMP}/mig032-dup.log 2>&1; then
     bad "D: 032 should BLOCK on duplicates"
   else
-    grep -q 'DUPLICATE_OFFICE_ID' /tmp/mig032-dup.log \
+    grep -q 'DUPLICATE_OFFICE_ID' ${MIG_TMP}/mig032-dup.log \
       && ok "D: migration BLOCK DUPLICATE_OFFICE_ID" || bad "D: mig reason"
   fi
   trap - EXIT
@@ -14643,13 +14646,13 @@ scenario_migration_032_gateway_settings() {
     );
     INSERT INTO moyasar_settings (office_id) VALUES (NULL);
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >/tmp/preflight032-null.log 2>&1
-  grep -q 'NULL_OFFICE_ID' /tmp/preflight032-null.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >${MIG_TMP}/preflight032-null.log 2>&1
+  grep -q 'NULL_OFFICE_ID' ${MIG_TMP}/preflight032-null.log \
     && ok "E: preflight NULL_OFFICE_ID" || bad "E: preflight"
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_032" >/tmp/mig032-null.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_032" >${MIG_TMP}/mig032-null.log 2>&1; then
     bad "E: 032 should BLOCK on NULL office_id"
   else
-    grep -q 'NULL_OFFICE_ID' /tmp/mig032-null.log \
+    grep -q 'NULL_OFFICE_ID' ${MIG_TMP}/mig032-null.log \
       && ok "E: migration BLOCK NULL_OFFICE_ID" || bad "E: mig reason"
   fi
   trap - EXIT
@@ -14686,13 +14689,13 @@ scenario_migration_032_gateway_settings() {
       UNIQUE (office_id)
     );
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >/tmp/preflight032-type.log 2>&1
-  grep -q 'INCOMPATIBLE_TYPE' /tmp/preflight032-type.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >${MIG_TMP}/preflight032-type.log 2>&1
+  grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/preflight032-type.log \
     && ok "F: preflight INCOMPATIBLE_TYPE" || bad "F: preflight"
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_032" >/tmp/mig032-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_032" >${MIG_TMP}/mig032-type.log 2>&1; then
     bad "F: 032 should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig032-type.log \
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig032-type.log \
       && ok "F: migration BLOCK INCOMPATIBLE_TYPE" || bad "F: mig reason"
   fi
   trap - EXIT
@@ -14708,13 +14711,13 @@ scenario_migration_032_gateway_settings() {
     ALTER TABLE moyasar_settings DROP CONSTRAINT IF EXISTS moyasar_settings_office_id_key;
     ALTER TABLE moyasar_settings ADD CONSTRAINT moyasar_settings_office_id_key UNIQUE (office_id, enabled);
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >/tmp/preflight032-wuniq.log 2>&1
-  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' /tmp/preflight032-wuniq.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >${MIG_TMP}/preflight032-wuniq.log 2>&1
+  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight032-wuniq.log \
     && ok "G: preflight BLOCK wrong UNIQUE" || bad "G: preflight action"
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_032" >/tmp/mig032-wuniq.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_032" >${MIG_TMP}/mig032-wuniq.log 2>&1; then
     bad "G: 032 should BLOCK wrong UNIQUE shape"
   else
-    grep -q 'INCOMPATIBLE_UNIQUE' /tmp/mig032-wuniq.log \
+    grep -q 'INCOMPATIBLE_UNIQUE' ${MIG_TMP}/mig032-wuniq.log \
       && ok "G: migration BLOCK INCOMPATIBLE_UNIQUE" || bad "G: mig reason"
   fi
   trap - EXIT
@@ -14774,11 +14777,11 @@ scenario_migration_032_gateway_settings() {
       UNIQUE (office_id)
     );
   " >/dev/null
-  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >/tmp/preflight032-miss-office.log 2>&1; then
-    grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight032-miss-office.log \
+  if psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >${MIG_TMP}/preflight032-miss-office.log 2>&1; then
+    grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight032-miss-office.log \
       && ok "I: missing office_id → SAFE_AUTO_REPAIR" \
-      || bad "I: action=$(grep chosen_action /tmp/preflight032-miss-office.log | tail -1)"
-    grep -qE 'PARTIAL_SCHEMA|missing_col=.*office_id' /tmp/preflight032-miss-office.log \
+      || bad "I: action=$(grep chosen_action ${MIG_TMP}/preflight032-miss-office.log | tail -1)"
+    grep -qE 'PARTIAL_SCHEMA|missing_col=.*office_id' ${MIG_TMP}/preflight032-miss-office.log \
       && ok "I: reason PARTIAL_SCHEMA / office_id missing" || bad "I: reason"
   else
     bad "I: preflight crashed on missing office_id"
@@ -14826,13 +14829,13 @@ scenario_migration_032_gateway_settings() {
       UNIQUE (office_id)
     );
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >/tmp/preflight032-miss-def.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight032-miss-def.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >${MIG_TMP}/preflight032-miss-def.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight032-miss-def.log \
     && bad "J: missing defaults must not be ALREADY_CORRECT" \
     || ok "J: missing defaults not ALREADY_CORRECT"
-  grep -qE 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight032-miss-def.log \
+  grep -qE 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight032-miss-def.log \
     && ok "J: SAFE_AUTO_REPAIR for missing defaults" || bad "J: action"
-  grep -q 'MISSING_COLUMN_DEFAULTS' /tmp/preflight032-miss-def.log \
+  grep -q 'MISSING_COLUMN_DEFAULTS' ${MIG_TMP}/preflight032-miss-def.log \
     && ok "J: reason MISSING_COLUMN_DEFAULTS" || bad "J: reason"
   # M: 032 repairs missing safe defaults
   apply_migration_032
@@ -14855,8 +14858,8 @@ scenario_migration_032_gateway_settings() {
   psql_db -v ON_ERROR_STOP=1 -c "
     INSERT INTO moyasar_settings (office_id, publishable_key) VALUES ('office-repair', 'pk');
   " >/dev/null && ok "M: INSERT without id/timestamps works" || bad "M: INSERT failed"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >/tmp/preflight032-repaired.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight032-repaired.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_032" >${MIG_TMP}/preflight032-repaired.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight032-repaired.log \
     && ok "M: post-repair preflight ALREADY_CORRECT" || bad "M: post-repair action"
   trap - EXIT
   teardown_db
@@ -14874,10 +14877,10 @@ scenario_migration_032_gateway_settings() {
   # Re-run only the post-apply readiness DO from migration 032 (between marker and COMMIT)
   if awk '/Post-apply readiness gate/,/^COMMIT;/' "$MIGRATION_032" \
       | head -n -1 \
-      | psql_db -v ON_ERROR_STOP=1 -f - >/tmp/mig032-postapply-id.log 2>&1; then
+      | psql_db -v ON_ERROR_STOP=1 -f - >${MIG_TMP}/mig032-postapply-id.log 2>&1; then
     bad "N: post-apply should FAIL without id DEFAULT"
   else
-    grep -qE 'POST_APPLY_READINESS_FAILED.*id DEFAULT|id DEFAULT gen_random_uuid' /tmp/mig032-postapply-id.log \
+    grep -qE 'POST_APPLY_READINESS_FAILED.*id DEFAULT|id DEFAULT gen_random_uuid' ${MIG_TMP}/mig032-postapply-id.log \
       && ok "N: post-apply fails without id DEFAULT" || bad "N: unexpected failure reason"
   fi
   trap - EXIT
@@ -14888,27 +14891,27 @@ scenario_migration_032_gateway_settings() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/verify032-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/verify032-present.log 2>&1; then
     ok "O: verify-schema passes with gateway settings present"
   else
-    bad "O: verify-schema failed after full chain"; tail -30 /tmp/verify032-present.log
+    bad "O: verify-schema failed after full chain"; tail -30 ${MIG_TMP}/verify032-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "
     DROP TABLE IF EXISTS moyasar_settings CASCADE;
     DROP TABLE IF EXISTS checkout_settings CASCADE;
   " >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/verify032-absent.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/verify032-absent.log 2>&1; then
     bad "O: verify-schema should FAIL without gateway settings tables"
   else
-    grep -qE 'moyasar_settings|checkout_settings' /tmp/verify032-absent.log \
+    grep -qE 'moyasar_settings|checkout_settings' ${MIG_TMP}/verify032-absent.log \
       && ok "O: verify-schema reports missing gateway tables" \
       || bad "O: missing table names not reported"
   fi
   apply_migration_032
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/verify032-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/verify032-restored.log 2>&1; then
     ok "O: verify-schema passes after 032 restore"
   else
-    bad "O: verify-schema failed after 032 restore"; tail -30 /tmp/verify032-restored.log
+    bad "O: verify-schema failed after 032 restore"; tail -30 ${MIG_TMP}/verify032-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -14924,11 +14927,11 @@ scenario_migration_033_document_v2() {
   setup_db "mig033_preflight_absent"
   trap teardown_db EXIT
   apply_migrations_base
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-absent.log 2>&1
-  grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight033-absent.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-absent.log 2>&1
+  grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight033-absent.log \
     && ok "A0: SAFE_AUTO_REPAIR (V2 tables missing)" \
     || bad "A0: missing SAFE_AUTO_REPAIR"
-  grep -q 'reason_code=TABLE_MISSING' /tmp/preflight033-absent.log \
+  grep -q 'reason_code=TABLE_MISSING' ${MIG_TMP}/preflight033-absent.log \
     && ok "A0: TABLE_MISSING" || bad "A0: reason"
   trap - EXIT
   teardown_db
@@ -14965,10 +14968,10 @@ scenario_migration_033_document_v2() {
   ok "A: re-run 033 idempotent"
   seed_cnt=$(psql_db -At -c "SELECT COUNT(*) FROM document_retention_policies WHERE office_id='__default__'")
   [[ "$seed_cnt" -ge 13 ]] && ok "A: __default__ seed idempotent ($seed_cnt)" || bad "A: seed after reapply=$seed_cnt"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-ready.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight033-ready.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-ready.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight033-ready.log \
     && ok "A: preflight ALREADY_CORRECT" \
-    || bad "A: chosen_action=$(grep chosen_action /tmp/preflight033-ready.log | tail -1)"
+    || bad "A: chosen_action=$(grep chosen_action ${MIG_TMP}/preflight033-ready.log | tail -1)"
   trap - EXIT
   teardown_db
 
@@ -14978,8 +14981,8 @@ scenario_migration_033_document_v2() {
   apply_migrations_base
   apply_migration_033
   psql_db -v ON_ERROR_STOP=1 -c "ALTER TABLE documents DROP COLUMN IF EXISTS file_size;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-misscol.log 2>&1
-  grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight033-misscol.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-misscol.log 2>&1
+  grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight033-misscol.log \
     && ok "B: missing file_size → SAFE_AUTO_REPAIR" || bad "B: preflight action"
   apply_migration_033
   has_fs=$(psql_db -At -c "
@@ -14995,8 +14998,8 @@ scenario_migration_033_document_v2() {
   apply_migrations_base
   apply_migration_033
   psql_db -v ON_ERROR_STOP=1 -c "DROP TABLE document_versions CASCADE;" >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-misstbl.log 2>&1
-  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' /tmp/preflight033-misstbl.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-misstbl.log 2>&1
+  grep -q 'TABLE_MISSING\|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight033-misstbl.log \
     && ok "C: missing document_versions → SAFE" || bad "C: preflight"
   apply_migration_033
   local dv_ok
@@ -15014,13 +15017,13 @@ scenario_migration_033_document_v2() {
     ALTER TABLE documents DROP COLUMN IF EXISTS file_size;
     ALTER TABLE documents ADD COLUMN file_size TEXT;
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-type.log 2>&1
-  grep -q 'INCOMPATIBLE_TYPE' /tmp/preflight033-type.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-type.log 2>&1
+  grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/preflight033-type.log \
     && ok "D: preflight INCOMPATIBLE_TYPE" || bad "D: preflight"
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_033" >/tmp/mig033-type.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_033" >${MIG_TMP}/mig033-type.log 2>&1; then
     bad "D: 033 should BLOCK incompatible type"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig033-type.log \
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig033-type.log \
       && ok "D: migration BLOCK INCOMPATIBLE_TYPE" || bad "D: mig reason"
   fi
   trap - EXIT
@@ -15036,13 +15039,13 @@ scenario_migration_033_document_v2() {
     INSERT INTO document_versions (document_id, office_id, version_number)
     VALUES ('doc-1', NULL, 1);
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-null.log 2>&1
-  grep -q 'NULL_REQUIRED' /tmp/preflight033-null.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-null.log 2>&1
+  grep -q 'NULL_REQUIRED' ${MIG_TMP}/preflight033-null.log \
     && ok "E: preflight NULL_REQUIRED" || bad "E: preflight"
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_033" >/tmp/mig033-null.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_033" >${MIG_TMP}/mig033-null.log 2>&1; then
     bad "E: 033 should BLOCK on NULL office_id"
   else
-    grep -q 'NULL_REQUIRED' /tmp/mig033-null.log \
+    grep -q 'NULL_REQUIRED' ${MIG_TMP}/mig033-null.log \
       && ok "E: migration BLOCK NULL_REQUIRED" || bad "E: mig reason"
   fi
   trap - EXIT
@@ -15063,20 +15066,20 @@ scenario_migration_033_document_v2() {
     );
   " >/dev/null
   # Create other required objects minimally so PK check is reached for document_versions
-  apply_migration_033 >/tmp/mig033-pk.log 2>&1 || true
-  if grep -q 'INCOMPATIBLE_PK' /tmp/mig033-pk.log; then
+  apply_migration_033 >${MIG_TMP}/mig033-pk.log 2>&1 || true
+  if grep -q 'INCOMPATIBLE_PK' ${MIG_TMP}/mig033-pk.log; then
     ok "F: migration BLOCK INCOMPATIBLE_PK"
   else
     # If apply somehow succeeded, fail
-    if grep -q 'COMMIT' /tmp/mig033-pk.log 2>/dev/null && ! grep -qi 'ERROR\|EXCEPTION\|BLOCK' /tmp/mig033-pk.log; then
+    if grep -q 'COMMIT' ${MIG_TMP}/mig033-pk.log 2>/dev/null && ! grep -qi 'ERROR\|EXCEPTION\|BLOCK' ${MIG_TMP}/mig033-pk.log; then
       bad "F: 033 should BLOCK wrong PK"
     else
-      grep -qE 'INCOMPATIBLE_PK|BLOCK_AND_MANUAL_REVIEW' /tmp/mig033-pk.log \
-        && ok "F: migration BLOCK wrong PK" || bad "F: unexpected=$(tail -5 /tmp/mig033-pk.log)"
+      grep -qE 'INCOMPATIBLE_PK|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/mig033-pk.log \
+        && ok "F: migration BLOCK wrong PK" || bad "F: unexpected=$(tail -5 ${MIG_TMP}/mig033-pk.log)"
     fi
   fi
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-pk.log 2>&1 || true
-  grep -qE 'INCOMPATIBLE_PK|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight033-pk.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-pk.log 2>&1 || true
+  grep -qE 'INCOMPATIBLE_PK|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight033-pk.log \
     && ok "F: preflight BLOCK wrong PK" || bad "F: preflight action"
   trap - EXIT
   teardown_db
@@ -15090,13 +15093,13 @@ scenario_migration_033_document_v2() {
     DROP INDEX IF EXISTS idx_dv_doc_id;
     CREATE INDEX idx_dv_doc_id ON document_versions (office_id);
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-idx.log 2>&1
-  grep -q 'INCOMPATIBLE_INDEX' /tmp/preflight033-idx.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-idx.log 2>&1
+  grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/preflight033-idx.log \
     && ok "G: preflight INCOMPATIBLE_INDEX" || bad "G: preflight"
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_033" >/tmp/mig033-idx.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_033" >${MIG_TMP}/mig033-idx.log 2>&1; then
     bad "G: 033 should BLOCK incompatible index"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig033-idx.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig033-idx.log \
       && ok "G: migration BLOCK INCOMPATIBLE_INDEX" || bad "G: mig reason"
   fi
   trap - EXIT
@@ -15113,13 +15116,13 @@ scenario_migration_033_document_v2() {
     INSERT INTO document_retention_policies (id, office_id, category, retention_years)
     VALUES ('r1', 'office-x', 'عقد', 7), ('r2', 'office-x', 'عقد', 10);
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-dup.log 2>&1
-  grep -q 'DUPLICATE_RETENTION_KEY' /tmp/preflight033-dup.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-dup.log 2>&1
+  grep -q 'DUPLICATE_RETENTION_KEY' ${MIG_TMP}/preflight033-dup.log \
     && ok "H: preflight DUPLICATE_RETENTION_KEY" || bad "H: preflight"
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_033" >/tmp/mig033-dup.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_033" >${MIG_TMP}/mig033-dup.log 2>&1; then
     bad "H: 033 should BLOCK duplicate retention keys"
   else
-    grep -q 'DUPLICATE_RETENTION_KEY' /tmp/mig033-dup.log \
+    grep -q 'DUPLICATE_RETENTION_KEY' ${MIG_TMP}/mig033-dup.log \
       && ok "H: migration BLOCK DUPLICATE_RETENTION_KEY" || bad "H: mig reason"
   fi
   trap - EXIT
@@ -15212,10 +15215,10 @@ scenario_migration_033_document_v2() {
   " >/dev/null
   if awk '/Post-apply readiness \(must pass before COMMIT\)/,/^COMMIT;/' "$MIGRATION_033" \
       | head -n -1 \
-      | psql_db -v ON_ERROR_STOP=1 -f - >/tmp/mig033-postapply.log 2>&1; then
+      | psql_db -v ON_ERROR_STOP=1 -f - >${MIG_TMP}/mig033-postapply.log 2>&1; then
     bad "K: post-apply should FAIL without __default__ seed"
   else
-    grep -q 'POST_APPLY_READINESS_FAILED' /tmp/mig033-postapply.log \
+    grep -q 'POST_APPLY_READINESS_FAILED' ${MIG_TMP}/mig033-postapply.log \
       && ok "K: post-apply readiness fails without seed" || bad "K: unexpected failure"
   fi
   trap - EXIT
@@ -15226,10 +15229,10 @@ scenario_migration_033_document_v2() {
   trap teardown_db EXIT
   apply_all_migrations
   export DATABASE_URL
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/verify033-present.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/verify033-present.log 2>&1; then
     ok "L: verify-schema passes with Document V2 present"
   else
-    bad "L: verify-schema failed after full chain"; tail -30 /tmp/verify033-present.log
+    bad "L: verify-schema failed after full chain"; tail -30 ${MIG_TMP}/verify033-present.log
   fi
   psql_db -v ON_ERROR_STOP=1 -c "
     DROP TABLE IF EXISTS document_versions CASCADE;
@@ -15237,18 +15240,18 @@ scenario_migration_033_document_v2() {
     DROP TABLE IF EXISTS storage_migration_log CASCADE;
     DROP TABLE IF EXISTS document_retention_policies CASCADE;
   " >/dev/null
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/verify033-absent.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/verify033-absent.log 2>&1; then
     bad "L: verify-schema should FAIL without 033 tables"
   else
-    grep -qE 'document_versions|document_permissions|storage_migration_log|document_retention_policies' /tmp/verify033-absent.log \
+    grep -qE 'document_versions|document_permissions|storage_migration_log|document_retention_policies' ${MIG_TMP}/verify033-absent.log \
       && ok "L: verify-schema reports missing 033 tables" \
       || bad "L: missing table names not reported"
   fi
   apply_migration_033
-  if bash "$ROOT/scripts/db/verify-schema.sh" >/tmp/verify033-restored.log 2>&1; then
+  if bash "$ROOT/scripts/db/verify-schema.sh" >${MIG_TMP}/verify033-restored.log 2>&1; then
     ok "L: verify-schema passes after 033 restore"
   else
-    bad "L: verify-schema failed after 033 restore"; tail -30 /tmp/verify033-restored.log
+    bad "L: verify-schema failed after 033 restore"; tail -30 ${MIG_TMP}/verify033-restored.log
   fi
   trap - EXIT
   teardown_db
@@ -15262,15 +15265,15 @@ scenario_migration_033_document_v2() {
     DROP INDEX IF EXISTS idx_dv_doc_id;
     CREATE UNIQUE INDEX idx_dv_doc_id ON document_versions (document_id);
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-uniqdv.log 2>&1
-  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' /tmp/preflight033-uniqdv.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-uniqdv.log 2>&1
+  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight033-uniqdv.log \
     && ok "M: preflight BLOCK UNIQUE idx_dv_doc_id" || bad "M: preflight"
-  grep -q 'INCOMPATIBLE_INDEX' /tmp/preflight033-uniqdv.log \
+  grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/preflight033-uniqdv.log \
     && ok "M: reason INCOMPATIBLE_INDEX" || bad "M: reason"
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_033" >/tmp/mig033-uniqdv.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_033" >${MIG_TMP}/mig033-uniqdv.log 2>&1; then
     bad "M: 033 should BLOCK UNIQUE idx_dv_doc_id"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig033-uniqdv.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig033-uniqdv.log \
       && ok "M: migration BLOCK UNIQUE idx_dv_doc_id" || bad "M: mig reason"
   fi
   trap - EXIT
@@ -15285,13 +15288,13 @@ scenario_migration_033_document_v2() {
     DROP INDEX IF EXISTS idx_dp_office;
     CREATE UNIQUE INDEX idx_dp_office ON document_permissions (office_id);
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-uniqdp.log 2>&1
-  grep -q 'INCOMPATIBLE_INDEX' /tmp/preflight033-uniqdp.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-uniqdp.log 2>&1
+  grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/preflight033-uniqdp.log \
     && ok "N: preflight BLOCK UNIQUE idx_dp_office" || bad "N: preflight"
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_033" >/tmp/mig033-uniqdp.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_033" >${MIG_TMP}/mig033-uniqdp.log 2>&1; then
     bad "N: 033 should BLOCK UNIQUE idx_dp_office"
   else
-    grep -q 'INCOMPATIBLE_INDEX' /tmp/mig033-uniqdp.log \
+    grep -q 'INCOMPATIBLE_INDEX' ${MIG_TMP}/mig033-uniqdp.log \
       && ok "N: migration BLOCK UNIQUE idx_dp_office" || bad "N: mig reason"
   fi
   trap - EXIT
@@ -15319,11 +15322,11 @@ scenario_migration_033_document_v2() {
     );
     CREATE INDEX idx_sml_office_status ON storage_migration_log (office_id, status);
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-smlnogen.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight033-smlnogen.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-smlnogen.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight033-smlnogen.log \
     && bad "O: missing id generation must not be ALREADY_CORRECT" \
     || ok "O: not ALREADY_CORRECT without id generation"
-  grep -qE 'MISSING_ID_GENERATION|SAFE_AUTO_REPAIR' /tmp/preflight033-smlnogen.log \
+  grep -qE 'MISSING_ID_GENERATION|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight033-smlnogen.log \
     && ok "O: preflight SAFE/MISSING_ID_GENERATION" || bad "O: preflight action"
   apply_migration_033
   local sml_id
@@ -15334,8 +15337,8 @@ scenario_migration_033_document_v2() {
   [[ -n "$sml_id" && "$sml_id" != "" ]] \
     && ok "O: app-style INSERT without id generated id=$sml_id" \
     || bad "O: INSERT without id failed"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-smlfixed.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight033-smlfixed.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-smlfixed.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight033-smlfixed.log \
     && ok "O: post-repair ALREADY_CORRECT" || bad "O: post-repair action"
   trap - EXIT
   teardown_db
@@ -15351,11 +15354,11 @@ scenario_migration_033_document_v2() {
     CREATE UNIQUE INDEX IF NOT EXISTS document_retention_policies_office_id_category_key
       ON document_retention_policies (office_id, category);
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-retidx.log 2>&1
-  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' /tmp/preflight033-retidx.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-retidx.log 2>&1
+  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight033-retidx.log \
     && bad "P: unique-index-only should not BLOCK if migration can attach constraint" \
     || ok "P: preflight not BLOCK for attachable unique index"
-  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|MISSING' /tmp/preflight033-retidx.log \
+  grep -qE 'SAFE_AUTO_REPAIR|PARTIAL_SCHEMA|MISSING' ${MIG_TMP}/preflight033-retidx.log \
     && ok "P: preflight SAFE for missing UNIQUE constraint" || bad "P: preflight action"
   apply_migration_033
   local has_uq
@@ -15385,12 +15388,12 @@ scenario_migration_033_document_v2() {
     ALTER TABLE document_permissions DROP COLUMN permission_type;
     ALTER TABLE document_permissions ADD COLUMN permission_type INTEGER NOT NULL DEFAULT 1;
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-mixed.log 2>&1
-  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' /tmp/preflight033-mixed.log \
-    && ok "Q: mixed missing+blocker => BLOCK" || bad "Q: action=$(grep chosen_action /tmp/preflight033-mixed.log | tail -1)"
-  grep -q 'INCOMPATIBLE_TYPE' /tmp/preflight033-mixed.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-mixed.log 2>&1
+  grep -q 'chosen_action=BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight033-mixed.log \
+    && ok "Q: mixed missing+blocker => BLOCK" || bad "Q: action=$(grep chosen_action ${MIG_TMP}/preflight033-mixed.log | tail -1)"
+  grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/preflight033-mixed.log \
     && ok "Q: reason INCOMPATIBLE_TYPE wins over TABLE_MISSING" || bad "Q: reason"
-  grep -q 'chosen_action=SAFE_AUTO_REPAIR' /tmp/preflight033-mixed.log \
+  grep -q 'chosen_action=SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight033-mixed.log \
     && bad "Q: must not classify as SAFE while blocker present" \
     || ok "Q: not SAFE while blocker present"
   trap - EXIT
@@ -15404,11 +15407,11 @@ scenario_migration_033_document_v2() {
   psql_db -v ON_ERROR_STOP=1 -c "
     ALTER TABLE documents ALTER COLUMN version SET DEFAULT 10;
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-ver10.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight033-ver10.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-ver10.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight033-ver10.log \
     && bad "R: DEFAULT 10 must not be ALREADY_CORRECT" \
     || ok "R: DEFAULT 10 not ALREADY_CORRECT"
-  grep -qE 'MISSING_COLUMN_DEFAULTS|SAFE_AUTO_REPAIR' /tmp/preflight033-ver10.log \
+  grep -qE 'MISSING_COLUMN_DEFAULTS|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight033-ver10.log \
     && ok "R: SAFE for wrong version default" || bad "R: action"
   apply_migration_033
   local ver_def
@@ -15429,13 +15432,13 @@ scenario_migration_033_document_v2() {
     ALTER TABLE document_permissions DROP COLUMN permission_type;
     ALTER TABLE document_permissions ADD COLUMN permission_type INTEGER NOT NULL DEFAULT 1;
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-perm.log 2>&1
-  grep -q 'INCOMPATIBLE_TYPE' /tmp/preflight033-perm.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-perm.log 2>&1
+  grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/preflight033-perm.log \
     && ok "S: preflight BLOCK wrong permission_type" || bad "S: preflight"
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_033" >/tmp/mig033-perm.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_033" >${MIG_TMP}/mig033-perm.log 2>&1; then
     bad "S: 033 should BLOCK wrong permission_type"
   else
-    grep -q 'INCOMPATIBLE_TYPE' /tmp/mig033-perm.log \
+    grep -q 'INCOMPATIBLE_TYPE' ${MIG_TMP}/mig033-perm.log \
       && ok "S: migration BLOCK wrong permission_type" || bad "S: mig reason"
   fi
   trap - EXIT
@@ -15451,13 +15454,13 @@ scenario_migration_033_document_v2() {
     INSERT INTO storage_migration_log (office_id, table_name, record_id)
     VALUES ('o1', NULL, 'r1');
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-smlnull.log 2>&1
-  grep -qE 'NULL_REQUIRED|BLOCK_AND_MANUAL_REVIEW' /tmp/preflight033-smlnull.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-smlnull.log 2>&1
+  grep -qE 'NULL_REQUIRED|BLOCK_AND_MANUAL_REVIEW' ${MIG_TMP}/preflight033-smlnull.log \
     && ok "T: preflight BLOCK SML NULL table_name" || bad "T: preflight"
-  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_033" >/tmp/mig033-smlnull.log 2>&1; then
+  if psql_db -v ON_ERROR_STOP=1 -f "$MIGRATION_033" >${MIG_TMP}/mig033-smlnull.log 2>&1; then
     bad "T: 033 should BLOCK SML NULL table_name"
   else
-    grep -q 'NULL_REQUIRED' /tmp/mig033-smlnull.log \
+    grep -q 'NULL_REQUIRED' ${MIG_TMP}/mig033-smlnull.log \
       && ok "T: migration BLOCK NULL_REQUIRED" || bad "T: mig reason"
   fi
   trap - EXIT
@@ -15472,11 +15475,11 @@ scenario_migration_033_document_v2() {
     DELETE FROM document_retention_policies
     WHERE office_id='__default__' AND category IN ('أخرى', 'هوية');
   " >/dev/null
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >/tmp/preflight033-seed.log 2>&1
-  grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight033-seed.log \
+  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_033" >${MIG_TMP}/preflight033-seed.log 2>&1
+  grep -q 'chosen_action=ALREADY_CORRECT' ${MIG_TMP}/preflight033-seed.log \
     && bad "U: incomplete seed must not be ALREADY_CORRECT" \
     || ok "U: incomplete seed not ALREADY_CORRECT"
-  grep -qE 'DEFAULT_SEED_PENDING|SAFE_AUTO_REPAIR' /tmp/preflight033-seed.log \
+  grep -qE 'DEFAULT_SEED_PENDING|SAFE_AUTO_REPAIR' ${MIG_TMP}/preflight033-seed.log \
     && ok "U: SAFE DEFAULT_SEED_PENDING" || bad "U: action"
   apply_migration_033
   local seed_missing
@@ -15617,6 +15620,18 @@ run_scenario() {
   end=$(date +%s)
   echo "SCENARIO_TIMING ${name} $((end - start))s"
 }
+
+if [[ -n "${MIG_SCENARIO_LIST:-}" ]]; then
+  for scenario_name in $MIG_SCENARIO_LIST; do
+    run_scenario "$scenario_name"
+  done
+  echo ""
+  echo "═══════════════════════════════════════════════════════════"
+  echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
+  echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
+  [[ $FAIL -eq 0 ]] && exit 0 || exit 1
+fi
 
 run_scenario scenario_empty_db
 run_scenario scenario_partial_idempotent
