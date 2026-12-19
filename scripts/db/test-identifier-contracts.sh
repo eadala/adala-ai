@@ -183,6 +183,43 @@ else
   grep -q 'does not exist' /tmp/contract-guard-missing.log && ok "database failure is an error, not an empty success" || bad "missing relation did not raise a database error"
 fi
 
+# Partial contracts tables created before the baseline have no case_id.
+# 063 must add the TEXT column and keep existing rows.
+PARTB="adala_contract_partial_$$"
+sudo -u postgres psql -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"$PARTB\";" >/dev/null
+sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$PARTB\";" >/dev/null
+sudo -u postgres psql -d "$PARTB" -v ON_ERROR_STOP=1 >/dev/null <<'SQL'
+CREATE TABLE cases (
+  id text PRIMARY KEY NOT NULL,
+  title text NOT NULL,
+  status text DEFAULT 'open' NOT NULL,
+  created_at timestamp DEFAULT now() NOT NULL,
+  updated_at timestamp DEFAULT now() NOT NULL
+);
+CREATE TABLE contracts (
+  id text PRIMARY KEY NOT NULL,
+  title text NOT NULL,
+  status text DEFAULT 'draft' NOT NULL,
+  created_at timestamp DEFAULT now() NOT NULL
+);
+INSERT INTO contracts (id, title) VALUES ('partial-contract-1', 'عقد جزئي');
+SQL
+while IFS= read -r base; do
+  if ! sudo -u postgres psql -v ON_ERROR_STOP=1 -d "$PARTB" -f "$MIG/$base" >/tmp/contract-guard-partial.log 2>&1; then
+    bad "partial contracts upgrade failed at $base"
+    tail -12 /tmp/contract-guard-partial.log
+    break
+  fi
+done < <(list_required_migrations "$MIG")
+partial_type=$(sudo -u postgres psql -d "$PARTB" -At -c "SELECT data_type FROM information_schema.columns WHERE table_name='contracts' AND column_name='case_id'")
+partial_row=$(sudo -u postgres psql -d "$PARTB" -At -c "SELECT id||'|'||title||'|'||COALESCE(case_id,'') FROM contracts WHERE id='partial-contract-1'")
+if [[ "$partial_type" == "text" && "$partial_row" == "partial-contract-1|عقد جزئي|" ]]; then
+  ok "063 adds case_id TEXT on a partial contracts table and keeps the existing row"
+else
+  bad "partial contracts upgrade type=$partial_type row=$partial_row"
+fi
+sudo -u postgres psql -c "DROP DATABASE IF EXISTS \"$PARTB\";" >/dev/null
+
 # Incompatible invoice client_id must block conversion and preserve the row.
 BADB="adala_contract_bad_$$"
 sudo -u postgres psql -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"$BADB\";" >/dev/null

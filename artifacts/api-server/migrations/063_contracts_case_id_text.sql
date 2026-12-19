@@ -5,6 +5,8 @@
 -- "operator does not exist: uuid = text" and non-UUID cases could not be linked.
 --
 -- Convert UUID → TEXT with the exact uuid text form. Do not remap or drop rows.
+-- A partial contracts table may exist without case_id because 003 uses
+-- CREATE TABLE IF NOT EXISTS. Add the TEXT column in that case; do not invent links.
 -- No validating FK: historical contracts may reference missing cases.
 -- Idempotent. Do not rewrite earlier migrations.
 
@@ -35,11 +37,13 @@ BEGIN
   FROM information_schema.columns c
   WHERE c.table_schema = 'public' AND c.table_name = 'contracts' AND c.column_name = 'case_id';
 
-  IF case_id_udt IS NULL THEN
-    RAISE EXCEPTION '063_contracts_case_id: BLOCK — contracts.case_id missing';
-  END IF;
-
   SELECT COUNT(*) INTO kept FROM contracts;
+
+  IF case_id_udt IS NULL THEN
+    ALTER TABLE contracts ADD COLUMN case_id TEXT;
+    case_id_udt := 'text';
+    RAISE NOTICE '063_contracts_case_id: added missing contracts.case_id TEXT; existing rows kept with NULL case_id';
+  END IF;
 
   IF case_id_udt = 'uuid' THEN
     ALTER TABLE contracts
