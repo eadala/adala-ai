@@ -2,6 +2,7 @@
 /**
  * Legal calendar — schema owned by Migration 047.
  * Runtime CREATE removed; ensureTables() is read-only readiness.
+ * MAEE-004: every event access path binds verified office_id (tenant).
  */
 import { requireAuth, requireAuthWithTenant } from "../../middlewares/requireAuth";
 import { Router, type Request, type Response } from "express";
@@ -61,11 +62,30 @@ function resolveUserId(req: Request): string | null {
   return (req as any).userId ? String((req as any).userId) : null;
 }
 
+function resolveOfficeId(req: Request): string | null {
+  const tid = (req as any).tenantId;
+  if (tid === undefined || tid === null) return null;
+  const s = String(tid).trim();
+  return s.length ? s : null;
+}
+
+async function loadOwnedEvent(id: string, authUserId: string, officeId: string) {
+  return dbRows(sql`
+    SELECT * FROM events
+    WHERE id = ${id}
+      AND user_id = ${authUserId}
+      AND office_id = ${officeId}
+    LIMIT 1
+  `);
+}
+
 // ─── GET /calendar/events ───────────────────────────────────────────────────
 router.get("/calendar/events", requireAuthWithTenant, async (req: Request, res: Response) => {
   try {
     const authUserId = resolveUserId(req);
+    const officeId = resolveOfficeId(req);
     if (!authUserId) return res.status(401).json({ error: "غير مصرح" });
+    if (!officeId) return res.status(403).json({ error: "مكتب غير محدد" });
     await ensureTables();
 
     const { year, month } = req.query as Record<string, string>;
@@ -77,6 +97,7 @@ router.get("/calendar/events", requireAuthWithTenant, async (req: Request, res: 
       rows = await dbRows(sql`
         SELECT * FROM events
         WHERE user_id = ${authUserId}
+          AND office_id = ${officeId}
           AND EXTRACT(YEAR  FROM start_at) = ${y}
           AND EXTRACT(MONTH FROM start_at) = ${m}
         ORDER BY start_at ASC
@@ -85,6 +106,7 @@ router.get("/calendar/events", requireAuthWithTenant, async (req: Request, res: 
       rows = await dbRows(sql`
         SELECT * FROM events
         WHERE user_id = ${authUserId}
+          AND office_id = ${officeId}
         ORDER BY start_at ASC
         LIMIT 200
       `);
@@ -99,12 +121,15 @@ router.get("/calendar/events", requireAuthWithTenant, async (req: Request, res: 
 router.get("/calendar/events/export.ics", requireAuthWithTenant, async (req: Request, res: Response) => {
   try {
     const authUserId = resolveUserId(req);
+    const officeId = resolveOfficeId(req);
     if (!authUserId) return res.status(401).json({ error: "غير مصرح" });
+    if (!officeId) return res.status(403).json({ error: "مكتب غير محدد" });
     await ensureTables();
 
     const rows = await dbRows(sql`
       SELECT * FROM events
       WHERE user_id = ${authUserId}
+        AND office_id = ${officeId}
       ORDER BY start_at ASC
       LIMIT 500
     `);
@@ -158,7 +183,9 @@ router.get("/calendar/events/export.ics", requireAuthWithTenant, async (req: Req
 router.get("/calendar/events/upcoming", requireAuthWithTenant, async (req: Request, res: Response) => {
   try {
     const authUserId = resolveUserId(req);
+    const officeId = resolveOfficeId(req);
     if (!authUserId) return res.status(401).json({ error: "غير مصرح" });
+    if (!officeId) return res.status(403).json({ error: "مكتب غير محدد" });
     await ensureTables();
 
     const rawDays = parseInt(String(req.query.days ?? "7"), 10);
@@ -167,6 +194,7 @@ router.get("/calendar/events/upcoming", requireAuthWithTenant, async (req: Reque
     const rows = await dbRows(sql`
       SELECT * FROM events
       WHERE user_id = ${authUserId}
+        AND office_id = ${officeId}
         AND start_at >= NOW()
         AND start_at <= NOW() + (${days} || ' days')::INTERVAL
       ORDER BY start_at ASC
@@ -182,7 +210,9 @@ router.get("/calendar/events/upcoming", requireAuthWithTenant, async (req: Reque
 router.post("/calendar/events", requireAuthWithTenant, async (req: Request, res: Response) => {
   try {
     const authUserId = resolveUserId(req);
+    const officeId = resolveOfficeId(req);
     if (!authUserId) return res.status(401).json({ error: "غير مصرح" });
+    if (!officeId) return res.status(403).json({ error: "مكتب غير محدد" });
     await ensureTables();
 
     const {
@@ -190,7 +220,6 @@ router.post("/calendar/events", requireAuthWithTenant, async (req: Request, res:
       allDay = false, caseId, clientId, location, description, reminders = [],
       clientVisible = false,
     } = req.body;
-    const officeId = String((req as any).tenantId ?? "default");
 
     if (!title || !startAt) {
       return res.status(400).json({ error: "title وstartAt مطلوبان" });
@@ -221,7 +250,11 @@ router.post("/calendar/events", requireAuthWithTenant, async (req: Request, res:
       `);
     }
 
-    const rows = await dbRows(sql`SELECT * FROM events WHERE id = ${id}`);
+    const rows = await dbRows(sql`
+      SELECT * FROM events
+      WHERE id = ${id} AND office_id = ${officeId} AND user_id = ${authUserId}
+      LIMIT 1
+    `);
     res.json(rows[0]);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
@@ -232,13 +265,14 @@ router.post("/calendar/events", requireAuthWithTenant, async (req: Request, res:
 router.put("/calendar/events/:id", requireAuthWithTenant, async (req: Request, res: Response) => {
   try {
     const authUserId = resolveUserId(req);
+    const officeId = resolveOfficeId(req);
     if (!authUserId) return res.status(401).json({ error: "غير مصرح" });
+    if (!officeId) return res.status(403).json({ error: "مكتب غير محدد" });
     await ensureTables();
 
     const { id } = req.params as Record<string, string>;
-    const existing = await dbRows(sql`SELECT user_id FROM events WHERE id = ${id}`);
+    const existing = await loadOwnedEvent(id, authUserId, officeId);
     if (!existing.length) return res.status(404).json({ error: "الحدث غير موجود" });
-    if (existing[0].user_id !== authUserId) return res.status(403).json({ error: "غير مصرح" });
 
     const {
       title, eventType, startAt, endAt, allDay,
@@ -260,9 +294,11 @@ router.put("/calendar/events/:id", requireAuthWithTenant, async (req: Request, r
         client_visible = COALESCE(${clientVisible ?? null}, client_visible),
         updated_at  = NOW()
       WHERE id = ${id}
+        AND user_id = ${authUserId}
+        AND office_id = ${officeId}
     `);
 
-    const updated = await dbRows(sql`SELECT * FROM events WHERE id = ${id}`);
+    const updated = await loadOwnedEvent(id, authUserId, officeId);
     res.json(updated[0] ?? { error: "not found" });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
@@ -273,16 +309,31 @@ router.put("/calendar/events/:id", requireAuthWithTenant, async (req: Request, r
 router.delete("/calendar/events/:id", requireAuthWithTenant, async (req: Request, res: Response) => {
   try {
     const authUserId = resolveUserId(req);
+    const officeId = resolveOfficeId(req);
     if (!authUserId) return res.status(401).json({ error: "غير مصرح" });
+    if (!officeId) return res.status(403).json({ error: "مكتب غير محدد" });
     await ensureTables();
 
     const { id } = req.params as Record<string, string>;
-    const existing = await dbRows(sql`SELECT user_id FROM events WHERE id = ${id}`);
+    const existing = await loadOwnedEvent(id, authUserId, officeId);
     if (!existing.length) return res.status(404).json({ error: "الحدث غير موجود" });
-    if (existing[0].user_id !== authUserId) return res.status(403).json({ error: "غير مصرح" });
 
-    await db.execute(sql`DELETE FROM event_reminders WHERE event_id = ${id}`);
-    await db.execute(sql`DELETE FROM events WHERE id = ${id}`);
+    await db.execute(sql`
+      DELETE FROM event_reminders
+      WHERE event_id = ${id}
+        AND EXISTS (
+          SELECT 1 FROM events e
+          WHERE e.id = ${id}
+            AND e.user_id = ${authUserId}
+            AND e.office_id = ${officeId}
+        )
+    `);
+    await db.execute(sql`
+      DELETE FROM events
+      WHERE id = ${id}
+        AND user_id = ${authUserId}
+        AND office_id = ${officeId}
+    `);
     res.json({ success: true });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
@@ -293,14 +344,16 @@ router.delete("/calendar/events/:id", requireAuthWithTenant, async (req: Request
 router.get("/calendar/reminders", requireAuthWithTenant, async (req: Request, res: Response) => {
   try {
     const authUserId = resolveUserId(req);
+    const officeId = resolveOfficeId(req);
     if (!authUserId) return res.status(401).json({ error: "غير مصرح" });
+    if (!officeId) return res.status(403).json({ error: "مكتب غير محدد" });
     await ensureTables();
 
     const { eventId } = req.query as Record<string, string>;
     if (!eventId) return res.json([]);
 
-    const evt = await dbRows(sql`SELECT user_id FROM events WHERE id = ${eventId}`);
-    if (!evt.length || evt[0].user_id !== authUserId) return res.status(403).json({ error: "غير مصرح" });
+    const evt = await loadOwnedEvent(eventId, authUserId, officeId);
+    if (!evt.length) return res.status(403).json({ error: "غير مصرح" });
 
     const rows = await dbRows(sql`
       SELECT * FROM event_reminders

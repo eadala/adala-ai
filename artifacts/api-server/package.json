@@ -112,6 +112,7 @@
     "test:case-autopilot-events-tenant": "node --test src/tests/caseAutopilotEventsTenant.test.mjs",
     "test:case-autopilot-ownership": "node --test src/tests/caseAutopilotOwnership.test.mjs src/tests/caseAutopilotEventsTenant.test.mjs",
     "test:me003-security-negatives": "node --import tsx --test src/tests/me003SecurityNegatives.test.mjs",
+    "test:calendar-office-scope": "node --test src/tests/calendarOfficeScopeTenant.test.mjs",
     "test:lab004-case-http": "node --import tsx src/tests/runtime/lab004CaseGoldenPathHttp.ts"
   },
   "dependencies": {

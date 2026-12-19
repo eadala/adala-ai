@@ -286,8 +286,8 @@ router.get("/clients/:id/overview", requireAuthWithTenant, async (req, res) => {
       safeRows(sql`SELECT * FROM cases WHERE client_id = ${id} AND office_id = ${tenantId} ORDER BY created_at DESC LIMIT 20`),
       safeRows(sql`SELECT * FROM client_invoices WHERE client_id = ${id} AND office_id = ${tenantId} ORDER BY created_at DESC LIMIT 20`),
       safeRows(sql`SELECT * FROM contracts WHERE client_id = ${id}::uuid AND office_id = ${tenantId} ORDER BY created_at DESC LIMIT 20`),
-      safeRows(sql`SELECT * FROM events WHERE client_id = ${id} ORDER BY start_at DESC LIMIT 10`),
-      safeRows(sql`SELECT * FROM office_messages WHERE client_id = ${id} ORDER BY created_at DESC LIMIT 10`),
+      safeRows(sql`SELECT * FROM events WHERE client_id = ${id} AND office_id = ${tenantId} ORDER BY start_at DESC LIMIT 10`),
+      safeRows(sql`SELECT * FROM office_messages WHERE client_id = ${id} AND office_id = ${tenantId} ORDER BY created_at DESC LIMIT 10`),
     ]);
 
     const paidTotal = invoices
