@@ -29,8 +29,30 @@ function mapRow(c: any): CaseEntity {
   };
 }
 
+function normalizeAssignee(value: string | null | undefined): string | null | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = String(value ?? "").trim();
+  return trimmed ? trimmed : null;
+}
+
 export class CaseRepository {
   constructor(private readonly tenantId: string) {}
+
+  /** Fail closed: assignedTo must be an active member of this office. */
+  private async assertAssigneeInOffice(assignedTo: string): Promise<void> {
+    const rows = await db.execute(sql`
+      SELECT 1 AS ok
+      FROM office_members
+      WHERE office_id = ${this.tenantId}
+        AND user_id = ${assignedTo}
+        AND status = 'active'
+      LIMIT 1
+    `);
+    const list: any[] = (rows as any).rows ?? (Array.isArray(rows) ? rows : []);
+    if (!list[0]) {
+      throw Object.assign(new Error("المحامي غير عضو في هذا المكتب"), { statusCode: 400 });
+    }
+  }
 
   /* ── findAll — all filters + LIMIT/OFFSET + soft-delete guard ── */
   async findAll(filters?: CaseFilters): Promise<CaseEntity[]> {
@@ -103,13 +125,15 @@ export class CaseRepository {
 
   /* ── create ── */
   async create(data: CreateCaseInput): Promise<CaseEntity> {
+    const assignedTo = normalizeAssignee(data.assignedTo) ?? null;
+    if (assignedTo) await this.assertAssigneeInOffice(assignedTo);
     const [created] = await db.insert(casesTable).values({
       title:       data.title,
       description: data.description ?? null,
       caseType:    data.caseType,
       status:      data.status ?? "open",
       clientName:  data.clientName ?? null,
-      assignedTo:  data.assignedTo ?? null,
+      assignedTo,
       officeId:    this.tenantId,
       source:      data.source ?? "manual",
       createdBy:   data.createdBy ?? null,
@@ -120,6 +144,8 @@ export class CaseRepository {
   /* ── update ── versioned atomic UPDATE ── */
   async update(id: string, data: UpdateCaseInput): Promise<CaseEntity | null> {
     const clientVersion = data.version;
+    const assignedTo = normalizeAssignee(data.assignedTo);
+    if (assignedTo) await this.assertAssigneeInOffice(assignedTo);
 
     /* Conditional SET clauses — each carries its own leading comma */
     const tSet  = data.title       !== undefined ? sql`, title       = ${data.title}`       : sql``;
@@ -127,7 +153,7 @@ export class CaseRepository {
     const ctSet = data.caseType    !== undefined ? sql`, case_type   = ${data.caseType}`    : sql``;
     const stSet = data.status      !== undefined ? sql`, status      = ${data.status}`      : sql``;
     const cnSet = data.clientName  !== undefined ? sql`, client_name = ${data.clientName}`  : sql``;
-    const atSet = data.assignedTo  !== undefined ? sql`, assigned_to = ${data.assignedTo}`  : sql``;
+    const atSet = assignedTo     !== undefined ? sql`, assigned_to = ${assignedTo}`     : sql``;
 
     /* Version optimistic-lock condition */
     const vCond = clientVersion !== undefined

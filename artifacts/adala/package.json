@@ -25,7 +25,8 @@
     "test:case-doc-download-auth": "pnpm --dir ../api-server exec tsx ../adala/src/tests/caseDocumentDownloadAuth.test.ts",
     "test:object-storage-labels": "pnpm --dir ../api-server exec tsx ../adala/src/tests/objectStorageLabels.test.ts",
     "test:legal-core-pagination": "pnpm --dir ../api-server exec tsx ../adala/src/tests/legalCorePaginationUi.test.ts",
-    "test:office-tasks-mutate": "pnpm --dir ../api-server exec tsx ../adala/src/tests/officeTasksMutate.test.ts"
+    "test:office-tasks-mutate": "pnpm --dir ../api-server exec tsx ../adala/src/tests/officeTasksMutate.test.ts",
+    "test:case-assignee-ui": "node --test src/tests/caseAssigneeUi.test.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
