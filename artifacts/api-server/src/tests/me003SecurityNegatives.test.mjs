@@ -55,7 +55,7 @@ test("collection revenue insert cannot omit office_id", () => {
 test("AI case-brief contracts aggregation is tenant scoped", () => {
   assert.match(
     aiTs,
-    /FROM contracts WHERE case_id = \$\{id\}::uuid AND office_id = \$\{tenantId\}/,
+    /FROM contracts WHERE case_id = \$\{id\} AND office_id = \$\{tenantId\}/,
   );
   assert.match(aiTs, /if \(!tenantId\) return res\.status\(403\)/);
 });
