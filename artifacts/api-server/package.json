@@ -116,6 +116,7 @@
     "test:aseod-unscoped-lookups": "node --test src/tests/aseodUnscopedLookupsTenant.test.mjs",
     "test:me003-security-negatives": "node --import tsx --test src/tests/me003SecurityNegatives.test.mjs",
     "test:calendar-office-scope": "node --test src/tests/calendarOfficeScopeTenant.test.mjs",
+    "test:case-hearing-ownership": "node --test src/tests/caseHearingOwnershipTenant.test.mjs",
     "test:lab004-case-http": "node --import tsx src/tests/runtime/lab004CaseGoldenPathHttp.ts"
   },
   "dependencies": {
