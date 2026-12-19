@@ -119,6 +119,10 @@ router.post("/client-auth/login", async (req: Request, res: Response) => {
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
     await db.execute(sql`INSERT INTO client_sessions (client_id, token, expires_at) VALUES (${row.id}, ${sessionToken}, ${expiresAt.toISOString()})`);
 
+    res.cookie("client_session", sessionToken, {
+      httpOnly: true, secure: true, sameSite: "strict",
+      expires: expiresAt, path: "/",
+    });
     res.json({ token: sessionToken, client: { id: row.id, email: row.email, name: row.name } });
   } catch (e: any) {
         res.status(500).json({ error: e.message });
