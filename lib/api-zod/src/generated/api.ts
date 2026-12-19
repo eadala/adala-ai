@@ -31,6 +31,8 @@ export const ListCasesResponseItem = zod.object({
   "caseType": zod.string(),
   "status": zod.string(),
   "clientName": zod.string().nullish(),
+  "clientId": zod.string().nullish(),
+  "clientIds": zod.array(zod.string()).optional(),
   "assignedTo": zod.string().nullish(),
   "createdAt": zod.string(),
   "updatedAt": zod.string().nullish()
@@ -50,6 +52,7 @@ export const CreateCaseBody = zod.object({
   "caseType": zod.string(),
   "status": zod.string().optional(),
   "clientName": zod.string().optional(),
+  "clientId": zod.string().optional(),
   "assignedTo": zod.string().optional()
 })
 
@@ -68,6 +71,8 @@ export const GetCaseResponse = zod.object({
   "caseType": zod.string(),
   "status": zod.string(),
   "clientName": zod.string().nullish(),
+  "clientId": zod.string().nullish(),
+  "clientIds": zod.array(zod.string()).optional(),
   "assignedTo": zod.string().nullish(),
   "createdAt": zod.string(),
   "updatedAt": zod.string().nullish()
@@ -87,9 +92,7 @@ export const UpdateCaseBody = zod.object({
   "caseType": zod.string().optional(),
   "status": zod.string().optional(),
   "clientName": zod.string().optional(),
-  "assignedTo": zod.string().optional(),
-  "version": zod.number().optional(),
-  "force": zod.boolean().optional()
+  "assignedTo": zod.string().optional()
 })
 
 export const UpdateCaseResponse = zod.object({
@@ -99,6 +102,8 @@ export const UpdateCaseResponse = zod.object({
   "caseType": zod.string(),
   "status": zod.string(),
   "clientName": zod.string().nullish(),
+  "clientId": zod.string().nullish(),
+  "clientIds": zod.array(zod.string()).optional(),
   "assignedTo": zod.string().nullish(),
   "createdAt": zod.string(),
   "updatedAt": zod.string().nullish()

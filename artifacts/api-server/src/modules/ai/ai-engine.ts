@@ -259,23 +259,18 @@ router.get("/ai/case-brief/:id", requireAuthWithTenant, async (req, res) => {
     const { db } = await import("@workspace/db");
     const id = String(req.params.id);
 
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-
     const tenantId = (req as any).tenantId as string;
     if (!tenantId) return res.status(403).json({ error: "لا يمكن تحديد المكتب" });
-    const [caseRow, docsCount, invoicesCount, eventsCount] = await Promise.all([
+    const [caseRow, docsCount, invoicesCount, eventsCount, contractsCountRow] = await Promise.all([
       /* SECURITY: always scope case fetch to the authenticated tenant */
       db.execute(sql`SELECT title, case_type, status, client_name, description FROM cases WHERE id = ${id} AND office_id = ${tenantId} LIMIT 1`),
       db.execute(sql`SELECT COUNT(*) as c FROM documents WHERE case_id = ${id} AND office_id = ${tenantId}`),
       db.execute(sql`SELECT COUNT(*) as c FROM client_invoices WHERE case_id = ${id} AND office_id = ${tenantId}`),
       db.execute(sql`SELECT COUNT(*) as c FROM events WHERE case_id = ${id} AND office_id = ${tenantId}`),
+      db.execute(sql`SELECT COUNT(*) as c FROM contracts WHERE case_id = ${id} AND office_id = ${tenantId}`),
     ]);
 
-    let contractsCount = 0;
-    if (isUuid) {
-      const cr = await db.execute(sql`SELECT COUNT(*) as c FROM contracts WHERE case_id = ${id}::uuid AND office_id = ${tenantId}`);
-      contractsCount = Number((cr.rows?.[0] as any)?.c ?? 0);
-    }
+    const contractsCount = Number((contractsCountRow.rows?.[0] as any)?.c ?? 0);
 
     const caseData = caseRow.rows?.[0] as any;
     if (!caseData) { res.status(404).json({ error: "Not found" }); return; }

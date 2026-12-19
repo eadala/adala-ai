@@ -18,7 +18,8 @@ for f in \
   063_contracts_case_id_text.sql \
   064_client_invoices_client_id_uuid.sql \
   065_case_hearings_schema_authority.sql \
-  066_invoice_payments_invoice_id_text.sql
+  066_invoice_payments_invoice_id_text.sql \
+  067_client_case_links_office_client_id.sql
 do
   [[ -f "$MIG/$f" ]] && ok "migration present: $f" || bad "migration missing: $f"
 done
@@ -442,6 +443,43 @@ missing_tenant=$(login_q "SELECT set_config('app.bypass_rls', 'off', false); SEL
 [[ "$missing_tenant" == "0" ]] && ok "restricted login without tenant context sees no cases" || bad "missing tenant case count=$missing_tenant"
 sudo -u postgres psql -d "$DB" -v ON_ERROR_STOP=1 -c "DROP OWNED BY \"$LOGIN_ROLE\";" >/dev/null
 sudo -u postgres psql -v ON_ERROR_STOP=1 -c "DROP ROLE IF EXISTS \"$LOGIN_ROLE\";" >/dev/null
+
+# Office case links store clients.id. The portal foreign key from 038 rejects
+# that id, and clients.id = client_case_links.client_id is uuid = text.
+fk_present=$(q "SELECT COUNT(*) FROM pg_constraint WHERE conname = 'client_case_links_client_id_fkey'")
+[[ "$fk_present" == "0" ]] && ok "067 removed the portal-only case-link foreign key" || bad "case-link foreign key still present count=$fk_present"
+sudo -u postgres psql -d "$DB" -v ON_ERROR_STOP=1 -c "ALTER TABLE clients ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;" >/dev/null
+if sudo -u postgres psql -d "$DB" -v ON_ERROR_STOP=1 -c "INSERT INTO client_case_links (client_id, case_id, office_id) VALUES ('$CLIENT_A', '$CASE_A', '$OFFICE_A');" >/tmp/contract-guard-link.log 2>&1; then
+  ok "office clients.id can be stored on client_case_links"
+else
+  bad "office client link insert failed"
+  tail -8 /tmp/contract-guard-link.log
+fi
+linked_client=$(q "SELECT cl.id::text FROM client_case_links ccl JOIN clients cl ON cl.id::text = ccl.client_id AND cl.office_id = '$OFFICE_A' WHERE ccl.case_id = '$CASE_A' AND ccl.office_id = '$OFFICE_A'")
+[[ "$linked_client" == "$CLIENT_A" ]] && ok "text join returns the office client id" || bad "office client text join=$linked_client"
+if sudo -u postgres psql -d "$DB" -v ON_ERROR_STOP=1 -c "SELECT cl.id FROM client_case_links ccl JOIN clients cl ON cl.id = ccl.client_id WHERE ccl.case_id = '$CASE_A'" >/tmp/contract-guard-uuid-text.log 2>&1; then
+  bad "uuid = text case-client join unexpectedly succeeded"
+else
+  grep -q 'operator does not exist' /tmp/contract-guard-uuid-text.log && ok "uuid = text case-client join is a database error" || bad "uuid = text join failed without an operator error"
+fi
+cross_link=$(q "SELECT COUNT(*) FROM client_case_links ccl JOIN clients cl ON cl.id::text = ccl.client_id AND cl.office_id = '$OFFICE_B' WHERE ccl.case_id = '$CASE_A'")
+[[ "$cross_link" == "0" ]] && ok "office B client join does not resolve the office A case link" || bad "cross-office case-client join count=$cross_link"
+if sudo -u postgres psql -v ON_ERROR_STOP=1 -d "$DB" -f "$MIG/067_client_case_links_office_client_id.sql" >/tmp/contract-guard-067.log 2>&1; then
+  ok "067 re-apply succeeded"
+else
+  bad "067 re-apply failed"
+  tail -8 /tmp/contract-guard-067.log
+fi
+if sudo -u postgres psql -v ON_ERROR_STOP=1 -d "$DB" -f "$MIG/038_marketplace_client_portal_schema_authority.sql" >/tmp/contract-guard-038-replay.log 2>&1; then
+  bad "038 replay accepted an office client id that is not a portal account"
+else
+  grep -q 'ORPHAN_FK' /tmp/contract-guard-038-replay.log && ok "038 replay fails closed while an office client link exists" || bad "038 replay failed without ORPHAN_FK"
+fi
+sudo -u postgres psql -v ON_ERROR_STOP=1 -d "$DB" -f "$MIG/067_client_case_links_office_client_id.sql" >/tmp/contract-guard-067-restore.log 2>&1 \
+  && ok "067 restored after the 038 replay attempt" || bad "067 restore after 038 replay failed"
+[[ "$(q "SELECT client_id FROM client_case_links WHERE case_id = '$CASE_A'")" == "$CLIENT_A" ]] \
+  && ok "office client link survived the 038 replay attempt" \
+  || bad "office client link changed after 038 replay"
 
 echo "  RESULTS: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

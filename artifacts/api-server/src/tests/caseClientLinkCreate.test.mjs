@@ -31,9 +31,36 @@ test("createCase resolves owned client and inserts client_case_links", () => {
   );
 });
 
-test("POST /cases forwards clientId from raw body", () => {
-  assert.match(router, /clientIdRaw/);
+test("POST /cases forwards clientId from the parsed body", () => {
+  assert.match(router, /body\.clientId/);
   assert.match(router, /clientId,/);
+});
+
+test("GET /cases/:id returns the office-scoped linked client id", () => {
+  assert.match(router, /FROM client_case_links ccl/);
+  assert.match(router, /ccl\.office_id = \$\{tenantId\}/);
+  assert.match(router, /cl\.id::text = ccl\.client_id/);
+  assert.match(router, /cl\.client_account_id = ccl\.client_id/);
+  assert.doesNotMatch(router, /cl\.id = ccl\.client_id/);
+  assert.match(router, /clientId, clientIds/);
+});
+
+test("case create compares office client ids as text", () => {
+  assert.match(service, /id::text = \$\{clientId\}/);
+  assert.doesNotMatch(service, /id = \$\{clientId\}::uuid/);
+});
+
+test("case hub does not turn failed financial queries into zero balances", () => {
+  const hub = router.split('router.get("/cases/:id/hub"')[1]?.split("router.get")[0] ?? "";
+  assert.match(hub, /FROM revenues/);
+  assert.match(hub, /FROM expenses/);
+  assert.doesNotMatch(hub, /FROM revenues[\s\S]{0,180}catch\(\(\) => \(\{ rows: \[\] \}\)\)/);
+  assert.doesNotMatch(hub, /FROM expenses[\s\S]{0,180}catch\(\(\) => \(\{ rows: \[\] \}\)\)/);
+});
+
+test("case detail links the client by id", () => {
+  const detail = readFileSync(join(root, "../../adala/src/pages/legal-core/case-detail.tsx"), "utf8");
+  assert.match(detail, /\/clients\/\$\{c\.clientId\}/);
 });
 
 test("cases UI select uses client id and sends clientId", () => {

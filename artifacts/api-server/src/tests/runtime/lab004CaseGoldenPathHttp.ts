@@ -40,6 +40,8 @@ process.env.ADALA_TEST_AUTH_SECRET = SECRET;
 
 const OFFICE_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
 const OFFICE_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2";
+const CLIENT_A = "11111111-1111-4111-8111-111111111111";
+const CLIENT_B = "22222222-2222-4222-8222-222222222222";
 const OWNER_A = "lab4-owner-a";
 const OWNER_B = "lab4-owner-b";
 const LAWYER_A = "lab4-lawyer-a";
@@ -97,12 +99,30 @@ CREATE TABLE office_members (
 );
 
 CREATE TABLE clients (
-  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   office_id TEXT NOT NULL,
   full_name TEXT NOT NULL,
   phone TEXT,
+  client_account_id TEXT,
   deleted_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE client_accounts (
+  id TEXT PRIMARY KEY,
+  email TEXT,
+  name TEXT
+);
+
+CREATE TABLE client_case_links (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  client_id TEXT NOT NULL,
+  case_id TEXT NOT NULL,
+  portal_token_id TEXT,
+  portal_token TEXT,
+  office_id TEXT,
+  linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (client_id, case_id)
 );
 
 CREATE TABLE cases (
@@ -240,7 +260,7 @@ CREATE POLICY rls_office_members ON office_members FOR ALL TO PUBLIC USING (true
 DO $$
 DECLARE t TEXT;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['clients','cases','case_hearings','tasks','documents'] LOOP
+  FOREACH t IN ARRAY ARRAY['clients','cases','case_hearings','tasks','documents','client_case_links'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
     EXECUTE format(
@@ -261,6 +281,10 @@ INSERT INTO office_members (office_id, user_id, role, status) VALUES
   ('${OFFICE_A}', '${OWNER_A}', 'owner', 'active'),
   ('${OFFICE_A}', '${LAWYER_A}', 'lawyer', 'active'),
   ('${OFFICE_B}', '${OWNER_B}', 'owner', 'active');
+
+INSERT INTO clients (id, office_id, full_name, phone) VALUES
+  ('${CLIENT_A}', '${OFFICE_A}', 'عميل أ', '0500000001'),
+  ('${CLIENT_B}', '${OFFICE_B}', 'عميل ب', '0500000002');
 `);
   if (ddl.status !== 0) throw new Error(`bootstrap DDL failed: ${ddl.out.slice(0, 800)}`);
   return `postgresql://${APP_ROLE}:${APP_PASS}@127.0.0.1:5432/${DB_NAME}`;
@@ -389,6 +413,87 @@ async function main() {
       assert.equal(r.status, 200, r.text);
       assert.equal(r.json.id, caseId);
       assert.equal(r.json.title, "قضية مسار ذهبي LAB-004");
+      assert.equal(r.json.clientId, null);
+      assert.deepEqual(r.json.clientIds, []);
+    });
+
+    await check("create case linked to office client", async () => {
+      const r = await hit("/api/cases", {
+        method: "POST",
+        user: OWNER_A,
+        tenant: OFFICE_A,
+        body: {
+          title: "قضية مرتبطة بموكل",
+          caseType: "civil",
+          clientId: CLIENT_A,
+        },
+      });
+      assert.equal(r.status, 201, r.text);
+      const linkedCaseId = r.json.id as string;
+      const got = await hit(`/api/cases/${linkedCaseId}`, { user: OWNER_A, tenant: OFFICE_A });
+      assert.equal(got.status, 200, got.text);
+      assert.equal(got.json.clientId, CLIENT_A);
+      assert.deepEqual(got.json.clientIds, [CLIENT_A]);
+      assert.equal(got.json.clientName, "عميل أ");
+
+      const c = await pool.connect();
+      try {
+        await c.query(`SELECT set_config('app.bypass_rls','on',false)`);
+        const link = await c.query(
+          `SELECT client_id, office_id FROM client_case_links WHERE case_id=$1`,
+          [linkedCaseId],
+        );
+        assert.equal(link.rows.length, 1);
+        assert.equal(link.rows[0].client_id, CLIENT_A);
+        assert.equal(link.rows[0].office_id, OFFICE_A);
+      } finally {
+        await c.query(`SELECT set_config('app.bypass_rls','off',false)`).catch(() => {});
+        c.release();
+      }
+
+      const foreign = await hit(`/api/cases/${linkedCaseId}`, { user: OWNER_B, tenant: OFFICE_B });
+      assert.ok(foreign.status === 404 || foreign.status === 403, `expected 404/403 got ${foreign.status}`);
+    });
+
+    await check("reject client from another office", async () => {
+      const r = await hit("/api/cases", {
+        method: "POST",
+        user: OWNER_A,
+        tenant: OFFICE_A,
+        body: {
+          title: "موكل مكتب آخر",
+          caseType: "civil",
+          clientId: CLIENT_B,
+        },
+      });
+      assert.equal(r.status, 404, r.text);
+    });
+
+    await check("portal account link resolves to the office client id", async () => {
+      const created = await hit("/api/cases", {
+        method: "POST",
+        user: OWNER_A,
+        tenant: OFFICE_A,
+        body: { title: "قضية رابط بوابة", caseType: "civil", clientName: "عميل أ" },
+      });
+      assert.equal(created.status, 201, created.text);
+      const portalCaseId = created.json.id as string;
+      const c = await pool.connect();
+      try {
+        await c.query(`SELECT set_config('app.bypass_rls','on',false)`);
+        await c.query(`INSERT INTO client_accounts (id, email, name) VALUES ('portal-a', 'a@example.test', 'عميل أ')`);
+        await c.query(`UPDATE clients SET client_account_id='portal-a' WHERE id=$1`, [CLIENT_A]);
+        await c.query(
+          `INSERT INTO client_case_links (client_id, case_id, office_id) VALUES ('portal-a', $1, $2)`,
+          [portalCaseId, OFFICE_A],
+        );
+      } finally {
+        await c.query(`SELECT set_config('app.bypass_rls','off',false)`).catch(() => {});
+        c.release();
+      }
+      const got = await hit(`/api/cases/${portalCaseId}`, { user: OWNER_A, tenant: OFFICE_A });
+      assert.equal(got.status, 200, got.text);
+      assert.equal(got.json.clientId, CLIENT_A);
     });
 
     await check("update case status → in_progress", async () => {
