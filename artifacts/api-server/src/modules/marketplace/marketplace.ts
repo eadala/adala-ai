@@ -30,10 +30,14 @@ const CATEGORIES: Record<string, string> = {
 };
 
 async function dbRows(q: any): Promise<any[]> {
-  try {
-    const r = await db.execute(q) as any;
-    return Array.isArray(r) ? r : (r?.rows ?? []);
-  } catch { return []; }
+  const r = await db.execute(q) as any;
+  return Array.isArray(r) ? r : (r?.rows ?? []);
+}
+
+function resultRows(result: unknown): any[] {
+  if (Array.isArray(result)) return result;
+  const rows = (result as { rows?: unknown[] } | null)?.rows;
+  return Array.isArray(rows) ? rows : [];
 }
 
 /** SELECT-only readiness — schema owned by Migration 038. */
@@ -263,30 +267,51 @@ router.patch("/marketplace/orders/:id", requireAuth, async (req: Request, res: R
     const { userId } = getAuth(req as any);
     if (!userId) return res.status(401).json({ error: "غير مصرح" });
     const { status } = req.body;
-    await db.execute(sql`
-      UPDATE marketplace_orders SET status = ${status} WHERE id = ${String(req.params.id)} AND seller_id = ${userId}
+    const [order] = await dbRows(sql`
+      SELECT * FROM marketplace_orders
+      WHERE id = ${String(req.params.id)} AND seller_id = ${userId}
     `);
+    if (!order) return res.status(404).json({ error: "الطلب غير موجود" });
 
     if (status === "completed") {
-      const [order] = await dbRows(sql`SELECT * FROM marketplace_orders WHERE id = ${String(req.params.id)}`);
-      if (order) {
-        try {
-          const caseId = randomUUID();
-          const sellerOfficeId = await resolveTenantId(userId).catch(() => null);
-          if (!sellerOfficeId) throw new Error("cannot resolve tenant");
-          await db.execute(sql`
-            INSERT INTO cases (id, title, case_type, client_name, status, description, office_id, created_at, updated_at)
-            VALUES (${caseId}, ${"خدمة: " + (order.service_title ?? "خدمة قانونية")}, 'other',
-                   ${order.buyer_name}, 'open',
-                   ${"طلب عبر المتجر · " + (order.buyer_email ?? "") + " · " + (order.buyer_phone ?? "")},
-                   ${sellerOfficeId}, NOW(), NOW())
-          `);
-          await db.execute(sql`UPDATE marketplace_orders SET case_id = ${caseId} WHERE id = ${String(req.params.id)}`);
-        } catch (caseErr: any) {
-          return res.status(500).json({ error: caseErr.message || "تعذر إنشاء قضية الطلب" });
-        }
+      if (order.status === "completed" && order.case_id) {
+        return res.json({ success: true, caseId: order.case_id });
       }
+      const sellerOfficeId = await resolveTenantId(userId).catch(() => null);
+      if (!sellerOfficeId) return res.status(401).json({ error: "غير مصرح" });
+      const caseId = randomUUID();
+      await db.transaction(async (tx: any) => {
+        const updated = resultRows(await tx.execute(sql`
+          UPDATE marketplace_orders
+          SET status = 'completed'
+          WHERE id = ${String(req.params.id)}
+            AND seller_id = ${userId}
+            AND case_id IS NULL
+          RETURNING id
+        `));
+        if (updated.length === 0) throw new Error("تعذر إكمال الطلب");
+        await tx.execute(sql`
+          INSERT INTO cases (id, title, case_type, client_name, status, description, office_id, created_at, updated_at)
+          VALUES (${caseId}, ${"خدمة: " + (order.service_title ?? "خدمة قانونية")}, 'other',
+                 ${order.buyer_name}, 'open',
+                 ${"طلب عبر المتجر · " + (order.buyer_email ?? "") + " · " + (order.buyer_phone ?? "")},
+                 ${sellerOfficeId}, NOW(), NOW())
+        `);
+        const linked = resultRows(await tx.execute(sql`
+          UPDATE marketplace_orders
+          SET case_id = ${caseId}
+          WHERE id = ${String(req.params.id)} AND seller_id = ${userId} AND case_id IS NULL
+          RETURNING case_id
+        `));
+        if (linked.length === 0) throw new Error("تعذر ربط قضية الطلب");
+      });
+      return res.json({ success: true, caseId });
     }
+
+    await db.execute(sql`
+      UPDATE marketplace_orders SET status = ${status}
+      WHERE id = ${String(req.params.id)} AND seller_id = ${userId}
+    `);
     res.json({ success: true });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
@@ -307,21 +332,22 @@ router.post("/marketplace/deals", requireAuth, async (req: Request, res: Respons
     if (!svc) return res.status(404).json({ error: "الخدمة غير موجودة" });
 
     const dealId = randomUUID();
-    await db.execute(sql`
-      INSERT INTO marketplace_deals
-        (id, service_id, service_title, seller_id, buyer_name, buyer_email, buyer_phone,
-         initial_price, status, notes, created_at)
-      VALUES
-        (${dealId}, ${serviceId}, ${svc.title}, ${svc.user_id},
-         ${buyerName}, ${buyerEmail ?? null}, ${buyerPhone ?? null},
-         ${initialPrice}, 'open', ${notes ?? null}, NOW())
-    `);
-
     const offerId = randomUUID();
-    await db.execute(sql`
-      INSERT INTO marketplace_deal_offers (id, deal_id, from_role, price, message, created_at)
-      VALUES (${offerId}, ${dealId}, 'buyer', ${initialPrice}, ${notes ?? "عرض ابتدائي"}, NOW())
-    `);
+    await db.transaction(async (tx: any) => {
+      await tx.execute(sql`
+        INSERT INTO marketplace_deals
+          (id, service_id, service_title, seller_id, buyer_name, buyer_email, buyer_phone,
+           initial_price, status, notes, created_at)
+        VALUES
+          (${dealId}, ${serviceId}, ${svc.title}, ${svc.user_id},
+           ${buyerName}, ${buyerEmail ?? null}, ${buyerPhone ?? null},
+           ${initialPrice}, 'open', ${notes ?? null}, NOW())
+      `);
+      await tx.execute(sql`
+        INSERT INTO marketplace_deal_offers (id, deal_id, from_role, price, message, created_at)
+        VALUES (${offerId}, ${dealId}, 'buyer', ${initialPrice}, ${notes ?? "عرض ابتدائي"}, NOW())
+      `);
+    });
 
     res.json({ id: dealId, success: true });
   } catch (e: any) {
@@ -367,7 +393,10 @@ router.post("/marketplace/deals/:id/offer", requireAuth, async (req: Request, re
     const { price, message } = req.body;
     if (!price) return res.status(400).json({ error: "السعر مطلوب" });
 
-    const [deal] = await dbRows(sql`SELECT * FROM marketplace_deals WHERE id = ${String(req.params.id)}`);
+    const [deal] = await dbRows(sql`
+      SELECT * FROM marketplace_deals
+      WHERE id = ${String(req.params.id)} AND seller_id = ${userId}
+    `);
     if (!deal) return res.status(404).json({ error: "الصفقة غير موجودة" });
     if (deal.status !== "open") return res.status(400).json({ error: "الصفقة مغلقة" });
 
@@ -390,32 +419,45 @@ router.post("/marketplace/deals/:id/accept", requireAuth, async (req: Request, r
 
     const [deal] = await dbRows(sql`SELECT * FROM marketplace_deals WHERE id = ${String(req.params.id)} AND seller_id = ${userId}`);
     if (!deal) return res.status(404).json({ error: "الصفقة غير موجودة" });
+    if (deal.status === "accepted" && deal.case_id) {
+      return res.json({ success: true, finalPrice: deal.final_price, caseId: deal.case_id });
+    }
+    if (deal.status !== "open") return res.status(400).json({ error: "الصفقة مغلقة" });
 
     const lastOffer = await dbRows(sql`
       SELECT * FROM marketplace_deal_offers WHERE deal_id = ${String(req.params.id)} ORDER BY created_at DESC LIMIT 1
     `);
     const finalPrice = lastOffer[0]?.price ?? deal.initial_price;
+    const dealOfficeId = await resolveTenantId(userId).catch(() => null);
+    if (!dealOfficeId) return res.status(401).json({ error: "غير مصرح" });
+    const caseId = randomUUID();
 
-    await db.execute(sql`
-      UPDATE marketplace_deals SET status = 'accepted', final_price = ${finalPrice} WHERE id = ${String(req.params.id)}
-    `);
-
-    let caseId: string | null = null;
-    try {
-      caseId = randomUUID();
-      const dealOfficeId = await resolveTenantId(userId).catch(() => null);
-      if (!dealOfficeId) throw new Error("cannot resolve tenant");
-      await db.execute(sql`
+    await db.transaction(async (tx: any) => {
+      const accepted = resultRows(await tx.execute(sql`
+        UPDATE marketplace_deals
+        SET status = 'accepted', final_price = ${finalPrice}
+        WHERE id = ${String(req.params.id)}
+          AND seller_id = ${userId}
+          AND status = 'open'
+          AND case_id IS NULL
+        RETURNING id
+      `));
+      if (accepted.length === 0) throw new Error("تعذر قبول الصفقة");
+      await tx.execute(sql`
         INSERT INTO cases (id, title, case_type, client_name, status, description, office_id, created_at, updated_at)
         VALUES (${caseId}, ${"صفقة: " + (deal.service_title ?? "خدمة قانونية")}, 'other',
                ${deal.buyer_name}, 'open',
                ${"صفقة متفق عليها · " + finalPrice + " ر.س · " + (deal.buyer_email ?? "") + " · " + (deal.buyer_phone ?? "")},
                ${dealOfficeId}, NOW(), NOW())
       `);
-      await db.execute(sql`UPDATE marketplace_deals SET case_id = ${caseId} WHERE id = ${String(req.params.id)}`);
-    } catch (caseErr: any) {
-      return res.status(500).json({ error: caseErr.message || "تعذر إنشاء قضية الصفقة" });
-    }
+      const linked = resultRows(await tx.execute(sql`
+        UPDATE marketplace_deals
+        SET case_id = ${caseId}
+        WHERE id = ${String(req.params.id)} AND seller_id = ${userId} AND case_id IS NULL
+        RETURNING case_id
+      `));
+      if (linked.length === 0) throw new Error("تعذر ربط قضية الصفقة");
+    });
 
     res.json({ success: true, finalPrice, caseId });
   } catch (e: any) {
