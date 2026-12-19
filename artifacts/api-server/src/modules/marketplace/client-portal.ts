@@ -227,10 +227,8 @@ router.get("/portal/:token", async (req: Request, res: Response) => {
     const { token } = req.params as Record<string, string>;
     const pRows = await db.execute(sql`SELECT * FROM client_portal_tokens WHERE token = ${token} LIMIT 1`);
     const portalRow = sqlOne(pRows) as any;
-    if (!portalRow) { res.status(404).json({ error: "رابط البوابة غير صالح" }); return; }
-    if (portalRow.expires_at && new Date(portalRow.expires_at) < new Date()) {
-      res.status(410).json({ error: "انتهت صلاحية الرابط" }); return;
-    }
+    const denied = portalTokenDenial(portalRow);
+    if (denied) { res.status(denied.status).json({ error: denied.error }); return; }
 
     await db.execute(sql`
       UPDATE client_portal_tokens SET access_count = access_count + 1, last_accessed = NOW() WHERE token = ${token}
@@ -564,11 +562,9 @@ router.post("/portal/:token/upload", async (req: Request, res: Response) => {
 
     const pRows = await db.execute(sql`SELECT * FROM client_portal_tokens WHERE token = ${token} LIMIT 1`);
     const portalRow = sqlOne(pRows) as any;
-    if (!portalRow) { res.status(404).json({ error: "رابط غير صالح" }); return; }
+    const denied = portalTokenDenial(portalRow);
+    if (denied) { res.status(denied.status).json({ error: denied.error }); return; }
     if (!portalRow.allowed_to_upload) { res.status(403).json({ error: "رفع الملفات غير مسموح لهذه البوابة" }); return; }
-    if (portalRow.expires_at && new Date(portalRow.expires_at) < new Date()) {
-      res.status(410).json({ error: "انتهت صلاحية الرابط" }); return;
-    }
 
     /* ── uploadGuard: unified security validation ── */
     if (fileData) {
@@ -653,13 +649,17 @@ router.get("/portal/uploads/:caseId", requireAuth, async (req: Request, res: Res
 // ─── GET /portal/:token/uploads ───────────────────────────────────────────────
 router.get("/portal/:token/uploads", async (req: Request, res: Response) => {
   try {
+    const token = String(req.params.token);
+    const portalRow = sqlOne(await db.execute(sql`SELECT expires_at, is_active FROM client_portal_tokens WHERE token = ${token} LIMIT 1`));
+    const denied = portalTokenDenial(portalRow);
+    if (denied) { res.status(denied.status).json({ error: denied.error }); return; }
     const rows = await db.execute(sql`
       SELECT id, file_name, file_type, file_size, uploaded_at, is_read
-      FROM portal_uploads WHERE portal_token = ${String(req.params.token)} ORDER BY uploaded_at DESC
+      FROM portal_uploads WHERE portal_token = ${token} ORDER BY uploaded_at DESC
     `);
     res.json(sqlAll(rows));
-  } catch {
-    res.json([]);
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
   }
 });
 
@@ -670,7 +670,8 @@ router.post("/portal/:token/message", async (req: Request, res: Response) => {
     const { message, senderName, senderEmail } = req.body;
     const rows = await db.execute(sql`SELECT * FROM client_portal_tokens WHERE token = ${token} LIMIT 1`);
     const portalRow = sqlOne(rows) as any;
-    if (!portalRow) { res.status(404).json({ error: "رابط غير صالح" }); return; }
+    const denied = portalTokenDenial(portalRow);
+    if (denied) { res.status(denied.status).json({ error: denied.error }); return; }
 
     await db.execute(sql`
       INSERT INTO messages (id, channel, direction, sender_name, sender_email, content, case_id, office_id, created_at)
@@ -751,12 +752,18 @@ router.post("/portal/case/:caseId/reply", requireAuth, async (req: Request, res:
   });
 });
 
+function portalTokenDenial(portalRow: { expires_at?: unknown; is_active?: unknown } | null): { status: number; error: string } | null {
+  if (!portalRow || portalRow.is_active === false) return { status: 404, error: "رابط البوابة غير صالح" };
+  if (portalRow.expires_at && new Date(String(portalRow.expires_at)) < new Date()) {
+    return { status: 410, error: "انتهت صلاحية الرابط" };
+  }
+  return null;
+}
+
 async function loadPortalForPublic(token: string) {
   const rows = await db.execute(sql`SELECT * FROM client_portal_tokens WHERE token = ${token} LIMIT 1`);
   const portalRow = sqlOne(rows) as any;
-  if (!portalRow) return null;
-  if (portalRow.expires_at && new Date(portalRow.expires_at) < new Date()) return null;
-  if (portalRow.is_active === false) return null;
+  if (portalTokenDenial(portalRow)) return null;
   return portalRow;
 }
 

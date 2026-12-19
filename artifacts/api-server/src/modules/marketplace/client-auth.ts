@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import { randomBytes, scrypt, timingSafeEqual } from "crypto";
 import { promisify } from "util";
 import { getAuth, createClerkClient } from "@clerk/express";
+import { runWithTenant } from "../../core/tenantContext";
 
 const router = Router();
 const scryptAsync = promisify(scrypt);
@@ -215,16 +216,43 @@ router.get("/client-auth/me", async (req: Request, res: Response) => {
   if (!session) { res.status(401).json({ error: "غير مصادق" }); return; }
   try {
     const profile = sqlOne(await db.execute(sql`SELECT id, email, name, phone, email_verified, created_at FROM client_accounts WHERE id = ${session.clientId}`));
-    const links = sqlAll(await db.execute(sql`
-      SELECT ccl.case_id, ccl.portal_token, ccl.office_id, ccl.linked_at,
-             c.title as case_title, c.status as case_status, c.case_type,
-             c.created_at as case_created_at
-      FROM client_case_links ccl
-      LEFT JOIN cases c ON c.id = ccl.case_id
-      WHERE ccl.client_id = ${session.clientId}
-      ORDER BY ccl.linked_at DESC
-    `));
-    res.json({ ...profile, linkedCases: links });
+    /* client_case_links is office-scoped. A client session has no office tenant,
+       so the link rows are read only for this authenticated client id, then each
+       case is read again under that link's office. */
+    const links = await runWithTenant({ userId: session.clientId, officeId: "platform" }, async () =>
+      sqlAll(await db.execute(sql`
+        SELECT case_id, portal_token, office_id, linked_at
+        FROM client_case_links
+        WHERE client_id = ${session.clientId}
+        ORDER BY linked_at DESC
+      `)),
+    );
+    const linkedCases = [];
+    for (const link of links) {
+      const officeId = link.office_id ? String(link.office_id) : "";
+      let caseRow: Record<string, unknown> | null = null;
+      if (officeId) {
+        caseRow = await runWithTenant({ userId: session.clientId, officeId }, async () =>
+          sqlOne(await db.execute(sql`
+            SELECT title, status, case_type, created_at
+            FROM cases
+            WHERE id = ${link.case_id} AND office_id = ${officeId} AND deleted_at IS NULL
+            LIMIT 1
+          `)),
+        );
+      }
+      linkedCases.push({
+        case_id: link.case_id,
+        portal_token: link.portal_token,
+        office_id: link.office_id,
+        linked_at: link.linked_at,
+        case_title: caseRow?.title ?? null,
+        case_status: caseRow?.status ?? null,
+        case_type: caseRow?.case_type ?? null,
+        case_created_at: caseRow?.created_at ?? null,
+      });
+    }
+    res.json({ ...profile, linkedCases });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -260,25 +288,38 @@ router.post("/client-auth/link-token", async (req: Request, res: Response) => {
   const { portalToken } = req.body;
   if (!portalToken) { res.status(400).json({ error: "رمز البوابة مطلوب" }); return; }
   try {
-    const pt = sqlOne(await db.execute(sql`SELECT id, case_id FROM client_portal_tokens WHERE token = ${portalToken} LIMIT 1`));
-    if (!pt) { res.status(404).json({ error: "رابط البوابة غير موجود أو منتهي" }); return; }
-
-    const caseRow = sqlOne(await db.execute(sql`
-      SELECT office_id FROM cases
-      WHERE id = ${pt.case_id} AND deleted_at IS NULL
+    const pt = sqlOne(await db.execute(sql`
+      SELECT id, case_id, office_id, expires_at, is_active
+      FROM client_portal_tokens
+      WHERE token = ${portalToken}
       LIMIT 1
     `));
-    const officeId = caseRow?.office_id ?? null;
+    const expired = Boolean(pt?.expires_at && new Date(pt.expires_at) < new Date());
+    if (!pt || pt.is_active === false || expired) {
+      res.status(404).json({ error: "رابط البوابة غير موجود أو منتهي" });
+      return;
+    }
+    const officeId = pt.office_id ? String(pt.office_id) : "";
     if (!officeId) { res.status(404).json({ error: "القضية غير مرتبطة بمكتب" }); return; }
 
-    await db.execute(sql`
-      INSERT INTO client_case_links (client_id, case_id, portal_token_id, portal_token, office_id)
-      VALUES (${session.clientId}, ${pt.case_id}, ${pt.id}, ${portalToken}, ${officeId})
-      ON CONFLICT (client_id, case_id) DO UPDATE SET
-        portal_token = ${portalToken},
-        portal_token_id = ${pt.id},
-        office_id = ${officeId}
-    `);
+    const linked = await runWithTenant({ userId: session.clientId, officeId }, async () => {
+      const caseRow = sqlOne(await db.execute(sql`
+        SELECT office_id FROM cases
+        WHERE id = ${pt.case_id} AND office_id = ${officeId} AND deleted_at IS NULL
+        LIMIT 1
+      `));
+      if (!caseRow) return false;
+      await db.execute(sql`
+        INSERT INTO client_case_links (client_id, case_id, portal_token_id, portal_token, office_id)
+        VALUES (${session.clientId}, ${pt.case_id}, ${pt.id}, ${portalToken}, ${officeId})
+        ON CONFLICT (client_id, case_id) DO UPDATE SET
+          portal_token = ${portalToken},
+          portal_token_id = ${pt.id},
+          office_id = ${officeId}
+      `);
+      return true;
+    });
+    if (!linked) { res.status(404).json({ error: "القضية غير مرتبطة بمكتب" }); return; }
     res.json({ ok: true, caseId: pt.case_id });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
