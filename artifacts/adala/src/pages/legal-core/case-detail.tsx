@@ -1053,7 +1053,8 @@ function HearingsSection({
     try {
       await authFetch(`${BASE}/api/cases/${caseId}/hearings/${id}`, { method: "DELETE" });
       refetch();
-      qc.invalidateQueries({ queryKey: ["case", caseId] });
+      qc.invalidateQueries({ queryKey: getGetCaseQueryKey(caseId) });
+      qc.invalidateQueries({ queryKey: ["hearings-calendar"] });
       toast({ title: "تم الحذف" });
     } catch { toast({ variant: "destructive", title: "خطأ" }); }
   };
@@ -1110,7 +1111,8 @@ function HearingsSection({
         onClose={() => { setAddOpen(false); setEditTarget(null); }}
         onSaved={() => {
           refetch();
-          qc.invalidateQueries({ queryKey: ["case", caseId] });
+          qc.invalidateQueries({ queryKey: getGetCaseQueryKey(caseId) });
+          qc.invalidateQueries({ queryKey: ["hearings-calendar"] });
           setAddOpen(false);
           setEditTarget(null);
         }}
@@ -1333,7 +1335,7 @@ function DocumentsSection({
     try {
       await authFetch(`${BASE}/api/cases/${caseId}/documents/${id}`, { method: "DELETE" });
       refetch();
-      qc.invalidateQueries({ queryKey: ["case", caseId] });
+      qc.invalidateQueries({ queryKey: getGetCaseQueryKey(caseId) });
       toast({ title: "تم حذف المستند" });
     } catch { toast({ variant: "destructive", title: "خطأ في الحذف" }); }
   };
@@ -1370,7 +1372,7 @@ function DocumentsSection({
         onClose={() => setAddOpen(false)}
         onSaved={() => {
           refetch();
-          qc.invalidateQueries({ queryKey: ["case", caseId] });
+          qc.invalidateQueries({ queryKey: getGetCaseQueryKey(caseId) });
           setAddOpen(false);
         }}
       />
