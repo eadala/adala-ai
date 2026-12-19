@@ -48,13 +48,35 @@ jobs:
           node --input-type=module -e '
             import { readFileSync, appendFileSync } from "node:fs";
             const pr = JSON.parse(readFileSync(process.env.RUNNER_TEMP + "/pr.json", "utf8"));
-            if (!pr?.number || !pr?.head?.sha || !pr?.base?.ref || typeof pr?.title !== "string") {
+            if (!pr?.number || !pr?.head?.sha || !pr?.base?.sha || !pr?.base?.ref || typeof pr?.title !== "string") {
               console.error("authoritative PR metadata incomplete");
               process.exit(1);
             }
             const title = pr.title.replace(/\r?\n/g, " ");
-            appendFileSync(process.env.GITHUB_OUTPUT, `title<<SCDA_TITLE\n${title}\nSCDA_TITLE\nhead=${pr.head.sha}\nbase=${pr.base.ref}\n`);
+            appendFileSync(process.env.GITHUB_OUTPUT, `title<<SCDA_TITLE\n${title}\nSCDA_TITLE\nhead=${pr.head.sha}\nbase=${pr.base.ref}\nbasesha=${pr.base.sha}\n`);
           '
+
+      - name: Load trusted validator
+        id: validator
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ steps.meta.outputs.basesha }}
+          HEAD_SHA: ${{ steps.meta.outputs.head }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/validate-pr-title.mjs"
+          if gh api "repos/${REPO}/contents/scripts/ci/validate-pr-title.mjs?ref=${BASE_SHA}" --jq .content > "$RUNNER_TEMP/validator.b64" 2>/dev/null; then
+            base64 -d "$RUNNER_TEMP/validator.b64" > "$OUT"
+            echo "source=base" >> "$GITHUB_OUTPUT"
+          else
+            # Bootstrap only: base does not yet contain the validator introduced by this repair.
+            gh api "repos/${REPO}/contents/scripts/ci/validate-pr-title.mjs?ref=${HEAD_SHA}" --jq .content > "$RUNNER_TEMP/validator.b64"
+            base64 -d "$RUNNER_TEMP/validator.b64" > "$OUT"
+            echo "source=bootstrap-head" >> "$GITHUB_OUTPUT"
+            echo "validator loaded from PR head because base does not contain it yet"
+          fi
+          test -s "$OUT"
 
       - name: Recheck metadata did not change
         id: recheck
@@ -81,13 +103,4 @@ jobs:
       - name: Validate current title
         env:
           TITLE: ${{ steps.recheck.outputs.title }}
-        run: |
-          node --input-type=module -e "
-            const title = process.env.TITLE ?? '';
-            const ok = /^(feat|fix|docs|refactor|perf|test|chore|security|hotfix|release|ci)(\\(.+\\))?: .{3,}$/.test(title);
-            if (!ok) {
-              console.error('PR title should follow: type(scope): description');
-              process.exit(1);
-            }
-            console.log('PR title follows Conventional Commits');
-          "
+        run: node "$RUNNER_TEMP/validate-pr-title.mjs"

@@ -14,6 +14,7 @@ import {
   authoritativeTitle,
 } from "./validate-pr-title.mjs";
 import { aggregateGates } from "../release-guardian/aggregate-gates.mjs";
+import { selectGate10Check } from "./require-gate10-check.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
@@ -165,7 +166,38 @@ check("T13 untrusted metadata cannot execute shell commands", () => {
 check("T14 metadata validation does not execute untrusted PR code", () => {
   assert.doesNotMatch(meta, /actions\/checkout/);
   assert.doesNotMatch(meta, /pnpm install|pnpm --filter/);
+  assert.match(meta, /contents\/scripts\/ci\/validate-pr-title\.mjs\?ref=\$\{BASE_SHA\}/);
+  assert.match(meta, /node "\$RUNNER_TEMP\/validate-pr-title\.mjs"/);
+  assert.doesNotMatch(meta, /feat\|fix\|docs\|refactor/);
   assert.match(meta, /pull-requests: read/);
+});
+
+check("T21 Gate 10 selection rejects name-only or mismatched checks", () => {
+  const head = "abc123";
+  const good = {
+    name: "Gate 10 — Commit Convention",
+    head_sha: head,
+    status: "completed",
+    conclusion: "success",
+    app: { slug: "github-actions" },
+    details_url: "https://github.com/eadala/adala-ai/actions/runs/11/job/22",
+    completed_at: "2026-12-19T06:31:26Z",
+  };
+  const wrongWorkflow = { ...good, details_url: "https://github.com/eadala/adala-ai/actions/runs/99/job/22" };
+  const wrongSha = { ...good, head_sha: "ffff" };
+  const skipped = { ...good, conclusion: "skipped", completed_at: "2026-12-19T07:00:00Z" };
+  const selected = selectGate10Check([wrongWorkflow, wrongSha, skipped, good], {
+    headSha: head,
+    workflowRunIds: new Set(["11"]),
+  });
+  assert.equal(selected?.details_url, good.details_url);
+  assert.equal(
+    selectGate10Check([wrongWorkflow, wrongSha, skipped], {
+      headSha: head,
+      workflowRunIds: new Set(["11"]),
+    }),
+    null,
+  );
 });
 
 check("T15 production deployment restrictions remain effective", () => {
@@ -206,7 +238,9 @@ check("T19 migration verification preserves clean-install coverage", () => {
 check("T20 workflow configuration contains required event isolation", () => {
   assert.match(meta, /^name: CI — PR Metadata/m);
   assert.match(meta, /workflow_dispatch:/);
-  assert.match(ci, /require-gate10-check\.mjs|Gate 10/);
+  assert.match(ci, /require-gate10-check\.mjs/);
+  assert.match(ci, /PR_NUMBER:/);
+  assert.match(migrations, /SCENARIO_TIMING/);
 });
 
 console.log(`\n${pass} checks passed`);
