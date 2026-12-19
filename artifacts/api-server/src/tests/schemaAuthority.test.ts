@@ -1292,6 +1292,9 @@ assert.match(readRepo("artifacts/api-server/migrations/071_office_members_self_r
 assert.match(readRepo("artifacts/api-server/migrations/071_office_members_self_read.sql"), /app\.current_user_id/);
 assert.ok(migrationFiles.includes("072_documents_case_upload_columns.sql"));
 assert.match(readRepo("artifacts/api-server/migrations/072_documents_case_upload_columns.sql"), /uploaded_by/);
+assert.ok(migrationFiles.includes("073_portal_token_office_backfill.sql"));
+assert.match(readRepo("artifacts/api-server/migrations/073_portal_token_office_backfill.sql"), /token\.office_id IS NULL/);
+assert.doesNotMatch(readRepo("artifacts/api-server/migrations/073_portal_token_office_backfill.sql"), /client_accounts|LOWER\(/);
 assert.doesNotMatch(readSrc("case/modules/communications.ts"), /CREATE TABLE IF NOT EXISTS case_messages/);
 assert.match(readRepo("lib/db/src/schema/clients.ts"), /deleted_at/);
 assert.match(readSrc("modules/marketplace/marketplace.ts"), /to_regclass\('public\.marketplace_services'\)/);

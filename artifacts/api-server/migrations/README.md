@@ -701,6 +701,12 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
   -f artifacts/api-server/migrations/072_documents_case_upload_columns.sql
 
+# 73) portal token office backfill
+#    Fills client_portal_tokens.office_id from the owning case when the store
+#    webhook left it empty. Re-apply is idempotent.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -f artifacts/api-server/migrations/073_portal_token_office_backfill.sql
+
 # 54) تحقق بعد التنفيذ
 bash scripts/db/verify-schema.sh
 ```
@@ -774,6 +780,7 @@ bash scripts/db/verify-schema.sh
 | `070_marketplace_buyer_id.sql` | Adds `buyer_id` to marketplace orders and deals. Identity is the authenticated user id. Email is not backfilled into `buyer_id`. |
 | `071_office_members_self_read.sql` | Adds a SELECT policy so a user can read only their own `office_members` rows while the office tenant is still unresolved. |
 | `072_documents_case_upload_columns.sql` | Adds `documents.uploaded_by` and `uploaded_by_name`, and a default for `documents.id`. |
+| `073_portal_token_office_backfill.sql` | Fills `client_portal_tokens.office_id` from the owning case when it was left empty. |
 
 > **Deferred indexes (not in 010):** `idx_tasks_office_due` and
 > `idx_tasks_status` are now owned by **015** with the formal `tasks` table.

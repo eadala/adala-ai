@@ -78,7 +78,10 @@ assert.match(webhook, /INSERT INTO cases \(id, title, description, case_type, st
 assert.doesNotMatch(webhook, /officeId \?\? 'default'/);
 assert.match(webhook, /metadataOfficeId/);
 assert.match(webhook, /db\.transaction/);
-assert.match(webhook, /INSERT INTO client_case_links/);
+assert.doesNotMatch(webhook, /INSERT INTO client_case_links/);
+assert.doesNotMatch(webhook, /LOWER\(email\)/);
+assert.doesNotMatch(webhook, /INSERT INTO client_accounts/);
+assert.match(webhook, /shared_documents, office_id, created_at/);
 assert.doesNotMatch(webhook, /INSERT INTO case_timeline[\s\S]{0,400}\.catch\(\(\) => \{\}\)/);
 
 const marketplace = readFileSync(join(SRC, "modules/marketplace/marketplace.ts"), "utf8");

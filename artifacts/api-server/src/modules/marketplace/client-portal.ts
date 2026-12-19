@@ -96,6 +96,32 @@ async function getOfficeUser(req: any) {
   } catch { return null; }
 }
 
+async function withOfficeTenant<T>(officeId: string, userId: string, fn: () => Promise<T>): Promise<T> {
+  await setOfficeTenantSession(officeId);
+  return runWithTenant({ userId, officeId }, fn);
+}
+
+async function ownedLiveCase(officeId: string, caseId: string) {
+  return sqlOne(await db.execute(sql`
+    SELECT id FROM cases
+    WHERE id = ${caseId} AND office_id = ${officeId} AND deleted_at IS NULL
+    LIMIT 1
+  `));
+}
+
+async function ownedPortalToken(officeId: string, tokenId: string) {
+  return sqlOne(await db.execute(sql`
+    SELECT t.id, t.case_id, t.shared_documents
+    FROM client_portal_tokens t
+    INNER JOIN cases c ON c.id = t.case_id
+    WHERE t.id = ${tokenId}
+      AND c.office_id = ${officeId}
+      AND c.deleted_at IS NULL
+      AND (t.office_id IS NULL OR t.office_id = ${officeId})
+    LIMIT 1
+  `));
+}
+
 async function checkCommPerm(u: NonNullable<Awaited<ReturnType<typeof getOfficeUser>>>, action: string): Promise<boolean> {
   if (u.isAdmin || u.isSA) return true;
   try {
@@ -321,23 +347,21 @@ router.get("/portal/:token", async (req: Request, res: Response) => {
 router.get("/portal/tokens/:caseId", requireAuth, async (req: Request, res: Response) => {
   const u = await getOfficeUser(req);
   if (!u) { res.status(401).json({ error: "غير مصادق" }); return; }
+  await withOfficeTenant(u.officeId, u.userId, async () => {
   try {
-    const owned = sqlOne(await db.execute(sql`
-      SELECT id FROM cases
-      WHERE id = ${String(req.params.caseId)} AND office_id = ${u.officeId} AND deleted_at IS NULL
-      LIMIT 1
-    `));
+    const owned = await ownedLiveCase(u.officeId, String(req.params.caseId));
     if (!owned) { res.status(404).json({ error: "القضية غير موجودة" }); return; }
     const rows = await db.execute(sql`
       SELECT * FROM client_portal_tokens
       WHERE case_id = ${String(req.params.caseId)}
-        AND (office_id = ${u.officeId} OR office_id IS NULL)
+        AND office_id = ${u.officeId}
       ORDER BY created_at DESC
     `);
     res.json(sqlAll(rows));
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
+  });
 });
 
 // ─── DELETE /portal/tokens/:id ─── requires: portal perm ─────────────────────
@@ -347,14 +371,13 @@ router.delete("/portal/tokens/:id", requireAuth, async (req: Request, res: Respo
   if (!await checkCommPerm(u, "portal")) {
     res.status(403).json({ error: "ليس لديك صلاحية إلغاء بوابة العملاء", code: "NO_PORTAL_PERM" }); return;
   }
+  await withOfficeTenant(u.officeId, u.userId, async () => {
   try {
+    const owned = await ownedPortalToken(u.officeId, String(req.params.id));
+    if (!owned) { res.status(404).json({ error: "رابط البوابة غير موجود" }); return; }
     const removed = await db.execute(sql`
       DELETE FROM client_portal_tokens
-      WHERE id = ${String(req.params.id)}
-        AND case_id IN (
-          SELECT id FROM cases
-          WHERE office_id = ${u.officeId} AND deleted_at IS NULL
-        )
+      WHERE id = ${String(owned.id)}
       RETURNING id
     `);
     if (sqlAll(removed).length === 0) { res.status(404).json({ error: "رابط البوابة غير موجود" }); return; }
@@ -362,6 +385,7 @@ router.delete("/portal/tokens/:id", requireAuth, async (req: Request, res: Respo
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
+  });
 });
 
 // ─── PUT /portal/tokens/:id/settings ─── requires: portal perm ───────────────
@@ -371,19 +395,25 @@ router.put("/portal/tokens/:id/settings", requireAuth, async (req: Request, res:
   if (!await checkCommPerm(u, "portal")) {
     res.status(403).json({ error: "ليس لديك صلاحية تعديل إعدادات البوابة", code: "NO_PORTAL_PERM" }); return;
   }
+  await withOfficeTenant(u.officeId, u.userId, async () => {
   try {
+    const owned = await ownedPortalToken(u.officeId, String(req.params.id));
+    if (!owned) { res.status(404).json({ error: "رابط البوابة غير موجود" }); return; }
     const { showInvoices, showTimeline, allowedToUpload } = req.body;
-    await db.execute(sql`
+    const updated = await db.execute(sql`
       UPDATE client_portal_tokens
       SET show_invoices = ${showInvoices ?? true},
           show_timeline = ${showTimeline ?? true},
           allowed_to_upload = ${allowedToUpload ?? false}
-      WHERE id = ${String(req.params.id)}
+      WHERE id = ${String(owned.id)}
+      RETURNING id
     `);
+    if (sqlAll(updated).length === 0) { res.status(404).json({ error: "رابط البوابة غير موجود" }); return; }
     res.json({ success: true });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
+  });
 });
 
 // ─── POST /portal/tokens/:id/share-doc ─── requires: reply perm ──────────────
@@ -393,28 +423,40 @@ router.post("/portal/tokens/:id/share-doc", requireAuth, async (req: Request, re
   if (!await checkCommPerm(u, "reply")) {
     res.status(403).json({ error: "ليس لديك صلاحية مشاركة مستندات مع العملاء", code: "NO_REPLY_PERM" }); return;
   }
+  await withOfficeTenant(u.officeId, u.userId, async () => {
   try {
     const { docId } = req.body;
     if (!docId) { res.status(400).json({ error: "docId مطلوب" }); return; }
 
-    const rows = await db.execute(sql`SELECT shared_documents FROM client_portal_tokens WHERE id = ${String(req.params.id)}`);
-    const row = sqlOne(rows) as any;
+    const row = await ownedPortalToken(u.officeId, String(req.params.id)) as any;
     if (!row) { res.status(404).json({ error: "رابط غير موجود" }); return; }
+
+    const doc = sqlOne(await db.execute(sql`
+      SELECT id FROM documents
+      WHERE id = ${String(docId)}
+        AND case_id = ${String(row.case_id)}
+        AND office_id = ${u.officeId}
+      LIMIT 1
+    `));
+    if (!doc) { res.status(404).json({ error: "المستند غير موجود" }); return; }
 
     const current: string[] = Array.isArray(row.shared_documents)
       ? row.shared_documents
       : JSON.parse(row.shared_documents || "[]");
 
-    if (!current.includes(docId)) {
-      current.push(docId);
+    if (!current.includes(String(docId))) {
+      current.push(String(docId));
       await db.execute(sql`
-        UPDATE client_portal_tokens SET shared_documents = ${JSON.stringify(current)}::jsonb WHERE id = ${String(req.params.id)}
+        UPDATE client_portal_tokens
+        SET shared_documents = ${JSON.stringify(current)}::jsonb
+        WHERE id = ${String(row.id)}
       `);
     }
     res.json({ success: true, sharedDocuments: current });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
+  });
 });
 
 // ─── DELETE /portal/tokens/:id/share-doc/:docId ─── requires: reply perm ──────
@@ -424,9 +466,9 @@ router.delete("/portal/tokens/:id/share-doc/:docId", requireAuth, async (req: Re
   if (!await checkCommPerm(u, "reply")) {
     res.status(403).json({ error: "ليس لديك صلاحية إدارة مشاركة المستندات", code: "NO_REPLY_PERM" }); return;
   }
+  await withOfficeTenant(u.officeId, u.userId, async () => {
   try {
-    const rows = await db.execute(sql`SELECT shared_documents FROM client_portal_tokens WHERE id = ${String(req.params.id)}`);
-    const row = sqlOne(rows) as any;
+    const row = await ownedPortalToken(u.officeId, String(req.params.id)) as any;
     if (!row) { res.status(404).json({ error: "رابط غير موجود" }); return; }
 
     const current: string[] = Array.isArray(row.shared_documents)
@@ -434,17 +476,25 @@ router.delete("/portal/tokens/:id/share-doc/:docId", requireAuth, async (req: Re
       : JSON.parse(row.shared_documents || "[]");
     const updated = current.filter(id => id !== String(req.params.docId));
     await db.execute(sql`
-      UPDATE client_portal_tokens SET shared_documents = ${JSON.stringify(updated)}::jsonb WHERE id = ${String(req.params.id)}
+      UPDATE client_portal_tokens
+      SET shared_documents = ${JSON.stringify(updated)}::jsonb
+      WHERE id = ${String(row.id)}
     `);
     res.json({ success: true, sharedDocuments: updated });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
+  });
 });
 
 // ─── GET /portal/timeline/:caseId ─────────────────────────────────────────────
 router.get("/portal/timeline/:caseId", requireAuth, async (req: Request, res: Response) => {
+  const u = await getOfficeUser(req);
+  if (!u) { res.status(401).json({ error: "غير مصادق" }); return; }
+  await withOfficeTenant(u.officeId, u.userId, async () => {
   try {
+    const owned = await ownedLiveCase(u.officeId, String(req.params.caseId));
+    if (!owned) { res.status(404).json({ error: "القضية غير موجودة" }); return; }
     const rows = await db.execute(sql`
       SELECT * FROM case_timeline WHERE case_id = ${String(req.params.caseId)} ORDER BY happened_at ASC
     `);
@@ -452,6 +502,7 @@ router.get("/portal/timeline/:caseId", requireAuth, async (req: Request, res: Re
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
+  });
 });
 
 // ─── POST /portal/timeline/:caseId ─── requires: timeline perm ────────────────
@@ -463,17 +514,19 @@ router.post("/portal/timeline/:caseId", requireAuth, async (req: Request, res: R
   if (isSharedCheck && !await checkCommPerm(u, "timeline")) {
     res.status(403).json({ error: "ليس لديك صلاحية إرسال تحديثات للعملاء", code: "NO_TIMELINE_PERM" }); return;
   }
+  await withOfficeTenant(u.officeId, u.userId, async () => {
   try {
+    const owned = await ownedLiveCase(u.officeId, String(req.params.caseId));
+    if (!owned) { res.status(404).json({ error: "القضية غير موجودة" }); return; }
     const { title, description, entryType = "note", happenedAt, isShared = true } = req.body;
     if (!title) { res.status(400).json({ error: "العنوان مطلوب" }); return; }
-    const auth = getAuth(req);
     const id = randomUUID();
 
     await db.execute(sql`
       INSERT INTO case_timeline (id, case_id, entry_type, title, description, happened_at, is_shared, created_by, created_at)
       VALUES (
         ${id}, ${String(req.params.caseId)}, ${entryType}, ${title}, ${description ?? null},
-        ${happenedAt ?? new Date().toISOString()}, ${isShared}, ${auth.userId ?? "system"}, NOW()
+        ${happenedAt ?? new Date().toISOString()}, ${isShared}, ${u.userId}, NOW()
       )
     `);
 
@@ -500,6 +553,7 @@ router.post("/portal/timeline/:caseId", requireAuth, async (req: Request, res: R
   } catch (e: any) {
         res.status(500).json({ error: e.message });
   }
+  });
 });
 
 // ─── POST /portal/:token/upload (PUBLIC — client-facing) ─────────────────────
@@ -574,19 +628,26 @@ router.post("/portal/:token/upload", async (req: Request, res: Response) => {
 
 // ─── GET /portal/uploads/:caseId — lawyer view of client uploads ──────────────
 router.get("/portal/uploads/:caseId", requireAuth, async (req: Request, res: Response) => {
+  const u = await getOfficeUser(req);
+  if (!u) { res.status(401).json({ error: "غير مصادق" }); return; }
+  await withOfficeTenant(u.officeId, u.userId, async () => {
   try {
+    const owned = await ownedLiveCase(u.officeId, String(req.params.caseId));
+    if (!owned) { res.status(404).json({ error: "القضية غير موجودة" }); return; }
     const rows = await db.execute(sql`
       SELECT pu.id, pu.file_name, pu.file_type, pu.file_size, pu.uploaded_at,
-             pu.is_read, pu.file_data, cpt.client_name, cpt.token
+             pu.is_read, pu.file_path, cpt.client_name
       FROM portal_uploads pu
       JOIN client_portal_tokens cpt ON cpt.token = pu.portal_token
       WHERE cpt.case_id = ${String(req.params.caseId)}
+        AND cpt.office_id = ${u.officeId}
       ORDER BY pu.uploaded_at DESC
     `);
     res.json(sqlAll(rows));
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
+  });
 });
 
 // ─── GET /portal/:token/uploads ───────────────────────────────────────────────

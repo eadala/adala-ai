@@ -24,7 +24,8 @@ for f in \
   069_case_messages_schema_authority.sql \
   070_marketplace_buyer_id.sql \
   071_office_members_self_read.sql \
-  072_documents_case_upload_columns.sql
+  072_documents_case_upload_columns.sql \
+  073_portal_token_office_backfill.sql
 do
   [[ -f "$MIG/$f" ]] && ok "migration present: $f" || bad "migration missing: $f"
 done
