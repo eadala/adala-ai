@@ -113,9 +113,52 @@ jobs:
   # DB Migrations — existing test:db-migrations
   # (Phase 3: ephemeral local PostgreSQL; script uses sudo -u postgres)
   # ─────────────────────────────────────────
-  db-migrations:
-    name: "DB Migrations — test:db-migrations"
+  db-migration-guards:
+    name: "DB Migrations — coverage and identifiers"
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 9 }
+      - name: Install isolated PostgreSQL + pgvector
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            postgresql postgresql-contrib postgresql-client
+          sudo service postgresql start
+          PG_MAJOR=$(sudo -u postgres psql -Atqc "SHOW server_version_num;" | cut -c1-2)
+          if ! sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "postgresql-${PG_MAJOR}-pgvector"; then
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "postgresql-${PG_MAJOR}-pgvector"
+          fi
+      - name: Wait for PostgreSQL
+        run: |
+          for i in $(seq 1 60); do
+            if sudo -u postgres psql -c 'SELECT 1' >/dev/null 2>&1; then
+              echo "PostgreSQL is ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "PostgreSQL failed to become ready in time"
+          exit 1
+      - name: Allow postgres OS user to read workspace
+        run: |
+          sudo chmod o+x /home/runner
+          sudo chmod -R o+rX /home/runner/work
+      - name: Run coverage and identifier contracts
+        run: |
+          bash scripts/db/test-migration-coverage.sh
+          bash scripts/db/test-identifier-contracts.sh
+
+  db-migration-groups:
+    name: "DB Migrations group ${{ matrix.group }}"
+    runs-on: ubuntu-latest
+    needs: db-migration-guards
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -153,10 +196,33 @@ jobs:
           # into $GITHUB_WORKSPACE (Permission denied on migration SQL files).
           sudo chmod o+x /home/runner
           sudo chmod -R o+rX /home/runner/work
-      - name: Run migration integration tests
-        # Reuses package.json → scripts/db/test-migrations.integration.sh
-        # Creates ephemeral DBs + CI-only role adala_test / test (no secrets).
-        run: pnpm run test:db-migrations
+      - name: Run migration group
+        # One matrix leg runs one stored scenario group. The four lists together
+        # are the same 54 mandatory scenarios as the serial harness.
+        env:
+          MIG_SKIP_PREFIX: "1"
+          MIG_TMP: /tmp/mig-group-${{ matrix.group }}
+        run: |
+          MIG_SCENARIO_LIST="$(tr '\n' ' ' < "scripts/db/mig-groups/${{ matrix.group }}.txt")"
+          export MIG_SCENARIO_LIST
+          bash scripts/db/test-migrations.integration.sh
+
+  db-migrations:
+    name: "DB Migrations — test:db-migrations"
+    runs-on: ubuntu-latest
+    needs: [db-migration-guards, db-migration-groups]
+    if: always()
+    steps:
+      - name: Require coverage, identifiers, and every migration group
+        env:
+          GUARDS: ${{ needs.db-migration-guards.result }}
+          GROUPS: ${{ needs.db-migration-groups.result }}
+        run: |
+          echo "guards=$GUARDS groups=$GROUPS"
+          if [[ "$GUARDS" != "success" || "$GROUPS" != "success" ]]; then
+            echo "DB migration qualification failed"
+            exit 1
+          fi
 
   # ─────────────────────────────────────────
   # Docker production image — Coolify Dockerfile path

@@ -369,7 +369,12 @@ BEGIN
     WHERE c.table_schema = 'public'
       AND c.table_name = spec.table_name
       AND c.column_name = spec.column_name;
-    IF actual_udt IS NULL OR actual_udt IS DISTINCT FROM spec.udt_name THEN
+    -- Fresh apply creates invoice_id as uuid. After 066 the live column is text.
+    -- Replay must keep that text contract and must not convert payment ids back.
+    IF spec.table_name = 'invoice_payments' AND spec.column_name = 'invoice_id'
+       AND actual_udt IN ('uuid', 'text') THEN
+      NULL;
+    ELSIF actual_udt IS NULL OR actual_udt IS DISTINCT FROM spec.udt_name THEN
       RAISE EXCEPTION
         '037_financial: BLOCK_AND_MANUAL_REVIEW (reason_code=INCOMPATIBLE_TYPE) — %.% has udt %, expected %',
         spec.table_name, spec.column_name, coalesce(actual_udt, '<missing>'), spec.udt_name;

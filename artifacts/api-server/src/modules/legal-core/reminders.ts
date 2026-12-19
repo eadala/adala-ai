@@ -23,7 +23,31 @@ function reminderId(raw: string): number | null {
 async function ensureTable() {
   /* Compatibility for databases that have not applied migration 062 yet.
      Creates the TEXT case_id shape and converts legacy INTEGER values exactly.
-     Does not remap or delete orphan case links. */
+     Does not remap or delete orphan case links.
+     A migrated database already has this shape. The application role may not
+     own reminders, and ALTER then fails even though the list query is valid. */
+  const ready = await db.execute(sql`
+    SELECT
+      EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'reminders'
+          AND column_name = 'case_id' AND data_type = 'text'
+      ) AS case_id_text,
+      COALESCE((
+        SELECT c.relrowsecurity AND c.relforcerowsecurity
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = 'reminders'
+      ), false) AS rls_forced,
+      EXISTS (
+        SELECT 1 FROM pg_policies
+        WHERE schemaname = 'public' AND tablename = 'reminders'
+          AND policyname = 'zta_tenant_isolation_reminders'
+      ) AS policy_present
+  `) as { rows?: Array<{ case_id_text: boolean; rls_forced: boolean; policy_present: boolean }> };
+  const shape = ready.rows?.[0];
+  if (shape?.case_id_text && shape.rls_forced && shape.policy_present) return;
+
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS reminders (
       id            SERIAL PRIMARY KEY,

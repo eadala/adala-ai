@@ -255,7 +255,14 @@ BEGIN
       missing_columns := array_append(missing_columns,format('%s.%s',column_spec.table_name,column_spec.column_name));
       CONTINUE;
     END IF;
-    IF actual_udt IS DISTINCT FROM column_spec.expected_udt THEN
+    -- 037 creates invoice_payments.invoice_id as uuid. Migration 066 then
+    -- converts that column to text so it matches client_invoices.id.
+    -- A later replay of preflight 037 must accept the post-066 text column.
+    IF column_spec.table_name = 'invoice_payments'
+       AND column_spec.column_name = 'invoice_id'
+       AND actual_udt IN ('uuid', 'text') THEN
+      NULL;
+    ELSIF actual_udt IS DISTINCT FROM column_spec.expected_udt THEN
       incompatible_types := array_append(
         incompatible_types,
         format('%s.%s(expected=%s,actual=%s)',column_spec.table_name,column_spec.column_name,

@@ -309,6 +309,9 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
 #    revenues/expenses.deleted_at; case financial indexes.
 #    Does NOT re-own 003/010/011/012/013/019/025/032.
 #    Runtime financial CREATE/ALTER/INDEX removed — deploy API only after 037.
+#    Fresh 037 creates invoice_payments.invoice_id as UUID. After 066 that
+#    column is TEXT. Re-running this preflight and 037 after 066 must succeed
+#    and must leave invoice_id as TEXT, including non-UUID payment ids.
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
   -f scripts/db/preflight-migration-037.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
@@ -654,6 +657,12 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
   -f artifacts/api-server/migrations/053_security_centers_schema_authority.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
   -f scripts/db/preflight-migration-053.sql
+
+# 66) invoice_payments.invoice_id follows client_invoices.id (TEXT)
+#    Apply after 037. Converts UUID payment invoice ids to the exact uuid text
+#    form. Does not remap or drop payment rows. Re-apply is idempotent.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -f artifacts/api-server/migrations/066_invoice_payments_invoice_id_text.sql
 
 # 54) تحقق بعد التنفيذ
 bash scripts/db/verify-schema.sh

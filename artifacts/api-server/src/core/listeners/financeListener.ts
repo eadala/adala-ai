@@ -45,7 +45,7 @@ async function markInvoicePaidForOffice(
         amount_paid = total,
         paid_at     = NOW(),
         updated_at  = NOW()
-    WHERE id = ${invoiceId}::uuid
+    WHERE id = ${invoiceId}
       AND office_id = ${officeId}
       AND status != 'paid'
   `).catch((err: unknown) => {
@@ -61,11 +61,11 @@ async function markInvoicePaidForOffice(
     INSERT INTO invoice_payments (invoice_id, office_id, amount, method, notes)
     SELECT id, office_id, total, 'stripe', 'Stripe Payment Success'
     FROM client_invoices
-    WHERE id = ${invoiceId}::uuid
+    WHERE id = ${invoiceId}
       AND office_id = ${officeId}
       AND NOT EXISTS (
         SELECT 1 FROM invoice_payments ip
-        WHERE ip.invoice_id = ${invoiceId}::uuid AND ip.method = 'stripe'
+        WHERE ip.invoice_id = ${invoiceId} AND ip.method = 'stripe'
       )
   `).catch((err: unknown) => {
     const message = err instanceof Error ? err.message : String(err);
