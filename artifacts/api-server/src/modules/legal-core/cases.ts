@@ -173,12 +173,18 @@ router.get("/cases/stats", requireAuthWithTenant, async (req, res) => {
 router.post("/cases", requireAuthWithTenant, async (req, res) => {
   try {
     const body    = CreateCaseBody.parse(req.body);
+    /* clientId not yet in generated CreateCaseBody — read from raw body */
+    const clientIdRaw = (req.body as { clientId?: unknown } | undefined)?.clientId;
+    const clientId = typeof clientIdRaw === "string" && clientIdRaw.trim()
+      ? clientIdRaw.trim()
+      : undefined;
     const created = await getService(req).createCase({
       title:       body.title,
       description: body.description,
       caseType:    body.caseType as any,
       status:      body.status as any,
       clientName:  body.clientName,
+      clientId,
       assignedTo:  body.assignedTo,
     });
     auditLog({ ...auditMeta(req), action: "create", resource: "case", resourceId: String(created.id), details: `عنوان: ${body.title}` }).catch(() => {});

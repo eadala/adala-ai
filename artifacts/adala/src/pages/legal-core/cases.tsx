@@ -124,7 +124,7 @@ export default function Cases() {
   const [importOpen, setImportOpen]   = useState(false);
   const [newOpen, setNewOpen]         = useState(false);
   const [clientInput, setClientInput] = useState<"select" | "text">("select");
-  const [form, setForm]               = useState({ title: "", caseType: "civil", clientName: "", description: "" });
+  const [form, setForm]               = useState({ title: "", caseType: "civil", clientName: "", clientId: "", description: "" });
 
   const { data: casesPage, isLoading } = useQuery<CasesPageResponse>({
     queryKey: ["cases-list", view, page, search, statusFilter, typeFilter],
@@ -207,11 +207,20 @@ export default function Cases() {
   const handleCreate = () => {
     if (!form.title.trim()) return;
     createCase.mutate(
-      { data: { title: form.title, caseType: form.caseType, clientName: form.clientName, description: form.description, status: "open" } as any },
+      {
+        data: {
+          title: form.title,
+          caseType: form.caseType,
+          clientName: form.clientName,
+          description: form.description,
+          status: "open",
+          ...(form.clientId ? { clientId: form.clientId } : {}),
+        } as any,
+      },
       {
         onSuccess: () => {
           setNewOpen(false);
-          setForm({ title: "", caseType: "civil", clientName: "", description: "" });
+          setForm({ title: "", caseType: "civil", clientName: "", clientId: "", description: "" });
           setClientInput("select");
           invalidateCases();
           toast({ title: "✅ تم إنشاء القضية بنجاح" });
@@ -514,7 +523,7 @@ export default function Cases() {
       )}
 
       {/* ── New Case Dialog (AdaptiveDialog → BottomSheet on mobile) ── */}
-      <AdaptiveDialog open={newOpen} onOpenChange={v => { setNewOpen(v); if (!v) { setForm({ title: "", caseType: "civil", clientName: "", description: "" }); setClientInput("select"); } }}>
+      <AdaptiveDialog open={newOpen} onOpenChange={v => { setNewOpen(v); if (!v) { setForm({ title: "", caseType: "civil", clientName: "", clientId: "", description: "" }); setClientInput("select"); } }}>
         <AdaptiveDialogContent className="max-w-md" title="قضية جديدة" size="lg">
           <DialogHeader>
             <DialogTitle>قضية جديدة</DialogTitle>
@@ -535,7 +544,7 @@ export default function Cases() {
                     className="text-xs text-primary hover:underline"
                     onClick={() => {
                       setClientInput(p => p === "select" ? "text" : "select");
-                      setForm(p => ({ ...p, clientName: "" }));
+                      setForm(p => ({ ...p, clientName: "", clientId: "" }));
                     }}
                   >
                     {clientInput === "select" ? "أدخل اسماً جديداً ＋" : "← اختر من القائمة"}
@@ -544,15 +553,22 @@ export default function Cases() {
               </div>
               {clientsList.length > 0 && clientInput === "select" ? (
                 <Select
-                  value={form.clientName}
-                  onValueChange={v => setForm(p => ({ ...p, clientName: v }))}
+                  value={form.clientId || undefined}
+                  onValueChange={v => {
+                    const selected = clientsList.find(c => c.id === v);
+                    setForm(p => ({
+                      ...p,
+                      clientId: v,
+                      clientName: selected?.fullName ?? p.clientName,
+                    }));
+                  }}
                 >
                   <SelectTrigger>
                     <SelectValue placeholder="اختر موكلاً من القائمة..." />
                   </SelectTrigger>
                   <SelectContent>
                     {clientsList.map(c => (
-                      <SelectItem key={c.id} value={c.fullName}>{c.fullName}</SelectItem>
+                      <SelectItem key={c.id} value={c.id}>{c.fullName}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -560,7 +576,7 @@ export default function Cases() {
                 <Input
                   placeholder="اسم الموكل أو الشركة"
                   value={form.clientName}
-                  onChange={e => setForm(p => ({ ...p, clientName: e.target.value }))}
+                  onChange={e => setForm(p => ({ ...p, clientName: e.target.value, clientId: "" }))}
                 />
               )}
             </div>

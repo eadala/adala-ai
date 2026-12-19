@@ -52,10 +52,63 @@ export class CaseService {
   /* ── Create ── */
   async createCase(data: CreateCaseInput): Promise<CaseEntity> {
     if (!data.title?.trim()) throw Object.assign(new Error("العنوان مطلوب"), { statusCode: 400 });
-    const created = await this.repo.create({ ...data, createdBy: this.userId });
+
+    let clientName = data.clientName;
+    const clientId = data.clientId?.trim() || undefined;
+    if (clientId) {
+      const owned = await this.resolveOwnedClient(clientId);
+      if (!owned) {
+        throw Object.assign(new Error("الموكل غير موجود في هذا المكتب"), { statusCode: 404 });
+      }
+      if (!clientName?.trim()) clientName = owned.fullName;
+    }
+
+    const created = await this.repo.create({
+      ...data,
+      clientName,
+      createdBy: this.userId,
+    });
+
+    if (clientId) {
+      await this.linkOwnedClient(clientId, created.id);
+    }
+
     CaseEvents.emit("CASE_CREATED", created);
     auditLog({ userId: this.userId, action: "create", resource: "cases", resourceId: created.id, details: created.title }).catch(() => {});
     return created;
+  }
+
+  /** Verify client belongs to this tenant; return display name. */
+  private async resolveOwnedClient(clientId: string): Promise<{ fullName: string } | null> {
+    const { db } = await import("@workspace/db");
+    const { sql } = await import("drizzle-orm");
+    const r = await db.execute(sql`
+      SELECT full_name FROM clients
+      WHERE id = ${clientId}::uuid
+        AND office_id = ${this.tenantId}
+        AND deleted_at IS NULL
+      LIMIT 1
+    `);
+    const row = ((r as any).rows ?? r)?.[0];
+    if (!row) return null;
+    return { fullName: String(row.full_name ?? "") };
+  }
+
+  /** Persist durable client↔case link for this office only. */
+  private async linkOwnedClient(clientId: string, caseId: string): Promise<void> {
+    const { db } = await import("@workspace/db");
+    const { sql } = await import("drizzle-orm");
+    await db.execute(sql`
+      INSERT INTO client_case_links (client_id, case_id, portal_token_id, portal_token, office_id)
+      SELECT ${clientId}, ${caseId}, NULL, NULL, ${this.tenantId}
+      WHERE EXISTS (
+        SELECT 1 FROM clients
+        WHERE id = ${clientId}::uuid
+          AND office_id = ${this.tenantId}
+          AND deleted_at IS NULL
+      )
+      ON CONFLICT (client_id, case_id) DO NOTHING
+    `);
   }
 
   /* ── Update ── */
