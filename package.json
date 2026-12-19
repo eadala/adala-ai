@@ -32,7 +32,8 @@
     "test:production-activation-gates": "node scripts/governance/production-activation-gates.mjs",
     "test:release-aggregate": "node scripts/release-guardian/aggregate-gates.test.mjs",
     "test:release-promotion": "node scripts/release-guardian/evaluate-promotion.test.mjs",
-    "test:pool-guc": "bash scripts/db/pool-guc-reuse-lab.sh"
+    "test:pool-guc": "bash scripts/db/pool-guc-reuse-lab.sh",
+    "test:smart-integrate": "node scripts/integration/smart-integrate.test.mjs"
   },
   "lint-staged": {
     "artifacts/adala/src/**/*.{ts,tsx}": [
