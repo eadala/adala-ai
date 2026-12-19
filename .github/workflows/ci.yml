@@ -106,6 +106,8 @@ jobs:
           pnpm --filter @workspace/adala run test:auth-fetch
           pnpm --filter @workspace/adala run test:create-routes
           pnpm --filter @workspace/adala run test:documents-create-folder
+      - name: PR metadata convention tests
+        run: node scripts/ci/validate-pr-title.test.mjs
 
   # ─────────────────────────────────────────
   # DB Migrations — existing test:db-migrations
@@ -518,31 +520,8 @@ jobs:
           echo "✅ License check complete"
 
   # ─────────────────────────────────────────
-  # Gate 10: Conventional Commits (PRs only)
-  # ─────────────────────────────────────────
-  commit-lint:
-    name: "Gate 10 — Commit Convention"
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Validate PR title (Conventional Commits)
-        run: |
-          TITLE="${{ github.event.pull_request.title }}"
-          echo "PR Title: $TITLE"
-          if echo "$TITLE" | grep -qE "^(feat|fix|docs|refactor|perf|test|chore|security|hotfix|release|ci)(\(.+\))?: .{3,}"; then
-            echo "✅ PR title follows Conventional Commits"
-          else
-            echo "❌ PR title should follow: type(scope): description"
-            echo "   Examples: feat(cases): add case export, fix(auth): token expiry"
-            echo "   Allowed types: feat fix docs refactor perf test chore security hotfix release ci"
-            exit 1
-          fi
-
-  # ─────────────────────────────────────────
   # Summary — all gates must pass
+  # Gate 10 lives in ci-pr-metadata.yml so title edits do not cancel this run.
   # ─────────────────────────────────────────
   ci-summary:
     name: "✅ All Gates Passed"
@@ -560,12 +539,34 @@ jobs:
       - architecture
       - tenant-isolation
       - license
-      - commit-lint
     if: always()
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: "20" }
+      - name: Resolve Gate 10 from metadata workflow
+        id: gate10
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "result=skipped" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if node scripts/ci/require-gate10-check.mjs; then
+            echo "result=success" >> "$GITHUB_OUTPUT"
+          else
+            echo "result=failure" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
       - name: Check all gates (fail-closed aggregator)
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -585,7 +586,7 @@ jobs:
             --arg ar "${{ needs.architecture.result }}" \
             --arg ti "${{ needs.tenant-isolation.result }}" \
             --arg li "${{ needs.license.result }}" \
-            --arg cl "${{ needs.commit-lint.result }}" \
+            --arg cl "${{ steps.gate10.outputs.result }}" \
             '{
               "Tests": $t,
               "DB Migrations": $m,

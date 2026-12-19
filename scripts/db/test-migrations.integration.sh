@@ -447,7 +447,58 @@ apply_migrations_through_015() {
   apply_migration_015
 }
 
+# Identical empty databases are rebuilt with apply_all_migrations 239 times.
+# Build that schema once, then clone it. A database that already has tables
+# still runs the real migration sequence, including idempotent re-apply.
+MIG_APPLY_ALL_REAL=0
+MIG_TEMPLATE_ALL=""
+
+public_table_count() {
+  psql_db -At -c "SELECT COUNT(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p');"
+}
+
+cleanup_migration_templates() {
+  if [[ -n "${MIG_TEMPLATE_ALL:-}" ]]; then
+    sudo -u postgres psql -c "DROP DATABASE IF EXISTS \"${MIG_TEMPLATE_ALL}\";" >/dev/null 2>&1 || true
+    MIG_TEMPLATE_ALL=""
+  fi
+}
+
+ensure_full_schema_template() {
+  [[ -n "$MIG_TEMPLATE_ALL" ]] && return 0
+  local saved_db="$TEST_DB"
+  local saved_url="${DATABASE_URL:-}"
+  MIG_TEMPLATE_ALL="adala_mig_tmpl_all_$$"
+  sudo -u postgres psql -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"${MIG_TEMPLATE_ALL}\";" >/dev/null
+  sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"${MIG_TEMPLATE_ALL}\";" >/dev/null
+  TEST_DB="$MIG_TEMPLATE_ALL"
+  export DATABASE_URL="$(db_url)"
+  MIG_APPLY_ALL_REAL=1
+  apply_all_migrations
+  MIG_APPLY_ALL_REAL=0
+  TEST_DB="$saved_db"
+  if [[ -n "$saved_url" ]]; then
+    export DATABASE_URL="$saved_url"
+  else
+    unset DATABASE_URL
+  fi
+}
+
+clone_full_schema_template() {
+  sudo -u postgres psql -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"${TEST_DB}\";" >/dev/null
+  sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"${TEST_DB}\" TEMPLATE \"${MIG_TEMPLATE_ALL}\";" >/dev/null
+}
+
 apply_all_migrations() {
+  if [[ "${MIG_APPLY_ALL_REAL}" != "1" && -n "${TEST_DB:-}" ]]; then
+    local tables
+    tables="$(public_table_count)"
+    if [[ "$tables" == "0" ]]; then
+      ensure_full_schema_template
+      clone_full_schema_template
+      return 0
+    fi
+  fi
   apply_migrations_through_015
   apply_migration_016
   apply_migration_017
@@ -496,7 +547,10 @@ scenario_empty_db() {
   setup_db "empty"
   trap teardown_db EXIT
 
+  # Clean-install coverage: this scenario executes the migration files.
+  MIG_APPLY_ALL_REAL=1
   apply_all_migrations
+  MIG_APPLY_ALL_REAL=0
 
   if verify_p0_schema /tmp/verify-empty.log; then
     ok "verify-schema.sh passed on empty DB"
@@ -15453,6 +15507,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "033" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "047" ]]; then
@@ -15461,6 +15516,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "047" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "048" ]]; then
@@ -15469,6 +15525,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "048" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "049" ]]; then
@@ -15477,6 +15534,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "049" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "050" ]]; then
@@ -15485,6 +15543,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "050" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "051" ]]; then
@@ -15493,6 +15552,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "051" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "052" ]]; then
@@ -15501,6 +15561,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "052" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "057" ]]; then
@@ -15509,6 +15570,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "057" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "056" ]]; then
@@ -15517,6 +15579,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "056" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "055" ]]; then
@@ -15525,6 +15588,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "055" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "054" ]]; then
@@ -15533,6 +15597,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "054" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "053" ]]; then
@@ -15541,66 +15606,77 @@ if [[ "${FOCUS_SCENARIO:-}" == "053" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
-scenario_empty_db
-scenario_partial_idempotent
-scenario_migration_006_idempotent
-scenario_migration_007_text_tenant
-scenario_migration_008_storage_files
-scenario_migration_010_office_ledger
-scenario_migration_011_stripe_infra
-scenario_migration_012_payment_transactions
-scenario_migration_013_erp
-scenario_migration_014_bankruptcy
-scenario_migration_015_tasks_branches
-scenario_migration_016_office_messages_fts
-scenario_migration_017_cases_schema
-scenario_migration_018_money_numeric_batch1
-scenario_migration_019_money_numeric_batch2
-scenario_migration_021_rag_tenant_fk
-scenario_migration_025_billing
-scenario_migration_026_promo
-scenario_migration_027_event_daily_counts
-scenario_migration_028_case_autopilot_reports
-scenario_migration_029_office_messages_fts_readiness
-scenario_migration_030_office_messages_case_id_text
-scenario_migration_031_message_conversations
-scenario_migration_032_gateway_settings
-scenario_migration_033_document_v2
-scenario_migration_034_jlwm_core
-scenario_migration_035_jlwm_satellites
-scenario_migration_036_jlwm_reliability
-scenario_migration_037_financial_remaining
-scenario_migration_038_marketplace_client_portal
-scenario_migration_039_ai_credits_usage
-scenario_migration_040_ai_provider_engine
-scenario_migration_041_ai_events
-scenario_migration_042_ai_agents
-scenario_migration_043_case_ai_insights
-scenario_migration_044_ai_coo_notif_settings
-scenario_migration_045_support_ai
-scenario_kb_seed_dedupe
-scenario_migration_046_support_enterprise
-scenario_migration_047_calendar
-scenario_migration_048_hr_internal
-scenario_migration_049_hr_performance
-scenario_migration_050_hr_enterprise
-scenario_migration_051_office_notification_settings
-scenario_migration_052_messaging_runtime_indexes
-scenario_migration_053_security_centers
-scenario_migration_054_platform_runtime
-scenario_migration_055_platform_runtime_b2
-scenario_migration_056_rls_runtime
-scenario_migration_057_monitoring_isolation_rls
-check_schema_alignment
-scenario_reported_endpoints
-scenario_incomplete_schema_no_runtime_ddl
-scenario_backup_restore
+run_scenario() {
+  local name="$1"
+  local start end
+  start=$(date +%s)
+  "$name"
+  end=$(date +%s)
+  echo "SCENARIO_TIMING ${name} $((end - start))s"
+}
+
+run_scenario scenario_empty_db
+run_scenario scenario_partial_idempotent
+run_scenario scenario_migration_006_idempotent
+run_scenario scenario_migration_007_text_tenant
+run_scenario scenario_migration_008_storage_files
+run_scenario scenario_migration_010_office_ledger
+run_scenario scenario_migration_011_stripe_infra
+run_scenario scenario_migration_012_payment_transactions
+run_scenario scenario_migration_013_erp
+run_scenario scenario_migration_014_bankruptcy
+run_scenario scenario_migration_015_tasks_branches
+run_scenario scenario_migration_016_office_messages_fts
+run_scenario scenario_migration_017_cases_schema
+run_scenario scenario_migration_018_money_numeric_batch1
+run_scenario scenario_migration_019_money_numeric_batch2
+run_scenario scenario_migration_021_rag_tenant_fk
+run_scenario scenario_migration_025_billing
+run_scenario scenario_migration_026_promo
+run_scenario scenario_migration_027_event_daily_counts
+run_scenario scenario_migration_028_case_autopilot_reports
+run_scenario scenario_migration_029_office_messages_fts_readiness
+run_scenario scenario_migration_030_office_messages_case_id_text
+run_scenario scenario_migration_031_message_conversations
+run_scenario scenario_migration_032_gateway_settings
+run_scenario scenario_migration_033_document_v2
+run_scenario scenario_migration_034_jlwm_core
+run_scenario scenario_migration_035_jlwm_satellites
+run_scenario scenario_migration_036_jlwm_reliability
+run_scenario scenario_migration_037_financial_remaining
+run_scenario scenario_migration_038_marketplace_client_portal
+run_scenario scenario_migration_039_ai_credits_usage
+run_scenario scenario_migration_040_ai_provider_engine
+run_scenario scenario_migration_041_ai_events
+run_scenario scenario_migration_042_ai_agents
+run_scenario scenario_migration_043_case_ai_insights
+run_scenario scenario_migration_044_ai_coo_notif_settings
+run_scenario scenario_migration_045_support_ai
+run_scenario scenario_kb_seed_dedupe
+run_scenario scenario_migration_046_support_enterprise
+run_scenario scenario_migration_047_calendar
+run_scenario scenario_migration_048_hr_internal
+run_scenario scenario_migration_049_hr_performance
+run_scenario scenario_migration_050_hr_enterprise
+run_scenario scenario_migration_051_office_notification_settings
+run_scenario scenario_migration_052_messaging_runtime_indexes
+run_scenario scenario_migration_053_security_centers
+run_scenario scenario_migration_054_platform_runtime
+run_scenario scenario_migration_055_platform_runtime_b2
+run_scenario scenario_migration_056_rls_runtime
+run_scenario scenario_migration_057_monitoring_isolation_rls
+run_scenario check_schema_alignment
+run_scenario scenario_reported_endpoints
+run_scenario scenario_incomplete_schema_no_runtime_ddl
+run_scenario scenario_backup_restore
 
 echo ""
 echo "═══════════════════════════════════════════════════════════"
 echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
 echo "═══════════════════════════════════════════════════════════"
 
+cleanup_migration_templates
 [[ $FAIL -eq 0 ]] && exit 0 || exit 1
