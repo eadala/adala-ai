@@ -3,11 +3,83 @@
  * Ordinary traffic must never rely on empty/missing app.current_tenant
  * as an implicit privilege (Migrations 056/057 historically fail-open).
  */
-import { db } from "@workspace/db";
+import { db, pool } from "@workspace/db";
 import { sql } from "drizzle-orm";
+import { getTenantSafe } from "../core/tenantContext";
 
 /** Non-matching sentinel — denies under both legacy and 059 fail-closed policies. */
 export const TENANT_DENY_SENTINEL = "__unscoped__";
+
+/**
+ * Tenant GUCs are session state on one pooled connection.
+ * requireAuth sets them on whichever connection ran that statement, then
+ * Promise.all can check out other connections that never received the tenant.
+ * Bind the request tenant on every checkout, and deny when no request tenant exists.
+ */
+function installPoolTenantBinding(): void {
+  const flagged = pool as typeof pool & { __adalaTenantBound?: boolean };
+  if (flagged.__adalaTenantBound) return;
+  flagged.__adalaTenantBound = true;
+
+  const originalConnect = pool.connect.bind(pool);
+
+  async function bindClient(client: { query: (sql: string, params?: unknown[]) => Promise<unknown> }) {
+    const officeId = getTenantSafe()?.officeId;
+    if (officeId === "platform") {
+      await client.query(
+        `SELECT set_config('app.bypass_rls', 'on', false),
+                set_config('app.current_tenant', $1, false),
+                set_config('app.tenant_id', $1, false)`,
+        [TENANT_DENY_SENTINEL],
+      );
+      return;
+    }
+    if (officeId) {
+      await client.query(
+        `SELECT set_config('app.current_tenant', $1, false),
+                set_config('app.tenant_id', $1, false),
+                set_config('app.bypass_rls', 'off', false)`,
+        [officeId],
+      );
+      return;
+    }
+    await client.query(
+      `SELECT set_config('app.bypass_rls', 'off', false),
+              set_config('app.current_tenant', $1, false),
+              set_config('app.tenant_id', $1, false)`,
+      [TENANT_DENY_SENTINEL],
+    );
+  }
+
+  pool.connect = ((callback?: (err: Error | undefined, client: unknown, done: (release?: unknown) => void) => void) => {
+    if (typeof callback === "function") {
+      return originalConnect((err, client, done) => {
+        if (err || !client) {
+          callback(err, client, done);
+          return;
+        }
+        bindClient(client).then(
+          () => callback(undefined, client, done),
+          (bindErr) => {
+            done(bindErr);
+            callback(bindErr, undefined, done);
+          },
+        );
+      });
+    }
+    return originalConnect().then(async (client) => {
+      try {
+        await bindClient(client);
+        return client;
+      } catch (bindErr) {
+        client.release(bindErr as Error);
+        throw bindErr;
+      }
+    });
+  }) as typeof pool.connect;
+}
+
+installPoolTenantBinding();
 
 export async function setFailClosedTenantSession(): Promise<void> {
   await db.execute(sql`

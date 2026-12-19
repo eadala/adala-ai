@@ -313,7 +313,7 @@ router.post("/invoices", requireAuthWithTenant, validate(CreateInvoiceSchema), a
     auditLog({ ...auditMeta(req), action: "create", resource: "invoice", resourceId: String(invoice.id), details: `${invoiceNumber} — ${total} SAR` }).catch(() => {});
 
     /* أضف view_token للاستجابة */
-    const vtRows = await sqlRows(sql`SELECT view_token::text AS view_token FROM client_invoices WHERE id = ${String(invoice.id)}::uuid LIMIT 1`);
+    const vtRows = await sqlRows(sql`SELECT view_token::text AS view_token FROM client_invoices WHERE id = ${String(invoice.id)} AND office_id = ${tenantId} LIMIT 1`);
     res.status(201).json({ ...invoice, viewToken: vtRows[0]?.view_token ?? null });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -332,7 +332,7 @@ router.put("/invoices/:id", requireAuthWithTenant, validate(UpdateInvoiceSchema)
     /* ── Fetch current invoice to enforce status lock ── */
     const currentRows = await sqlRows(sql`
       SELECT status FROM client_invoices
-      WHERE id = ${String(req.params.id)}::uuid AND office_id = ${tenantId}
+      WHERE id = ${String(req.params.id)} AND office_id = ${tenantId}
       LIMIT 1
     `);
     if (!currentRows.length) return apiErr(res, 404, "NOT_FOUND", "الفاتورة غير موجودة");
@@ -409,7 +409,7 @@ router.delete("/invoices/:id", requireAuthWithTenant, requirePermission("invoice
 
     const payRows = await sqlRows(sql`
       SELECT COUNT(*)::int AS cnt FROM invoice_payments
-      WHERE invoice_id = ${String(req.params.id)}::uuid AND office_id = ${tenantId}
+      WHERE invoice_id = ${String(req.params.id)} AND office_id = ${tenantId}
     `);
     if ((payRows[0]?.cnt ?? 0) > 0) {
       return apiErr(res, 409, "HAS_PAYMENTS", "لا يمكن حذف فاتورة مرتبطة بدفعات مسجّلة");
@@ -438,14 +438,14 @@ router.get("/invoices/:id/payments", requireAuthWithTenant, async (req: Request,
 
     const invRows = await sqlRows(sql`
       SELECT id, total, amount_paid, status FROM client_invoices
-      WHERE id = ${String(req.params.id)}::uuid AND office_id = ${tenantId} LIMIT 1
+      WHERE id = ${String(req.params.id)} AND office_id = ${tenantId} LIMIT 1
     `);
     if (!invRows[0]) return apiErr(res, 404, "NOT_FOUND", "الفاتورة غير موجودة");
     const inv = invRows[0];
 
     const payments = await sqlRows(sql`
       SELECT * FROM invoice_payments
-      WHERE invoice_id = ${String(req.params.id)}::uuid AND office_id = ${tenantId}
+      WHERE invoice_id = ${String(req.params.id)} AND office_id = ${tenantId}
       ORDER BY paid_at DESC
     `);
 
@@ -474,7 +474,7 @@ router.post("/invoices/:id/payments", requireAuthWithTenant, validate(RecordPaym
 
     const invRows = await sqlRows(sql`
       SELECT id, total, amount_paid, status FROM client_invoices
-      WHERE id = ${String(req.params.id)}::uuid AND office_id = ${tenantId} LIMIT 1
+      WHERE id = ${String(req.params.id)} AND office_id = ${tenantId} LIMIT 1
     `);
     if (!invRows[0]) return apiErr(res, 404, "NOT_FOUND", "الفاتورة غير موجودة");
     const inv = invRows[0];
@@ -493,7 +493,7 @@ router.post("/invoices/:id/payments", requireAuthWithTenant, validate(RecordPaym
     const payRows = await sqlRows(sql`
       INSERT INTO invoice_payments (invoice_id, office_id, amount, method, notes, recorded_by, paid_at)
       VALUES (
-        ${String(req.params.id)}::uuid,
+        ${String(req.params.id)},
         ${tenantId},
         ${amount},
         ${method},
@@ -512,12 +512,12 @@ router.post("/invoices/:id/payments", requireAuthWithTenant, validate(RecordPaym
           status      = ${newStatus},
           updated_at  = NOW()
           ${newStatus === "paid" ? sql`, paid_at = NOW()` : sql``}
-      WHERE id = ${String(req.params.id)}::uuid AND office_id = ${tenantId}
+      WHERE id = ${String(req.params.id)} AND office_id = ${tenantId}
     `);
 
     if (newStatus === "paid") {
       /* SECURITY: scope read to authenticated tenant — ownership already verified by the UPDATE above */
-      const invMeta = await sqlRows(sql`SELECT invoice_number, client_name FROM client_invoices WHERE id = ${String(req.params.id)}::uuid AND office_id = ${tenantId} LIMIT 1`);
+      const invMeta = await sqlRows(sql`SELECT invoice_number, client_name FROM client_invoices WHERE id = ${String(req.params.id)} AND office_id = ${tenantId} LIMIT 1`);
       const invoiceNumber = invMeta[0]?.invoice_number ?? "";
       const clientName    = invMeta[0]?.client_name    ?? "";
 
@@ -561,7 +561,7 @@ router.delete("/invoices/:id/payments/:pid", requireAuthWithTenant, async (req: 
     const payRows = await sqlRows(sql`
       SELECT amount FROM invoice_payments
       WHERE id = ${String(req.params.pid)}::uuid
-        AND invoice_id = ${String(req.params.id)}::uuid
+        AND invoice_id = ${String(req.params.id)}
         AND office_id = ${tenantId}
       LIMIT 1
     `);
@@ -575,13 +575,13 @@ router.delete("/invoices/:id/payments/:pid", requireAuthWithTenant, async (req: 
     const sumRows = await sqlRows(sql`
       SELECT COALESCE(SUM(amount), 0)::numeric AS total_paid
       FROM invoice_payments
-      WHERE invoice_id = ${String(req.params.id)}::uuid AND office_id = ${tenantId}
+      WHERE invoice_id = ${String(req.params.id)} AND office_id = ${tenantId}
     `);
     const totalPaid = parseFloat(sumRows[0]?.total_paid ?? 0);
 
     const invRows = await sqlRows(sql`
       SELECT total FROM client_invoices
-      WHERE id = ${String(req.params.id)}::uuid AND office_id = ${tenantId} LIMIT 1
+      WHERE id = ${String(req.params.id)} AND office_id = ${tenantId} LIMIT 1
     `);
     const invTotal  = parseFloat(invRows[0]?.total ?? 0);
     const newStatus = totalPaid <= 0 ? "sent" : totalPaid >= invTotal ? "paid" : "partially_paid";
@@ -589,7 +589,7 @@ router.delete("/invoices/:id/payments/:pid", requireAuthWithTenant, async (req: 
     await db.execute(sql`
       UPDATE client_invoices
       SET amount_paid = ${totalPaid}, status = ${newStatus}, updated_at = NOW()
-      WHERE id = ${String(req.params.id)}::uuid AND office_id = ${tenantId}
+      WHERE id = ${String(req.params.id)} AND office_id = ${tenantId}
     `);
 
     auditLog({ ...auditMeta(req), action: "delete_payment", resource: "invoice", resourceId: String(req.params.id), details: `${payRows[0].amount} SAR removed` }).catch(() => {});
@@ -695,7 +695,7 @@ router.post("/invoices/:id/mark-paid", requireAuthWithTenant, async (req: Reques
 
     const invRows = await sqlRows(sql`
       SELECT id, total, amount_paid FROM client_invoices
-      WHERE id = ${String(req.params.id)}::uuid AND office_id = ${tenantId} LIMIT 1
+      WHERE id = ${String(req.params.id)} AND office_id = ${tenantId} LIMIT 1
     `);
     if (!invRows[0]) return apiErr(res, 404, "NOT_FOUND", "الفاتورة غير موجودة");
     const inv = invRows[0];
@@ -708,7 +708,7 @@ router.post("/invoices/:id/mark-paid", requireAuthWithTenant, async (req: Reques
       const userId = (req as any).auth?.userId ?? null;
       await db.execute(sql`
         INSERT INTO invoice_payments (invoice_id, office_id, amount, method, notes, recorded_by)
-        VALUES (${String(req.params.id)}::uuid, ${tenantId}, ${remaining}, 'other', 'تسجيل يدوي كامل', ${userId})
+        VALUES (${String(req.params.id)}, ${tenantId}, ${remaining}, 'other', 'تسجيل يدوي كامل', ${userId})
       `);
     }
 
@@ -762,7 +762,7 @@ router.post("/invoices/:id/send-email", requireAuthWithTenant, async (req: Reque
     /* جلب الفاتورة */
     const invRows = await sqlRows(sql`
       SELECT *, view_token::text AS view_token FROM client_invoices
-      WHERE id = ${String(req.params.id)}::uuid AND office_id = ${tenantId} LIMIT 1
+      WHERE id = ${String(req.params.id)} AND office_id = ${tenantId} LIMIT 1
     `);
     if (!invRows[0]) return apiErr(res, 404, "NOT_FOUND", "الفاتورة غير موجودة");
     const inv = invRows[0];

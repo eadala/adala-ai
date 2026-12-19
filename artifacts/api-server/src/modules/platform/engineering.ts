@@ -906,7 +906,7 @@ router.post("/engineering/financial-cycle-test", engineeringOnly, async (req: an
       const rows = await safeRows(sql`
         INSERT INTO client_invoices (office_id, client_id, invoice_number, title, items, subtotal, vat_rate, vat_amount, total, currency, status, due_date)
         VALUES (
-          ${TEST_OFFICE}::uuid, ${ids.clientId}::uuid, ${invNum},
+          ${TEST_OFFICE}, ${ids.clientId}::uuid, ${invNum},
           'فاتورة اختبار الدورة المالية',
           ${JSON.stringify([{ description: "خدمة قانونية تجريبية", qty: 1, unit_price: 5000, total: 5000 }])}::jsonb,
           5000, 15, 750, 5750, 'SAR', 'pending',
@@ -924,9 +924,9 @@ router.post("/engineering/financial-cycle-test", engineeringOnly, async (req: an
       await safeRows(sql`
         UPDATE client_invoices
         SET status='paid', paid_at=NOW(), amount_paid=5750
-        WHERE id=${ids.invoiceId}::uuid AND office_id=${TEST_OFFICE}::uuid
+        WHERE id=${ids.invoiceId} AND office_id=${TEST_OFFICE}
       `);
-      const check = await safeRows(sql`SELECT status FROM client_invoices WHERE id=${ids.invoiceId}::uuid`);
+      const check = await safeRows(sql`SELECT status FROM client_invoices WHERE id=${ids.invoiceId}`);
       if (check[0]?.status !== "paid") throw new Error("الفاتورة لم تُحدَّث");
       return "الفاتورة: pending → paid ✅";
     });
@@ -979,7 +979,7 @@ router.post("/engineering/financial-cycle-test", engineeringOnly, async (req: an
     /* 7. تنظيف البيانات التجريبية */
     await runStep("تنظيف البيانات التجريبية", async () => {
       if (ids.revenueId) await safeRows(sql`DELETE FROM revenues WHERE id=${ids.revenueId}::uuid`);
-      if (ids.invoiceId) await safeRows(sql`DELETE FROM client_invoices WHERE id=${ids.invoiceId}::uuid`);
+      if (ids.invoiceId) await safeRows(sql`DELETE FROM client_invoices WHERE id=${ids.invoiceId}`);
       if (ids.clientId)  await safeRows(sql`DELETE FROM clients WHERE id=${ids.clientId}::uuid`);
       return "تم حذف جميع البيانات التجريبية ✅";
     });
@@ -1001,7 +1001,7 @@ router.post("/engineering/financial-cycle-test", engineeringOnly, async (req: an
     // Cleanup on catastrophic failure
     try {
       if (ids.revenueId) await safeRows(sql`DELETE FROM revenues WHERE id=${ids.revenueId}::uuid`);
-      if (ids.invoiceId) await safeRows(sql`DELETE FROM client_invoices WHERE id=${ids.invoiceId}::uuid`);
+      if (ids.invoiceId) await safeRows(sql`DELETE FROM client_invoices WHERE id=${ids.invoiceId}`);
       if (ids.clientId)  await safeRows(sql`DELETE FROM clients WHERE id=${ids.clientId}::uuid`);
     } catch {}
     res.status(500).json({ error: e.message, steps });

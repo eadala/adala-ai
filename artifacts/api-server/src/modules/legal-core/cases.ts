@@ -376,7 +376,7 @@ router.get("/cases/:id/hub", requireAuthWithTenant, async (req, res) => {
     const [caseRow, invoices, events, documents, tasks, revenues, expenses] = await Promise.all([
       db.execute(sql`SELECT * FROM cases WHERE id = ${caseId} AND office_id = ${tenantId} LIMIT 1`),
       db.execute(sql`SELECT id,invoice_number,title,total,status,due_date,created_at FROM client_invoices WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY created_at DESC`),
-      db.execute(sql`SELECT id,title,event_type,start_at,location,status FROM events WHERE case_id = ${caseId} ORDER BY start_at DESC LIMIT 20`),
+      db.execute(sql`SELECT id,title,event_type,start_at,location,status FROM events WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY start_at DESC LIMIT 20`),
       db.execute(sql`SELECT id,file_name,file_type,file_size,created_at FROM documents WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY created_at DESC LIMIT 20`),
       db.execute(sql`SELECT id,title,status,priority,assignee_name,due_date,created_at FROM tasks WHERE case_id = ${caseId} AND office_id::text = ${tenantId} ORDER BY created_at DESC LIMIT 30`).catch(() => ({ rows: [] })),
       db.execute(sql`SELECT id,title,category,amount,date,created_at FROM revenues WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY date DESC LIMIT 20`).catch(() => ({ rows: [] })),
@@ -773,20 +773,29 @@ async function deleteHearingFromCalendar(hearingId: string, tenantId: string) {
 }
 
 async function createHearingReminder(
-  tenantId: string, hearingDate: string, caseTitle: string,
+  tenantId: string, hearingDate: string, caseTitle: string, caseId: string,
 ) {
   try {
+    const owned = await db.execute(sql`
+      SELECT id FROM cases
+      WHERE id = ${caseId}
+        AND office_id = ${tenantId}
+        AND deleted_at IS NULL
+      LIMIT 1
+    `);
+    const authorizedCaseId = ((owned as any).rows ?? [])[0]?.id;
+    if (!authorizedCaseId) return;
     const d = new Date(hearingDate);
     d.setDate(d.getDate() - 1);
     const dueDateStr = d.toISOString().slice(0, 10);
     await db.execute(sql`
-      INSERT INTO reminders (office_id, title, body, due_date, due_time, priority, category, done, created_at)
+      INSERT INTO reminders (office_id, title, body, due_date, due_time, priority, category, case_id, done, created_at)
       VALUES (
         ${tenantId},
         ${"تذكير جلسة: " + caseTitle},
         ${"جلسة محكمة مقررة بتاريخ " + new Date(hearingDate).toLocaleDateString("ar-SA")},
         ${dueDateStr}::date,
-        '08:00', 'high', 'hearing', false, NOW()
+        '08:00', 'high', 'hearing', ${String(authorizedCaseId)}, false, NOW()
       )
     `);
   } catch { /* non-blocking */ }
@@ -853,7 +862,7 @@ router.post("/cases/:id/hearings", requireAuthWithTenant, async (req, res) => {
         String(newHearing.id), caseId, tenantId,
         hearingDate, courtRoom ?? null, status, caseTitle,
       );
-      await createHearingReminder(tenantId, hearingDate, caseTitle);
+      await createHearingReminder(tenantId, hearingDate, caseTitle, caseId);
     }
 
     auditLog({ ...auditMeta(req), action: "create", resource: "hearing", resourceId: caseId,
