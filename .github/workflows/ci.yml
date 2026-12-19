@@ -727,6 +727,7 @@ jobs:
       - name: Trigger Coolify staging webhook
         env:
           ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
+          ADALA_DEPLOYMENT_MODE: ${{ vars.ADALA_DEPLOYMENT_MODE }}
           ADALA_STAGING_CD_ACTIVE: ${{ vars.ADALA_STAGING_CD_ACTIVE }}
           COOLIFY_STAGING_DEPLOY_WEBHOOK_URL: ${{ secrets.COOLIFY_STAGING_DEPLOY_WEBHOOK_URL }}
         run: bash scripts/cd/trigger-coolify-staging.sh

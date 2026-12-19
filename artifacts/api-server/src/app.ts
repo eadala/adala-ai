@@ -54,7 +54,20 @@ const app: Express = express();
 // Coolify/Docker HEALTHCHECK and reverse-proxy probes use /api/healthz (and
 // /api/health → healthz). Keep /api and /api/ping for backwards compat.
 // All three bypass ALL middleware so they always respond immediately.
-app.get("/api/healthz", (_req, res) => res.status(200).json({ ok: true, status: "healthy", ts: Date.now() }));
+app.get("/api/healthz", (_req, res) => {
+  const commit = (
+    process.env.SOURCE_COMMIT ||
+    process.env.COOLIFY_GIT_COMMIT_SHA ||
+    process.env.GITHUB_SHA ||
+    ""
+  ).trim();
+  res.status(200).json({
+    ok: true,
+    status: "healthy",
+    ts: Date.now(),
+    ...(commit ? { commit } : {}),
+  });
+});
 app.get("/api", (_req, res) => res.status(200).json({ ok: true, status: "healthy", ts: Date.now() }));
 app.get("/api/ping", (_req, res) => res.status(200).json({ ok: true }));
 

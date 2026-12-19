@@ -23,10 +23,22 @@ for path in /api/cases /api/clients; do
   if [[ "$c" == "401" || "$c" == "403" || "$c" == "404" ]]; then ok "$path protected ($c)"; else bad "$path unexpected $c"; fi
 done
 
-# Optional commit echo endpoint if present
+# Deployed revision: require a match when health reports a commit.
 if [[ -n "$EXPECT_COMMIT" ]]; then
   body=$(curl -sS --max-time 15 "$BASE/api/healthz" || true)
-  if echo "$body" | grep -qi "$EXPECT_COMMIT"; then
+  reported=$(printf '%s' "$body" | python3 -c 'import json,sys
+try:
+    data=json.load(sys.stdin)
+except Exception:
+    data={}
+print(str(data.get("commit") or "").strip())' 2>/dev/null || true)
+  if [[ -n "$reported" ]]; then
+    if [[ "$EXPECT_COMMIT" == "$reported" || "$EXPECT_COMMIT" == "$reported"* || "$reported" == "$EXPECT_COMMIT"* ]]; then
+      ok "deployed commit matches $reported"
+    else
+      bad "deployed commit $reported does not match $EXPECT_COMMIT"
+    fi
+  elif echo "$body" | grep -qi "$EXPECT_COMMIT"; then
     ok "commit echoed in health payload"
   else
     echo "  ℹ️  health payload does not echo commit (acceptable if app omits it)"

@@ -11,6 +11,12 @@ if [[ "${ADALA_CD_KILL_SWITCH:-}" == "1" || "${ADALA_CD_KILL_SWITCH:-}" == "true
   echo "RESULT=BLOCKED reason=kill_switch"
   exit 2
 fi
+eval "$(bash "$ROOT/scripts/cd/resolve-deployment-mode.sh")"
+echo "deployment_mode=${DEPLOYMENT_MODE} staging_auto=${STAGING_AUTO} reason=${DEPLOYMENT_REASON}"
+if [[ "${DEPLOYMENT_MODE_SOURCE}" == "invalid" || ( "${DEPLOYMENT_MODE}" == "MAINTENANCE" && "${DEPLOYMENT_MODE_SOURCE}" != "derived" ) ]]; then
+  echo "RESULT=BLOCKED reason=${DEPLOYMENT_REASON}"
+  exit 2
+fi
 if [[ "${CD_SIMULATION:-}" == "1" ]]; then
   echo "RESULT=SIMULATED_STAGING_DEPLOY commit=$(git rev-parse HEAD 2>/dev/null || echo unknown)"
   echo "NOTE: no Coolify webhook called"
