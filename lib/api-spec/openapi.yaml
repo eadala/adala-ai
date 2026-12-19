@@ -558,6 +558,7 @@ components:
         caseType:    { type: string }
         status:      { type: string }
         clientName:  { type: ["string", "null"] }
+        clientId:    { type: ["string", "null"] }
         assignedTo:  { type: ["string", "null"] }
         createdAt:   { type: string }
         updatedAt:   { type: ["string", "null"] }

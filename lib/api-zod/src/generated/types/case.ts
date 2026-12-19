@@ -16,6 +16,8 @@ export interface Case {
   /** @nullable */
   clientName?: string | null;
   /** @nullable */
+  clientId?: string | null;
+  /** @nullable */
   assignedTo?: string | null;
   createdAt: string;
   /** @nullable */
