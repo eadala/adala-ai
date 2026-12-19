@@ -103,7 +103,7 @@ const InvoiceItemSchema = z.object({
 const CreateInvoiceSchema = z.object({
   clientId:   z.string().uuid().optional().nullable(),
   clientName: z.string().max(200).optional().nullable(),
-  caseId:     z.string().uuid().optional().nullable(),
+  caseId:     z.string().trim().min(1).max(200).optional().nullable(),
   title:      z.string().min(2, "عنوان الفاتورة مطلوب"),
   items:      z.array(InvoiceItemSchema).min(1, "يجب إضافة بند واحد على الأقل"),
   taxEnabled: z.boolean().optional().default(true),
@@ -239,6 +239,25 @@ router.post("/invoices", requireAuthWithTenant, validate(CreateInvoiceSchema), a
     if (!tenantId) return apiErr(res, 403, "FORBIDDEN", "مكتب غير محدد");
 
     const { clientId, clientName, caseId, title, items, taxEnabled, vatRate, dueDate, notes, currency } = req.body;
+
+    if (clientId) {
+      const owned = await db.execute(sql`
+        SELECT id FROM clients
+        WHERE id = ${clientId}::uuid AND office_id = ${tenantId}
+        LIMIT 1
+      `);
+      const ownedRows = (owned as { rows?: unknown[] }).rows ?? [];
+      if (!ownedRows[0]) return apiErr(res, 404, "NOT_FOUND", "الموكل غير موجود");
+    }
+    if (caseId) {
+      const ownedCase = await db.execute(sql`
+        SELECT id FROM cases
+        WHERE id = ${caseId} AND office_id = ${tenantId} AND deleted_at IS NULL
+        LIMIT 1
+      `);
+      const caseRows = (ownedCase as { rows?: unknown[] }).rows ?? [];
+      if (!caseRows[0]) return apiErr(res, 404, "NOT_FOUND", "القضية غير موجودة");
+    }
 
     const taxOn  = taxEnabled !== false;
     const rate   = vatRate ?? 15;

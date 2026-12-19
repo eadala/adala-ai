@@ -11,6 +11,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=scripts/db/required-migrations.sh
+source "$ROOT/scripts/db/required-migrations.sh"
 MIGRATIONS_BASE=(
   "$ROOT/artifacts/api-server/migrations/003_drizzle_baseline_safe.sql"
   "$ROOT/artifacts/api-server/migrations/001_tenant_isolation.sql"
@@ -33,6 +35,8 @@ MIGRATION_018="$ROOT/artifacts/api-server/migrations/018_money_numeric_batch1.sq
 MIGRATION_019="$ROOT/artifacts/api-server/migrations/019_money_numeric_batch2.sql"
 MIGRATION_020="$ROOT/artifacts/api-server/migrations/020_performance_hotpath_indexes.sql"
 MIGRATION_021="$ROOT/artifacts/api-server/migrations/021_rag_schema_foundation.sql"
+MIGRATION_023="$ROOT/artifacts/api-server/migrations/023_trial_uuid_offices.sql"
+MIGRATION_024="$ROOT/artifacts/api-server/migrations/024_tasks_tenant_ownership.sql"
 MIGRATION_025="$ROOT/artifacts/api-server/migrations/025_billing_schema_authority.sql"
 MIGRATION_026="$ROOT/artifacts/api-server/migrations/026_promo_schema_authority.sql"
 MIGRATION_027="$ROOT/artifacts/api-server/migrations/027_event_daily_counts_schema_authority.sql"
@@ -202,6 +206,14 @@ apply_migration_021() {
   psql_db -f "$MIGRATION_021" >/dev/null
 }
 
+apply_migration_023() {
+  psql_db -f "$MIGRATION_023" >/dev/null
+}
+
+apply_migration_024() {
+  psql_db -f "$MIGRATION_024" >/dev/null
+}
+
 apply_migration_025() {
   psql_db -f "$MIGRATION_025" >/dev/null
 }
@@ -295,8 +307,27 @@ verify_p0_through_migration() {
   [[ $fail -eq 0 ]]
 }
 
+apply_required_migrations_after() {
+  local stop_at="$1"
+  local base num
+  while IFS= read -r base; do
+    num="${base%%_*}"
+    [[ "$num" =~ ^[0-9]+$ ]] || continue
+    ((10#$num > stop_at)) || continue
+    psql_db -f "$ROOT/artifacts/api-server/migrations/$base" >/dev/null
+  done < <(list_required_migrations "$ROOT/artifacts/api-server/migrations")
+}
+
 verify_p0_schema() {
   local log="${1:-/tmp/verify-p0.log}"
+  # Callers finish the historical prefix through 017. Complete every later
+  # required migration, including 018–024 and files discovered after 057.
+  apply_migration_018
+  apply_migration_019
+  apply_migration_020
+  apply_migration_021
+  apply_migration_023
+  apply_migration_024
   apply_migration_025
   apply_migration_026
   apply_migration_027
@@ -330,6 +361,7 @@ verify_p0_schema() {
   apply_migration_055
   apply_migration_056
   apply_migration_057
+  apply_required_migrations_after 57
   bash "$ROOT/scripts/db/verify-schema.sh" >"$log" 2>&1
 }
 
@@ -447,56 +479,121 @@ apply_migrations_through_015() {
   apply_migration_015
 }
 
+# Identical empty databases are rebuilt with apply_all_migrations 239 times.
+# Build that schema once, then clone it. A database that already has tables
+# still runs the real migration sequence, including idempotent re-apply.
+MIG_APPLY_ALL_REAL=0
+MIG_TEMPLATE_ALL=""
+
+public_table_count() {
+  psql_db -At -c "SELECT COUNT(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p');"
+}
+
+cleanup_migration_templates() {
+  if [[ -n "${MIG_TEMPLATE_ALL:-}" ]]; then
+    sudo -u postgres psql -c "DROP DATABASE IF EXISTS \"${MIG_TEMPLATE_ALL}\";" >/dev/null 2>&1 || true
+    MIG_TEMPLATE_ALL=""
+  fi
+}
+
+ensure_full_schema_template() {
+  [[ -n "$MIG_TEMPLATE_ALL" ]] && return 0
+  local saved_db="$TEST_DB"
+  local saved_url="${DATABASE_URL:-}"
+  MIG_TEMPLATE_ALL="adala_mig_tmpl_all_$$"
+  sudo -u postgres psql -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"${MIG_TEMPLATE_ALL}\";" >/dev/null
+  sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"${MIG_TEMPLATE_ALL}\";" >/dev/null
+  TEST_DB="$MIG_TEMPLATE_ALL"
+  export DATABASE_URL="$(db_url)"
+  MIG_APPLY_ALL_REAL=1
+  apply_all_migrations
+  MIG_APPLY_ALL_REAL=0
+  TEST_DB="$saved_db"
+  if [[ -n "$saved_url" ]]; then
+    export DATABASE_URL="$saved_url"
+  else
+    unset DATABASE_URL
+  fi
+}
+
+clone_full_schema_template() {
+  sudo -u postgres psql -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"${TEST_DB}\";" >/dev/null
+  sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"${TEST_DB}\" TEMPLATE \"${MIG_TEMPLATE_ALL}\";" >/dev/null
+}
+
 apply_all_migrations() {
-  apply_migrations_through_015
-  apply_migration_016
-  apply_migration_017
-  apply_migration_018
-  apply_migration_019
-  apply_migration_020
-  apply_migration_021
-  apply_migration_025
-  apply_migration_026
-  apply_migration_027
-  apply_migration_028
-  apply_migration_029
-  apply_migration_030
-  apply_migration_031
-  apply_migration_032
-  apply_migration_033
-  apply_migration_034
-  apply_migration_035
-  apply_migration_036
-  apply_migration_037
-  apply_migration_038
-  apply_migration_039
-  apply_migration_040
-  apply_migration_041
-  apply_migration_042
-  apply_migration_043
-  apply_migration_044
-  apply_migration_045
-  apply_migration_046
-  apply_migration_047
-  apply_migration_048
-  apply_migration_049
-  apply_migration_050
-  apply_migration_051
-  apply_migration_052
-  apply_migration_053
-  apply_migration_054
-  apply_migration_055
-  apply_migration_056
-  apply_migration_057
+  if [[ "${MIG_APPLY_ALL_REAL}" != "1" && -n "${TEST_DB:-}" ]]; then
+    local tables
+    tables="$(public_table_count)"
+    if [[ "$tables" == "0" ]]; then
+      ensure_full_schema_template
+      clone_full_schema_template
+      return 0
+    fi
+  fi
+  apply_required_migrations
+}
+
+apply_required_migrations() {
+  local base
+  local applied
+  applied="$(mktemp)"
+  while IFS= read -r base; do
+    if [[ "$base" == "021_rag_schema_foundation.sql" ]]; then
+      local has_vector
+      has_vector=$(psql_db -At -c "SELECT 1 FROM pg_available_extensions WHERE name='vector'" 2>/dev/null || true)
+      apply_migration_021
+      if [[ "$has_vector" == "1" ]]; then
+        printf '%s\n' "$base" >>"$applied"
+      fi
+      continue
+    fi
+    psql_db -f "$ROOT/artifacts/api-server/migrations/$base" >/dev/null
+    printf '%s\n' "$base" >>"$applied"
+  done < <(list_required_migrations "$ROOT/artifacts/api-server/migrations")
+
+  local required
+  required="$(mktemp)"
+  list_required_migrations "$ROOT/artifacts/api-server/migrations" >"$required"
+  if [[ "$(psql_db -At -c "SELECT 1 FROM pg_available_extensions WHERE name='vector'" 2>/dev/null || true)" != "1" ]]; then
+    grep -Fxv '021_rag_schema_foundation.sql' "$required" >"${required}.filtered" || true
+    mv "${required}.filtered" "$required"
+  fi
+  if ! assert_applied_covers_required "$required" "$applied"; then
+    rm -f "$required" "$applied"
+    echo "required migration coverage incomplete" >&2
+    return 1
+  fi
+  rm -f "$required" "$applied"
+}
+
+assert_latest_required_migration_applied() {
+  local latest invitations_office tasks_nullable fee_agreements trial_map
+  latest="$(list_required_migrations "$ROOT/artifacts/api-server/migrations" | tail -n 1)"
+  invitations_office=$(psql_db -At -c "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='invitations' AND column_name='office_id')")
+  tasks_nullable=$(psql_db -At -c "SELECT is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='tasks' AND column_name='office_id'")
+  fee_agreements=$(psql_db -At -c "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='fee_agreements')")
+  trial_map=$(psql_db -At -c "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='legacy_trial_office_map')")
+  [[ "$trial_map" == "t" ]] && ok "023 applied: legacy_trial_office_map present" || bad "023 not applied: legacy_trial_office_map missing"
+  [[ "$tasks_nullable" == "NO" ]] && ok "024 applied: tasks.office_id is NOT NULL" || bad "024 not applied: tasks.office_id nullable=$tasks_nullable"
+  [[ "$invitations_office" == "t" ]] && ok "058 applied: invitations.office_id present" || bad "058 not applied: invitations.office_id missing"
+  if [[ -f "$ROOT/artifacts/api-server/migrations/061_legal_financial_product_completion.sql" ]]; then
+    [[ "$fee_agreements" == "t" ]] && ok "061 applied: fee_agreements present" || bad "061 not applied: fee_agreements missing"
+  fi
+  ok "latest required migration identity: $latest"
 }
 
 # ── Scenario 1: empty database ─────────────────────────────────────────────
 scenario_empty_db() {
-  log "Scenario 1 — empty DB → migrations 003…021 + 025…057 → verify-schema"
+  log "Scenario 1 — empty DB → every required migration → verify-schema"
   setup_db "empty"
   trap teardown_db EXIT
 
+  # Clean-install coverage: this scenario executes the migration files.
+  MIG_APPLY_ALL_REAL=1
   apply_all_migrations
+  MIG_APPLY_ALL_REAL=0
+  assert_latest_required_migration_applied
 
   if verify_p0_schema /tmp/verify-empty.log; then
     ok "verify-schema.sh passed on empty DB"
@@ -557,6 +654,7 @@ SQL
 
   apply_all_migrations
   apply_all_migrations
+  assert_latest_required_migration_applied
 
   if verify_p0_schema /tmp/verify-partial.log; then
     ok "verify-schema.sh passed after double migration on partial DB"
@@ -8770,7 +8868,9 @@ scenario_migration_057_monitoring_isolation_rls() {
   [[ "$branch_ok" == "t" ]] && ok "A: rls_office_branches present" || bad "A: rls_office_branches missing"
   apply_migration_057
   ok "A: re-run 057 idempotent"
-  psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_057" >/tmp/preflight057-ready.log 2>&1
+  if ! psql_db -v ON_ERROR_STOP=1 -f "$PREFLIGHT_057" >/tmp/preflight057-ready.log 2>&1; then
+    bad "A: preflight failed: $(tail -n 3 /tmp/preflight057-ready.log | tr '\n' ' ')"
+  fi
   grep -q 'chosen_action=ALREADY_CORRECT' /tmp/preflight057-ready.log \
     && ok "A: preflight ALREADY_CORRECT" || bad "A: $(grep chosen_action /tmp/preflight057-ready.log | tail -1)"
   grep -q 'MONITORING_ISOLATION_RLS_SCHEMA_READY' /tmp/preflight057-ready.log \
@@ -15446,6 +15546,19 @@ scenario_migration_033_document_v2() {
 # ── Main ─────────────────────────────────────────────────────────────────────
 require_cmd
 ensure_test_role
+bash "$ROOT/scripts/db/test-migration-coverage.sh"
+bash "$ROOT/scripts/db/test-identifier-contracts.sh"
+if [[ "${MIG_PROOF_ONLY:-}" == "1" ]]; then
+  log "DB migration coverage proof (empty install + partial upgrade)"
+  scenario_empty_db
+  scenario_partial_idempotent
+  echo ""
+  echo "═══════════════════════════════════════════════════════════"
+  echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
+  echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
+  [[ $FAIL -eq 0 ]] && exit 0 || exit 1
+fi
 log "DB migration integration tests (local PostgreSQL only)"
 if [[ "${FOCUS_SCENARIO:-}" == "033" ]]; then
   scenario_migration_033_document_v2
@@ -15453,6 +15566,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "033" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "047" ]]; then
@@ -15461,6 +15575,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "047" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "048" ]]; then
@@ -15469,6 +15584,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "048" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "049" ]]; then
@@ -15477,6 +15593,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "049" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "050" ]]; then
@@ -15485,6 +15602,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "050" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "051" ]]; then
@@ -15493,6 +15611,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "051" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "052" ]]; then
@@ -15501,6 +15620,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "052" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "057" ]]; then
@@ -15509,6 +15629,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "057" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "056" ]]; then
@@ -15517,6 +15638,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "056" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "055" ]]; then
@@ -15525,6 +15647,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "055" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "054" ]]; then
@@ -15533,6 +15656,7 @@ if [[ "${FOCUS_SCENARIO:-}" == "054" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
 if [[ "${FOCUS_SCENARIO:-}" == "053" ]]; then
@@ -15541,66 +15665,77 @@ if [[ "${FOCUS_SCENARIO:-}" == "053" ]]; then
   echo "═══════════════════════════════════════════════════════════"
   echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
   echo "═══════════════════════════════════════════════════════════"
+  cleanup_migration_templates
   [[ $FAIL -eq 0 ]] && exit 0 || exit 1
 fi
-scenario_empty_db
-scenario_partial_idempotent
-scenario_migration_006_idempotent
-scenario_migration_007_text_tenant
-scenario_migration_008_storage_files
-scenario_migration_010_office_ledger
-scenario_migration_011_stripe_infra
-scenario_migration_012_payment_transactions
-scenario_migration_013_erp
-scenario_migration_014_bankruptcy
-scenario_migration_015_tasks_branches
-scenario_migration_016_office_messages_fts
-scenario_migration_017_cases_schema
-scenario_migration_018_money_numeric_batch1
-scenario_migration_019_money_numeric_batch2
-scenario_migration_021_rag_tenant_fk
-scenario_migration_025_billing
-scenario_migration_026_promo
-scenario_migration_027_event_daily_counts
-scenario_migration_028_case_autopilot_reports
-scenario_migration_029_office_messages_fts_readiness
-scenario_migration_030_office_messages_case_id_text
-scenario_migration_031_message_conversations
-scenario_migration_032_gateway_settings
-scenario_migration_033_document_v2
-scenario_migration_034_jlwm_core
-scenario_migration_035_jlwm_satellites
-scenario_migration_036_jlwm_reliability
-scenario_migration_037_financial_remaining
-scenario_migration_038_marketplace_client_portal
-scenario_migration_039_ai_credits_usage
-scenario_migration_040_ai_provider_engine
-scenario_migration_041_ai_events
-scenario_migration_042_ai_agents
-scenario_migration_043_case_ai_insights
-scenario_migration_044_ai_coo_notif_settings
-scenario_migration_045_support_ai
-scenario_kb_seed_dedupe
-scenario_migration_046_support_enterprise
-scenario_migration_047_calendar
-scenario_migration_048_hr_internal
-scenario_migration_049_hr_performance
-scenario_migration_050_hr_enterprise
-scenario_migration_051_office_notification_settings
-scenario_migration_052_messaging_runtime_indexes
-scenario_migration_053_security_centers
-scenario_migration_054_platform_runtime
-scenario_migration_055_platform_runtime_b2
-scenario_migration_056_rls_runtime
-scenario_migration_057_monitoring_isolation_rls
-check_schema_alignment
-scenario_reported_endpoints
-scenario_incomplete_schema_no_runtime_ddl
-scenario_backup_restore
+run_scenario() {
+  local name="$1"
+  local start end
+  start=$(date +%s)
+  "$name"
+  end=$(date +%s)
+  echo "SCENARIO_TIMING ${name} $((end - start))s"
+}
+
+run_scenario scenario_empty_db
+run_scenario scenario_partial_idempotent
+run_scenario scenario_migration_006_idempotent
+run_scenario scenario_migration_007_text_tenant
+run_scenario scenario_migration_008_storage_files
+run_scenario scenario_migration_010_office_ledger
+run_scenario scenario_migration_011_stripe_infra
+run_scenario scenario_migration_012_payment_transactions
+run_scenario scenario_migration_013_erp
+run_scenario scenario_migration_014_bankruptcy
+run_scenario scenario_migration_015_tasks_branches
+run_scenario scenario_migration_016_office_messages_fts
+run_scenario scenario_migration_017_cases_schema
+run_scenario scenario_migration_018_money_numeric_batch1
+run_scenario scenario_migration_019_money_numeric_batch2
+run_scenario scenario_migration_021_rag_tenant_fk
+run_scenario scenario_migration_025_billing
+run_scenario scenario_migration_026_promo
+run_scenario scenario_migration_027_event_daily_counts
+run_scenario scenario_migration_028_case_autopilot_reports
+run_scenario scenario_migration_029_office_messages_fts_readiness
+run_scenario scenario_migration_030_office_messages_case_id_text
+run_scenario scenario_migration_031_message_conversations
+run_scenario scenario_migration_032_gateway_settings
+run_scenario scenario_migration_033_document_v2
+run_scenario scenario_migration_034_jlwm_core
+run_scenario scenario_migration_035_jlwm_satellites
+run_scenario scenario_migration_036_jlwm_reliability
+run_scenario scenario_migration_037_financial_remaining
+run_scenario scenario_migration_038_marketplace_client_portal
+run_scenario scenario_migration_039_ai_credits_usage
+run_scenario scenario_migration_040_ai_provider_engine
+run_scenario scenario_migration_041_ai_events
+run_scenario scenario_migration_042_ai_agents
+run_scenario scenario_migration_043_case_ai_insights
+run_scenario scenario_migration_044_ai_coo_notif_settings
+run_scenario scenario_migration_045_support_ai
+run_scenario scenario_kb_seed_dedupe
+run_scenario scenario_migration_046_support_enterprise
+run_scenario scenario_migration_047_calendar
+run_scenario scenario_migration_048_hr_internal
+run_scenario scenario_migration_049_hr_performance
+run_scenario scenario_migration_050_hr_enterprise
+run_scenario scenario_migration_051_office_notification_settings
+run_scenario scenario_migration_052_messaging_runtime_indexes
+run_scenario scenario_migration_053_security_centers
+run_scenario scenario_migration_054_platform_runtime
+run_scenario scenario_migration_055_platform_runtime_b2
+run_scenario scenario_migration_056_rls_runtime
+run_scenario scenario_migration_057_monitoring_isolation_rls
+run_scenario check_schema_alignment
+run_scenario scenario_reported_endpoints
+run_scenario scenario_incomplete_schema_no_runtime_ddl
+run_scenario scenario_backup_restore
 
 echo ""
 echo "═══════════════════════════════════════════════════════════"
 echo "  RESULTS: $PASS passed, $FAIL failed, $SKIP skipped"
 echo "═══════════════════════════════════════════════════════════"
 
+cleanup_migration_templates
 [[ $FAIL -eq 0 ]] && exit 0 || exit 1
