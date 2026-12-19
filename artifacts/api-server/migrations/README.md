@@ -671,6 +671,13 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
   -f artifacts/api-server/migrations/067_client_case_links_office_client_id.sql
 
+# 68) clients.deleted_at and store-case office ownership
+#    Adds the soft-delete column already used by client and case reads.
+#    Backfills cases.office_id only for store cases whose created_by matches
+#    a known office id. Re-apply is idempotent.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -f artifacts/api-server/migrations/068_clients_deleted_at_store_case_office.sql
+
 # 54) تحقق بعد التنفيذ
 bash scripts/db/verify-schema.sh
 ```
@@ -739,6 +746,7 @@ bash scripts/db/verify-schema.sh
 | `059_rls_fail_closed_empty_tenant.sql` | ADR-001. Replaces fail-open `rls_*` policies (empty/missing tenant OR) with `nullif` match + `bypass_rls`. Skips 056 vault/zta. No FORCE. Requires app fail-closed GUC + explicit SA/webhook bypass. Preflight: `scripts/db/preflight-migration-059.sql`. |
 | `060_vault_rls_fail_closed.sql` | Closes 056 `vault_tenant_isolation` empty/NULL OR (undercuts zta when both PERMISSIVE). Leaves `adala_tenant_ok` vaults untouched; zta_* unchanged. Preflight: `scripts/db/preflight-migration-060.sql`. |
 | `067_client_case_links_office_client_id.sql` | Drops `client_case_links_client_id_fkey` so the TEXT link column can store either `clients.id` or `client_accounts.id`. Keeps `UNIQUE (client_id, case_id)` and existing rows. Apply after 038; re-apply after any 038 replay. |
+| `068_clients_deleted_at_store_case_office.sql` | Adds `clients.deleted_at` and backfills `cases.office_id` for store cases whose `created_by` matches a known office id. |
 
 > **Deferred indexes (not in 010):** `idx_tasks_office_due` and
 > `idx_tasks_status` are now owned by **015** with the formal `tasks` table.

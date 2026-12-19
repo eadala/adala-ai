@@ -66,5 +66,14 @@ assert.match(prediction, /SUM\(amount\)[\s\S]{0,40}FROM revenues/);
 const orgs = readFileSync(join(SRC, "modules/platform/orgStructure.ts"), "utf8");
 assert.match(orgs, /firm_id = \$\{tid\}/);
 assert.doesNotMatch(orgs, /organization_units[\s\S]{0,80}office_id/);
+assert.doesNotMatch(orgs, /0::int as cases_count/);
+assert.match(orgs, /NULL::int as cases_count/);
+
+const portalAuth = readFileSync(join(SRC, "modules/marketplace/client-auth.ts"), "utf8");
+assert.match(portalAuth, /SELECT office_id FROM cases/);
+assert.doesNotMatch(portalAuth, /SELECT created_by FROM cases/);
+
+const webhook = readFileSync(join(SRC, "webhookHandlers.ts"), "utf8");
+assert.match(webhook, /INSERT INTO cases \(id, title, description, case_type, status, client_name, office_id, created_by, source, store_order_id\)/);
 
 console.log("schemaConsumerContracts: migrated consumer contracts hold");

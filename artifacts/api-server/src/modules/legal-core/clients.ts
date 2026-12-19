@@ -19,8 +19,7 @@ import {
 const router = Router();
 
 /* clients.client_account_id owned by Migration 038 — no Runtime ALTER. */
-/* deleted_at remains Runtime until a later schema-authority stage. */
-db.execute(sql`ALTER TABLE clients ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ DEFAULT NULL`).catch(() => {});
+/* clients.deleted_at owned by Migration 068 — no Runtime ALTER. */
 
 // ── Zod schemas ───────────────────────────────────────────────────────────────
 const CreateClientSchema = z.object({

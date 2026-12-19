@@ -788,7 +788,7 @@ export default function OrgStructure() {
               <CardHeader className="pb-3">
                 <CardTitle className="text-sm flex items-center gap-2">
                   <TrendingUp className="h-4 w-4 text-primary" />
-                  أكثر الوحدات نشاطاً (حسب القضايا)
+                  الوحدات النشطة
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-0 overflow-x-auto">
@@ -817,10 +817,10 @@ export default function OrgStructure() {
                             <span className="text-[10px] text-muted-foreground">{tc2.label}</span>
                           </td>
                           <td className="px-4 py-2.5">
-                            <span className="font-bold text-sm">{u.cases_count}</span>
+                            <span className="font-bold text-sm">{u.cases_count == null ? "غير متاح" : u.cases_count}</span>
                           </td>
                           <td className="px-4 py-2.5">
-                            <span className="font-bold text-sm">{u.clients_count}</span>
+                            <span className="font-bold text-sm">{u.clients_count == null ? "غير متاح" : u.clients_count}</span>
                           </td>
                         </tr>
                       );
