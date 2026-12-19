@@ -13,6 +13,14 @@ if [[ "${ADALA_CREDENTIAL_INCIDENT_CLEARED:-}" != "true" && "${ADALA_CREDENTIAL_
   echo "RESULT=BLOCKED reason=credential_incident_not_cleared"
   exit 2
 fi
+# Circuit breaker (skip during intentional rollback recovery when OVERRIDE set)
+if [[ "${CD_CIRCUIT_BREAKER_OVERRIDE:-}" != "1" ]]; then
+  if ! node "$ROOT/scripts/cd/circuit-breaker.mjs" assert-closed >/tmp/cd-breaker.json 2>&1; then
+    echo "RESULT=BLOCKED reason=circuit_breaker_open"
+    cat /tmp/cd-breaker.json || true
+    exit 2
+  fi
+fi
 if [[ "${CD_SIMULATION:-}" == "1" ]]; then
   echo "RESULT=SIMULATED_DEPLOY commit=$(git rev-parse HEAD)"
   echo "NOTE: no Coolify webhook called"

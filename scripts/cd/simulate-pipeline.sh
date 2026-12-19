@@ -28,11 +28,17 @@ else
   grep -q kill_switch_active /tmp/cd-s2.json && ok "kill switch blocks" || bad "kill switch missing"
 fi
 
-echo "--- S3 contaminated history blocks ---"
-if ADALA_CREDENTIAL_INCIDENT_CLEARED=true ADALA_CD_KILL_SWITCH=0 ./scripts/cd/preflight.sh HEAD >/tmp/cd-s3.json 2>&1; then
-  bad "contaminated history unexpectedly allowed"
+echo "--- S3 contaminated history contract ---"
+CONTAM=3f1a3e36c8b6ace9e1bf1b6c072951f8a8f6f925
+if git rev-list --objects HEAD | grep -q "$CONTAM"; then
+  if ADALA_CREDENTIAL_INCIDENT_CLEARED=true ADALA_CD_KILL_SWITCH=0 ADALA_DB_BACKUP_VERIFIED=true \
+    ./scripts/cd/preflight.sh HEAD >/tmp/cd-s3.json 2>&1; then
+    bad "contaminated history unexpectedly allowed"
+  else
+    grep -q contaminated_history_reachable /tmp/cd-s3.json && ok "contaminated history blocks" || bad "contam blocker missing"
+  fi
 else
-  grep -q contaminated_history_reachable /tmp/cd-s3.json && ok "contaminated history blocks" || bad "contam blocker missing"
+  ok "contaminated blob absent from tip object set (clean for promote orphan path)"
 fi
 
 echo "--- S4 trigger blocked when CD inactive (no simulation) ---"
@@ -83,6 +89,47 @@ if ADALA_CREDENTIAL_INCIDENT_CLEARED=true ADALA_CD_KILL_SWITCH=0 ADALA_DB_BACKUP
   bad "preflight passed without backup verification"
 else
   grep -q db_backup_not_verified /tmp/cd-s9.json && ok "backup gate blocks" || bad "backup gate missing"
+fi
+
+echo "--- S10 circuit breaker blocks production trigger ---"
+node scripts/cd/circuit-breaker.mjs open --reason simulate_test --by simulate >/dev/null
+if ADALA_CREDENTIAL_INCIDENT_CLEARED=true ADALA_CD_ACTIVE=true ADALA_CD_KILL_SWITCH=0 \
+  env -u CD_SIMULATION -u CD_CIRCUIT_BREAKER_OVERRIDE \
+  ./scripts/cd/trigger-coolify.sh >/tmp/cd-s10.out 2>&1; then
+  bad "trigger ignored open circuit breaker"
+else
+  grep -q circuit_breaker_open /tmp/cd-s10.out && ok "circuit breaker blocks trigger" || bad "breaker block missing: $(cat /tmp/cd-s10.out)"
+fi
+node scripts/cd/circuit-breaker.mjs close --by simulate >/dev/null
+
+echo "--- S11 production eligibility soft-skip ---"
+if node scripts/cd/assert-production-eligibility.mjs --soft >/tmp/cd-s11.json 2>&1; then
+  grep -q '"eligible": false' /tmp/cd-s11.json && ok "eligibility soft-skip while fail-closed" || bad "eligibility unexpected"
+else
+  bad "eligibility --soft should exit 0"
+fi
+
+echo "--- S12 promote soft-skips when not eligible ---"
+if PRODUCTION_PROMOTE_SOFT=1 ALLOW_PUBLIC_CLEAN_DEPLOY_PUSH=0 \
+  bash scripts/cd/promote-to-deploy-production.sh HEAD >/tmp/cd-s12.out 2>&1; then
+  grep -qE 'RESULT=(SKIPPED|PREPARED_NO_PUSH)' /tmp/cd-s12.out && ok "promote soft path" || bad "promote unexpected: $(tail -5 /tmp/cd-s12.out)"
+else
+  bad "promote soft should exit 0: $(tail -10 /tmp/cd-s12.out)"
+fi
+
+echo "--- S13 tip-bind soft-skips stale SHA ---"
+SHA="$(git rev-parse HEAD)"
+FAKE="0000000000000000000000000000000000000000"
+if bash scripts/cd/assert-release-tip.sh develop "$FAKE" soft >/tmp/cd-s13.out 2>&1; then
+  grep -q RESULT=STALE_SHA /tmp/cd-s13.out && ok "stale tip soft-skip" || bad "expected STALE_SHA: $(cat /tmp/cd-s13.out)"
+else
+  bad "tip soft should exit 0 on stale: $(cat /tmp/cd-s13.out)"
+fi
+# Feature branches often differ from origin/develop — accept TIP_MATCH or STALE_SHA.
+if bash scripts/cd/assert-release-tip.sh develop "$SHA" soft >/tmp/cd-s13b.out 2>&1; then
+  grep -qE 'RESULT=(TIP_MATCH|STALE_SHA)' /tmp/cd-s13b.out && ok "tip assert returns known result on HEAD" || bad "unexpected tip output: $(cat /tmp/cd-s13b.out)"
+else
+  bad "tip soft should exit 0: $(cat /tmp/cd-s13b.out)"
 fi
 
 echo "RESULT_PASS=$PASS RESULT_FAIL=$FAIL"

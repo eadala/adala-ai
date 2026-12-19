@@ -12,11 +12,15 @@ on:
   # Allow manual / API re-run when bot pushes do not emit pull_request/push events.
   workflow_dispatch:
 
+# THROUGHPUT-014 / RI-011:
+# - Validation must run in parallel across SHAs (isolated DBs / no shared env).
+# - Do NOT serialize all develop runs behind one long db-migrations job.
+# - Do NOT globally restore cancel-in-progress for develop/deploy (RI-011).
+# - PRs may cancel superseded head checks to save runners.
+# - Environment-changing CD uses separate job-level concurrency + tip binding.
 concurrency:
-  group: ci-${{ github.ref }}
-  # develop must not cancel mid-flight: long db-migrations + staging-cd were
-  # cancelled by tip pushes, leaving false "All Gates Passed" and no CD evidence.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-validate-{0}-{1}', github.ref, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # ─────────────────────────────────────────
@@ -114,12 +118,22 @@ jobs:
   db-migrations:
     name: "DB Migrations — test:db-migrations"
     runs-on: ubuntu-latest
+    # Baseline evidence (THROUGHPUT-014): successful develop run 46293277032
+    # took ~87m wall for this job — elapsed tens of minutes ≠ hung.
+    # Coverage must not be reduced; optimize setup overhead only.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with: { version: 9 }
+      - name: Phase timer — start
+        run: |
+          date -u +"MIG_JOB_START=%Y-%m-%dT%H:%M:%SZ"
+          echo "MIG_T0=$(date -u +%s)" >> "$GITHUB_ENV"
       - name: Install isolated PostgreSQL + pgvector
         run: |
+          date -u +"MIG_APT_START=%Y-%m-%dT%H:%M:%SZ"
+          T_APT=$(date -u +%s)
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
             postgresql postgresql-contrib postgresql-client
@@ -133,11 +147,14 @@ jobs:
             sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "postgresql-${PG_MAJOR}-pgvector"
           fi
           sudo -u postgres psql -c "SELECT default_version FROM pg_available_extensions WHERE name='vector';"
+          echo "MIG_APT_SECONDS=$(( $(date -u +%s) - T_APT ))"
       - name: Wait for PostgreSQL
         run: |
+          T_WAIT=$(date -u +%s)
           for i in $(seq 1 60); do
             if sudo -u postgres psql -c 'SELECT 1' >/dev/null 2>&1; then
               echo "PostgreSQL is ready"
+              echo "MIG_WAIT_SECONDS=$(( $(date -u +%s) - T_WAIT ))"
               exit 0
             fi
             sleep 1
@@ -154,7 +171,13 @@ jobs:
       - name: Run migration integration tests
         # Reuses package.json → scripts/db/test-migrations.integration.sh
         # Creates ephemeral DBs + CI-only role adala_test / test (no secrets).
-        run: pnpm run test:db-migrations
+        # Ephemeral per-job DBs → safe to run concurrent SHAs on separate runners.
+        run: |
+          date -u +"MIG_TEST_START=%Y-%m-%dT%H:%M:%SZ"
+          T_TEST=$(date -u +%s)
+          pnpm run test:db-migrations
+          echo "MIG_TEST_SECONDS=$(( $(date -u +%s) - T_TEST ))"
+          echo "MIG_JOB_TOTAL_SECONDS=$(( $(date -u +%s) - MIG_T0 ))"
 
   # ─────────────────────────────────────────
   # Docker production image — Coolify Dockerfile path
@@ -631,8 +654,9 @@ jobs:
       contents: read
       actions: read
     concurrency:
+      # Serialize staging deploys; newer tip may supersede older queued CD.
       group: cd-coolify-staging
-      cancel-in-progress: false
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -645,12 +669,20 @@ jobs:
             echo "Contaminated history reachable — refusing staging CD"
             exit 1
           fi
-      - name: Assert develop tip identity
+      - name: Assert develop tip identity (stale soft-skip)
+        id: tip
         run: |
           echo "deploy_sha=${{ github.sha }}"
           test "$(git rev-parse HEAD)" = "${{ github.sha }}"
           git rev-parse HEAD^{tree}
+          bash scripts/cd/assert-release-tip.sh develop "${{ github.sha }}" soft | tee /tmp/tip.txt
+          if grep -q 'RESULT=STALE_SHA' /tmp/tip.txt; then
+            echo "stale=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "stale=0" >> "$GITHUB_OUTPUT"
+          fi
       - name: Kill switch
+        if: steps.tip.outputs.stale != '1'
         env:
           ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
         run: |
@@ -658,21 +690,239 @@ jobs:
             echo "kill switch active"; exit 1
           fi
       - name: Trigger Coolify staging webhook
+        if: steps.tip.outputs.stale != '1'
         env:
           ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
           ADALA_STAGING_CD_ACTIVE: ${{ vars.ADALA_STAGING_CD_ACTIVE }}
           COOLIFY_STAGING_DEPLOY_WEBHOOK_URL: ${{ secrets.COOLIFY_STAGING_DEPLOY_WEBHOOK_URL }}
         run: bash scripts/cd/trigger-coolify-staging.sh
       - name: Staging smoke
-        if: ${{ vars.STAGING_BASE_URL != '' }}
+        if: ${{ steps.tip.outputs.stale != '1' && vars.STAGING_BASE_URL != '' }}
         env:
           STAGING_BASE_URL: ${{ vars.STAGING_BASE_URL }}
         run: bash scripts/release-guardian/smoke-staging.sh
       - name: Record staging release
-        if: success()
+        if: ${{ success() && steps.tip.outputs.stale != '1' }}
         run: |
           node scripts/cd/release-registry.mjs record \
             --commit "${{ github.sha }}" \
             --digest "staging:${{ github.sha }}" \
             --status success \
             --note "ci-embedded-staging-cd"
+      - name: Skip stale staging candidate
+        if: steps.tip.outputs.stale == '1'
+        run: echo "RESULT=SKIPPED reason=stale_sha_not_develop_tip"
+
+  # ─────────────────────────────────────────
+  # Production promote + same-run Coolify (CD-001 / CD-013)
+  # Soft-skips unless activation gates + policy + owner vars all allow.
+  # Never pushes main.
+  # CRITICAL: pushes made with GITHUB_TOKEN do NOT start new workflow runs.
+  # Therefore Coolify production trigger MUST happen in THIS job after push,
+  # not via a downstream workflow on deploy/production.
+  # production-cd job remains for human/PAT pushes to deploy/production only.
+  # ─────────────────────────────────────────
+  production-promote:
+    name: "CD — Promote + Production Coolify"
+    runs-on: ubuntu-latest
+    needs: [ci-summary]
+    if: >-
+      ${{
+        github.event_name == 'push' &&
+        github.ref == 'refs/heads/develop' &&
+        needs.ci-summary.result == 'success'
+      }}
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      # Newer develop tip supersedes older promote attempts.
+      group: cd-promote-production
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: Assert develop tip (stale soft-skip)
+        id: tip
+        run: |
+          bash scripts/cd/assert-release-tip.sh develop "${{ github.sha }}" soft | tee /tmp/tip.txt
+          if grep -q 'RESULT=STALE_SHA' /tmp/tip.txt; then
+            echo "stale=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "stale=0" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Circuit breaker + eligibility (soft)
+        if: steps.tip.outputs.stale != '1'
+        env:
+          ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
+          ADALA_CD_ACTIVE: ${{ vars.ADALA_CD_ACTIVE }}
+          ADALA_CREDENTIAL_INCIDENT_CLEARED: ${{ vars.ADALA_CREDENTIAL_INCIDENT_CLEARED }}
+          ADALA_DB_BACKUP_VERIFIED: ${{ vars.ADALA_DB_BACKUP_VERIFIED }}
+          COOLIFY_DEPLOY_WEBHOOK_URL: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK_URL }}
+        run: |
+          node scripts/cd/assert-production-eligibility.mjs --soft | tee /tmp/prod-elig.json
+          python3 - <<'PY'
+          import json
+          d=json.load(open("/tmp/prod-elig.json"))
+          print("eligible=", d["eligible"])
+          print("blockers=", ",".join(d["blockers"]))
+          open("/tmp/prod-eligible.txt","w").write("1" if d["eligible"] else "0")
+          PY
+      - name: Promote orphan deploy/production
+        id: promote
+        if: steps.tip.outputs.stale != '1'
+        env:
+          ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
+          ADALA_CD_ACTIVE: ${{ vars.ADALA_CD_ACTIVE }}
+          ADALA_CREDENTIAL_INCIDENT_CLEARED: ${{ vars.ADALA_CREDENTIAL_INCIDENT_CLEARED }}
+          ADALA_DB_BACKUP_VERIFIED: ${{ vars.ADALA_DB_BACKUP_VERIFIED }}
+          COOLIFY_DEPLOY_WEBHOOK_URL: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK_URL }}
+          PRODUCTION_PROMOTE_SOFT: "1"
+          # Push only when eligibility file says 1 (set after soft assert)
+          ALLOW_PUBLIC_CLEAN_DEPLOY_PUSH: ${{ vars.ADALA_CD_ACTIVE == 'true' && vars.ADALA_CREDENTIAL_INCIDENT_CLEARED == 'true' && '1' || '0' }}
+        run: |
+          echo "promoted=0" >> "$GITHUB_OUTPUT"
+          if [ "$(cat /tmp/prod-eligible.txt)" != "1" ]; then
+            echo "RESULT=SKIPPED reason=not_eligible"
+            exit 0
+          fi
+          # Re-check tip immediately before public push (race with newer tip)
+          bash scripts/cd/assert-release-tip.sh develop "${{ github.sha }}" hard
+          # Double-check hard eligibility before any public push
+          node scripts/cd/assert-production-eligibility.mjs
+          export ALLOW_PUBLIC_CLEAN_DEPLOY_PUSH=1
+          bash scripts/cd/promote-to-deploy-production.sh "${{ github.sha }}" | tee /tmp/promote.out
+          if grep -q '^RESULT=PROMOTED' /tmp/promote.out; then
+            CLEAN="$(grep '^PROMOTE_CLEAN=' /tmp/promote.out | tail -1 | cut -d= -f2)"
+            echo "promoted=1" >> "$GITHUB_OUTPUT"
+            echo "clean_sha=${CLEAN}" >> "$GITHUB_OUTPUT"
+            echo "Promoted clean_sha=${CLEAN}"
+          fi
+      - name: Trigger Coolify production webhook (same-run)
+        if: ${{ steps.tip.outputs.stale != '1' && steps.promote.outputs.promoted == '1' }}
+        env:
+          ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
+          ADALA_CREDENTIAL_INCIDENT_CLEARED: ${{ vars.ADALA_CREDENTIAL_INCIDENT_CLEARED }}
+          ADALA_CD_ACTIVE: ${{ vars.ADALA_CD_ACTIVE }}
+          COOLIFY_DEPLOY_WEBHOOK_URL: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK_URL }}
+        run: |
+          echo "deploy_sha=${{ steps.promote.outputs.clean_sha }}"
+          echo "source_sha=${{ github.sha }}"
+          echo "NOTE: Coolify must track deploy/production HEAD (= clean orphan of source tree)"
+          bash scripts/cd/trigger-coolify.sh
+      - name: Post-deploy production health (GitHub-hosted)
+        if: ${{ steps.tip.outputs.stale != '1' && steps.promote.outputs.promoted == '1' && vars.PRODUCTION_BASE_URL != '' }}
+        env:
+          APP_BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
+          EXPECT_COMMIT: ${{ steps.promote.outputs.clean_sha }}
+        run: bash scripts/cd/post-deploy-verify.sh
+      - name: Record production release
+        if: ${{ success() && steps.promote.outputs.promoted == '1' }}
+        run: |
+          node scripts/cd/release-registry.mjs record \
+            --commit "${{ steps.promote.outputs.clean_sha }}" \
+            --digest "production:${{ steps.promote.outputs.clean_sha }}" \
+            --status success \
+            --note "same-run-after-promote-from-${{ github.sha }}"
+      - name: Open circuit breaker on deploy failure
+        if: ${{ failure() && steps.promote.outputs.promoted == '1' }}
+        run: |
+          node scripts/cd/circuit-breaker.mjs open --reason production_same_run_failed --by production-promote || true
+          bash scripts/cd/emergency-stop.sh
+      - name: Skip stale promote candidate
+        if: steps.tip.outputs.stale == '1'
+        run: echo "RESULT=SKIPPED reason=stale_sha_not_develop_tip"
+
+  # ─────────────────────────────────────────
+  # Production CD — deploy/production only (backup path)
+  # Primary path is production-promote same-run Coolify (GITHUB_TOKEN cannot
+  # start this job after promote push). This job covers human/PAT pushes.
+  # ─────────────────────────────────────────
+  production-cd:
+    name: "CD — Production Coolify (PAT/human)"
+    runs-on: ubuntu-latest
+    needs: [ci-summary]
+    if: >-
+      ${{
+        github.event_name == 'push' &&
+        github.ref == 'refs/heads/deploy/production' &&
+        needs.ci-summary.result == 'success' &&
+        (vars.ADALA_CD_ACTIVE == 'true' || vars.ADALA_CD_ACTIVE == '1')
+      }}
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      # Production deploys stay serialized; never cancel an in-flight prod deploy.
+      group: cd-coolify-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: Contaminated ancestry hard stop
+        run: |
+          CONTAM=3f1a3e36c8b6ace9e1bf1b6c072951f8a8f6f925
+          if git rev-list --objects HEAD | grep -q "$CONTAM"; then
+            echo "Contaminated history reachable — refusing production CD"
+            node scripts/cd/circuit-breaker.mjs open --reason contaminated_history --by production-cd || true
+            exit 1
+          fi
+      - name: Assert deploy/production tip + identity + circuit breaker
+        run: |
+          echo "deploy_sha=${{ github.sha }}"
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+          # Hard: refuse deploying a SHA that is no longer deploy/production tip
+          bash scripts/cd/assert-release-tip.sh deploy/production "${{ github.sha }}" hard
+          node scripts/cd/circuit-breaker.mjs assert-closed
+      - name: Preflight
+        env:
+          ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
+          ADALA_CREDENTIAL_INCIDENT_CLEARED: ${{ vars.ADALA_CREDENTIAL_INCIDENT_CLEARED }}
+          ADALA_DB_BACKUP_VERIFIED: ${{ vars.ADALA_DB_BACKUP_VERIFIED }}
+          GITHUB_REF_NAME: deploy/production
+        run: bash scripts/cd/preflight.sh HEAD
+      - name: Trigger Coolify production webhook
+        env:
+          ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
+          ADALA_CREDENTIAL_INCIDENT_CLEARED: ${{ vars.ADALA_CREDENTIAL_INCIDENT_CLEARED }}
+          ADALA_CD_ACTIVE: ${{ vars.ADALA_CD_ACTIVE }}
+          COOLIFY_DEPLOY_WEBHOOK_URL: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK_URL }}
+        run: bash scripts/cd/trigger-coolify.sh
+      - name: Post-deploy health verification
+        if: ${{ vars.PRODUCTION_BASE_URL != '' }}
+        env:
+          APP_BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
+          EXPECT_COMMIT: ${{ github.sha }}
+        run: bash scripts/cd/post-deploy-verify.sh
+      - name: Record successful production release
+        if: success()
+        run: |
+          node scripts/cd/release-registry.mjs record \
+            --commit "${{ github.sha }}" \
+            --digest "production:${{ github.sha }}" \
+            --status success \
+            --note "ci-embedded-production-cd"
+      - name: Open circuit breaker on failure
+        if: failure()
+        run: |
+          node scripts/cd/circuit-breaker.mjs open --reason production_cd_failed --by production-cd || true
+          bash scripts/cd/emergency-stop.sh
+      - name: Application rollback on health failure
+        if: failure() && vars.ADALA_PRODUCTION_AUTO_ROLLBACK == 'true'
+        env:
+          ADALA_CD_KILL_SWITCH: ${{ vars.ADALA_CD_KILL_SWITCH }}
+          ADALA_CD_ACTIVE: ${{ vars.ADALA_CD_ACTIVE }}
+          ADALA_CREDENTIAL_INCIDENT_CLEARED: ${{ vars.ADALA_CREDENTIAL_INCIDENT_CLEARED }}
+          COOLIFY_DEPLOY_WEBHOOK_URL: ${{ secrets.COOLIFY_DEPLOY_WEBHOOK_URL }}
+          PRODUCTION_BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
+          ROLLBACK_CONFIRM: "YES"
+          ALLOW_PUBLIC_CLEAN_DEPLOY_PUSH: "1"
+        run: bash scripts/cd/rollback-production.sh || true

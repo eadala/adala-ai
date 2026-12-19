@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "directive_id": "ADALA-PRODUCTION-CD-013",
+  "state": "closed",
+  "opened_at_utc": null,
+  "opened_reason": null,
+  "opened_by": "simulate",
+  "suspend_production_promote": false,
+  "suspend_production_deploy": false,
+  "note": "Fail-closed: any open state blocks production promote and Coolify production trigger until remediated."
+}

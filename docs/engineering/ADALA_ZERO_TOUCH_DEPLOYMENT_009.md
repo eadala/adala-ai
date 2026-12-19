@@ -22,9 +22,11 @@ develop → CI gates → CD Staging Coolify → live acceptance
 Authoritative staging trigger: `staging-cd` job in `.github/workflows/ci.yml`  
 (push to `develop` after `ci-summary`, gated by `vars.ADALA_STAGING_CD_ACTIVE`).
 
-Production trigger: `cd-coolify.yml` → `deploy/production` only; requires  
-`production_auto_promote=true` in `release-guardian/policy.json` **and**  
-activation gates PASS. Never enable casually.
+Production trigger (CD-013, authoritative): CI jobs on `deploy/production`  
+→ **`CD — Production Coolify`** (webhook + health). Promote job on `develop`  
+soft-skips until `production_auto_promote=true`, `cd-policy.production_cd_active=true`,  
+activation gates PASS, and owner vars/secrets are set. Never enable casually.  
+Do **not** rely on Coolify deploy-on-push to `main`.
 
 ## Risk classes (policy-as-code)
 
