@@ -83,9 +83,18 @@ function StatCard({ label, value, icon: Icon, color }: { label: string; value: n
   );
 }
 
+type OfficeMember = { user_id: string; full_name?: string; email?: string; status?: string };
+
+function assigneeLabel(assignedTo: string | null | undefined, members: OfficeMember[]): string {
+  if (!assignedTo) return "";
+  const m = members.find(x => x.user_id === assignedTo);
+  return m?.full_name || m?.email || assignedTo;
+}
+
 /* ─── Kanban card ─── */
-function KanbanCard({ c }: { c: any }) {
+function KanbanCard({ c, members }: { c: any; members: OfficeMember[] }) {
   const typeCfg = TYPE_COLOR[c.caseType] ?? "bg-muted/30 text-foreground/70 border-border";
+  const lawyer = assigneeLabel(c.assignedTo, members);
   return (
     <Link href={`/cases/${c.id}`}>
       <div className="group bg-card border rounded-xl p-4 hover:shadow-md hover:border-primary/40 transition-all cursor-pointer space-y-3">
@@ -99,10 +108,10 @@ function KanbanCard({ c }: { c: any }) {
             <span>{c.clientName}</span>
           </div>
         )}
-        {c.assignedTo && (
+        {lawyer && (
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Briefcase className="h-3 w-3" />
-            <span>{c.assignedTo}</span>
+            <span>{lawyer}</span>
           </div>
         )}
         <div className="flex items-center justify-between text-xs text-muted-foreground">
@@ -124,7 +133,7 @@ export default function Cases() {
   const [importOpen, setImportOpen]   = useState(false);
   const [newOpen, setNewOpen]         = useState(false);
   const [clientInput, setClientInput] = useState<"select" | "text">("select");
-  const [form, setForm]               = useState({ title: "", caseType: "civil", clientName: "", description: "" });
+  const [form, setForm]               = useState({ title: "", caseType: "civil", clientName: "", assignedTo: "", description: "" });
 
   const { data: casesPage, isLoading } = useQuery<CasesPageResponse>({
     queryKey: ["cases-list", view, page, search, statusFilter, typeFilter],
@@ -161,6 +170,16 @@ export default function Cases() {
   const { data: clientsList = [] }    = useQuery<{ id: string; fullName: string }[]>({
     queryKey: ["clients-for-cases"],
     queryFn:  () => authFetch(`${BASE}/api/clients`).then(r => r.ok ? r.json() : []),
+    staleTime: 60_000,
+  });
+  const { data: officeMembers = [] } = useQuery<{ user_id: string; full_name?: string; email?: string; status?: string }[]>({
+    queryKey: ["office-members-for-cases"],
+    queryFn: async () => {
+      const r = await authFetch(`${BASE}/api/rbac/members`);
+      if (!r.ok) return [];
+      const json = await r.json();
+      return Array.isArray(json) ? json.filter((m: any) => m.status !== "inactive") : [];
+    },
     staleTime: 60_000,
   });
   const createCase  = useCreateCase();
@@ -207,11 +226,20 @@ export default function Cases() {
   const handleCreate = () => {
     if (!form.title.trim()) return;
     createCase.mutate(
-      { data: { title: form.title, caseType: form.caseType, clientName: form.clientName, description: form.description, status: "open" } as any },
+      {
+        data: {
+          title: form.title,
+          caseType: form.caseType,
+          clientName: form.clientName,
+          description: form.description,
+          status: "open",
+          ...(form.assignedTo ? { assignedTo: form.assignedTo } : {}),
+        } as any,
+      },
       {
         onSuccess: () => {
           setNewOpen(false);
-          setForm({ title: "", caseType: "civil", clientName: "", description: "" });
+          setForm({ title: "", caseType: "civil", clientName: "", assignedTo: "", description: "" });
           setClientInput("select");
           invalidateCases();
           toast({ title: "✅ تم إنشاء القضية بنجاح" });
@@ -362,7 +390,7 @@ export default function Cases() {
                             {TYPE_MAP[c.caseType] ?? c.caseType}
                           </Badge>
                         </td>
-                        <td className="px-4 py-3.5 text-muted-foreground text-xs">{c.assignedTo ?? "—"}</td>
+                        <td className="px-4 py-3.5 text-muted-foreground text-xs">{assigneeLabel(c.assignedTo, officeMembers) || "—"}</td>
                         <td className="px-4 py-3.5">
                           {s && (
                             <Badge variant="outline" className={cn("text-xs gap-1.5", s.bg)}>
@@ -454,9 +482,9 @@ export default function Cases() {
                             <Users className="h-3 w-3" />{c.clientName}
                           </span>
                         )}
-                        {c.assignedTo && (
+                        {assigneeLabel(c.assignedTo, officeMembers) && (
                           <span className="text-xs text-muted-foreground flex items-center gap-1">
-                            <Briefcase className="h-3 w-3" />{c.assignedTo}
+                            <Briefcase className="h-3 w-3" />{assigneeLabel(c.assignedTo, officeMembers)}
                           </span>
                         )}
                       </div>
@@ -506,7 +534,7 @@ export default function Cases() {
                 {colItems.length === 0 && (
                   <div className="text-center py-8 text-xs text-muted-foreground">لا توجد قضايا</div>
                 )}
-                {colItems.map(c => <KanbanCard key={c.id} c={c} />)}
+                {colItems.map(c => <KanbanCard key={c.id} c={c} members={officeMembers} />)}
               </div>
             );
           })}
@@ -514,7 +542,7 @@ export default function Cases() {
       )}
 
       {/* ── New Case Dialog (AdaptiveDialog → BottomSheet on mobile) ── */}
-      <AdaptiveDialog open={newOpen} onOpenChange={v => { setNewOpen(v); if (!v) { setForm({ title: "", caseType: "civil", clientName: "", description: "" }); setClientInput("select"); } }}>
+      <AdaptiveDialog open={newOpen} onOpenChange={v => { setNewOpen(v); if (!v) { setForm({ title: "", caseType: "civil", clientName: "", assignedTo: "", description: "" }); setClientInput("select"); } }}>
         <AdaptiveDialogContent className="max-w-md" title="قضية جديدة" size="lg">
           <DialogHeader>
             <DialogTitle>قضية جديدة</DialogTitle>
@@ -563,6 +591,26 @@ export default function Cases() {
                   onChange={e => setForm(p => ({ ...p, clientName: e.target.value }))}
                 />
               )}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>المحامي المسؤول</Label>
+              <Select
+                value={form.assignedTo || "__none__"}
+                onValueChange={v => setForm(p => ({ ...p, assignedTo: v === "__none__" ? "" : v }))}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="اختياري — اختر محامياً..." />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">بدون تعيين</SelectItem>
+                  {officeMembers.map(m => (
+                    <SelectItem key={m.user_id} value={m.user_id}>
+                      {m.full_name || m.email || m.user_id}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="space-y-1.5">
