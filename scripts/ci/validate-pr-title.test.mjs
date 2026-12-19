@@ -233,6 +233,11 @@ check("T18 required Gate 10 check name remains unique", () => {
 check("T19 migration verification preserves clean-install coverage", () => {
   assert.match(migrations, /CREATE DATABASE|createdb|DROP DATABASE/i);
   assert.match(ci, /Install isolated PostgreSQL/);
+  assert.match(migrations, /MIG_APPLY_ALL_REAL=1\n  apply_all_migrations/);
+  assert.match(migrations, /CREATE DATABASE \\"\$\{TEST_DB\}\\" TEMPLATE/);
+  assert.match(migrations, /scenario_migration_056_rls_runtime/);
+  assert.match(migrations, /scenario_migration_057_monitoring_isolation_rls/);
+  assert.match(migrations, /scenario_partial_idempotent/);
 });
 
 check("T20 workflow configuration contains required event isolation", () => {
