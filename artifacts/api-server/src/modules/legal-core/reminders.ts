@@ -60,6 +60,27 @@ async function ensureTable() {
       END IF;
     END $$;
   `);
+  await db.execute(sql`ALTER TABLE reminders ENABLE ROW LEVEL SECURITY`);
+  await db.execute(sql`ALTER TABLE reminders FORCE ROW LEVEL SECURITY`);
+  await db.execute(sql`
+    DO $$
+    DECLARE
+      existing_qual TEXT;
+    BEGIN
+      SELECT p.qual INTO existing_qual
+      FROM pg_policies p
+      WHERE p.schemaname = 'public'
+        AND p.tablename = 'reminders'
+        AND p.policyname = 'zta_tenant_isolation_reminders';
+      IF existing_qual IS NULL THEN
+        CREATE POLICY zta_tenant_isolation_reminders ON reminders
+          USING (office_id = NULLIF(current_setting('app.current_tenant', true), ''))
+          WITH CHECK (office_id = NULLIF(current_setting('app.current_tenant', true), ''));
+      ELSIF existing_qual !~* 'office_id' OR existing_qual !~* 'current_setting' THEN
+        RAISE EXCEPTION 'reminders: BLOCK — incompatible zta policy; no DROP POLICY';
+      END IF;
+    END $$;
+  `);
 }
 
 async function sqlAll(q: any) {

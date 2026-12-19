@@ -86,4 +86,26 @@ END $$;
 CREATE INDEX IF NOT EXISTS idx_reminders_office_due
   ON reminders (office_id, due_date);
 
+ALTER TABLE reminders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE reminders FORCE ROW LEVEL SECURITY;
+
+DO $$
+DECLARE
+  existing_qual TEXT;
+BEGIN
+  SELECT p.qual INTO existing_qual
+  FROM pg_policies p
+  WHERE p.schemaname = 'public'
+    AND p.tablename = 'reminders'
+    AND p.policyname = 'zta_tenant_isolation_reminders';
+
+  IF existing_qual IS NULL THEN
+    CREATE POLICY zta_tenant_isolation_reminders ON reminders
+      USING (office_id = NULLIF(current_setting('app.current_tenant', true), ''))
+      WITH CHECK (office_id = NULLIF(current_setting('app.current_tenant', true), ''));
+  ELSIF existing_qual !~* 'office_id' OR existing_qual !~* 'current_setting' THEN
+    RAISE EXCEPTION '062_reminders: BLOCK — incompatible zta policy; no DROP POLICY';
+  END IF;
+END $$;
+
 COMMIT;

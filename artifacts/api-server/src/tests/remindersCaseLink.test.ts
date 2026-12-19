@@ -41,6 +41,12 @@ assert.match(mig, /case_id\s+TEXT/);
 assert.match(mig, /ALTER COLUMN case_id TYPE TEXT/);
 assert.match(mig, /case_id::text/);
 assert.match(mig, /orphan_or_cross_office_case_id_rows/);
+assert.match(mig, /ENABLE ROW LEVEL SECURITY/);
+assert.match(mig, /FORCE ROW LEVEL SECURITY/);
+assert.match(mig, /zta_tenant_isolation_reminders/);
+assert.match(route, /ENABLE ROW LEVEL SECURITY/);
+assert.match(route, /FORCE ROW LEVEL SECURITY/);
+assert.match(route, /zta_tenant_isolation_reminders/);
 assert.doesNotMatch(mig, /DELETE FROM reminders/);
 assert.match(schema, /caseId:\s+text\("case_id"\)/);
 

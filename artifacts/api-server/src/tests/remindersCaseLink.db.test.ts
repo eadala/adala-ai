@@ -211,6 +211,48 @@ try {
   assert.equal(missing.ok, false);
   console.log("  ✅ database failure is an error, not an empty success");
 
+  assert.equal(
+    psql(`SELECT relrowsecurity::text || ',' || relforcerowsecurity::text FROM pg_class WHERE relname = 'reminders'`),
+    "true,true",
+  );
+  psql(`INSERT INTO reminders (office_id, title, case_id) VALUES ('office-b', 'تذكير ب', '22222222-2222-4222-8222-222222222222')`);
+  const role = "adala_reminders_rls_login";
+  const pass = "local-reminders-rls";
+  execFileSync("sudo", ["-u", "postgres", "psql", "-v", "ON_ERROR_STOP=1", "-c", `DROP ROLE IF EXISTS ${role};`]);
+  execFileSync("sudo", ["-u", "postgres", "psql", "-v", "ON_ERROR_STOP=1", "-c", `CREATE ROLE ${role} LOGIN PASSWORD '${pass}' NOSUPERUSER NOBYPASSRLS;`]);
+  execFileSync("sudo", ["-u", "postgres", "psql", "-v", "ON_ERROR_STOP=1", "-c", `GRANT CONNECT ON DATABASE ${DB} TO ${role};`]);
+  psql(`GRANT USAGE ON SCHEMA public TO ${role}; GRANT SELECT, INSERT, UPDATE, DELETE ON reminders TO ${role};`);
+  const asRole = (sql: string) => execFileSync(
+    "psql",
+    ["-h", "127.0.0.1", "-U", role, "-d", DB, "-v", "ON_ERROR_STOP=1", "-At", "-c", sql],
+    { encoding: "utf8", env: { ...process.env, PGPASSWORD: pass } },
+  ).trim();
+  try {
+    const foreignRead = asRole(`
+      SELECT set_config('app.current_tenant', 'office-a', false);
+      SELECT set_config('app.bypass_rls', 'off', false);
+      SELECT COUNT(*) FROM reminders WHERE office_id = 'office-b';
+    `).split("\n").pop();
+    assert.equal(foreignRead, "0");
+    const foreignUpdate = asRole(`
+      SELECT set_config('app.current_tenant', 'office-a', false);
+      SELECT set_config('app.bypass_rls', 'off', false);
+      WITH u AS (UPDATE reminders SET title = 'اختراق' WHERE title = 'تذكير ب' RETURNING id)
+      SELECT COUNT(*) FROM u;
+    `).split("\n").pop();
+    assert.equal(foreignUpdate, "0");
+    const missingTenant = asRole(`
+      SELECT set_config('app.bypass_rls', 'off', false);
+      SELECT COUNT(*) FROM reminders;
+    `).split("\n").pop();
+    assert.equal(missingTenant, "0");
+    assert.equal(psql(`SELECT title FROM reminders WHERE office_id = 'office-b'`), "تذكير ب");
+    console.log("  ✅ restricted role cannot read or update another office reminder, and a missing tenant sees none");
+  } finally {
+    psql(`DROP OWNED BY ${role};`);
+    execFileSync("sudo", ["-u", "postgres", "psql", "-v", "ON_ERROR_STOP=1", "-c", `DROP ROLE IF EXISTS ${role};`]);
+  }
+
   console.log("✅ remindersCaseLink.db: all checks passed\n");
 } finally {
   execFileSync("sudo", ["-u", "postgres", "psql", "-c", `DROP DATABASE IF EXISTS ${DB};`]);
