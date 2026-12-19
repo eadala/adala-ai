@@ -1,11 +1,11 @@
-import { pgTable, text, timestamp, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, integer, uuid } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
 export const clientInvoicesTable = pgTable("client_invoices", {
   id:                   text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
   invoiceNumber:        text("invoice_number").notNull(),
-  clientId:             text("client_id"),
+  clientId:             uuid("client_id"),
   caseId:               text("case_id"),
   officeId:             text("office_id"),
   title:                text("title").notNull(),

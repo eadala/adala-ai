@@ -743,7 +743,7 @@ router.post("/accounting/ai-analysis", requireAuthWithTenant, async (req: Reques
       sqlAll(sql`
         SELECT COALESCE(cl.name, ci.client_name,'غير محدد') AS client_name,
                COALESCE(SUM(ci.total),0) AS total
-        FROM client_invoices ci LEFT JOIN clients cl ON cl.id::text = ci.client_id
+        FROM client_invoices ci LEFT JOIN clients cl ON cl.id = ci.client_id
         WHERE ci.office_id = ${tenantId}
         GROUP BY client_name ORDER BY total DESC LIMIT 5
       `),
