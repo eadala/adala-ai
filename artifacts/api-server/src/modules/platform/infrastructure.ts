@@ -60,8 +60,8 @@ router.get("/admin/infrastructure/overview", adminOnly, async (req, res) => {
       SELECT
         COUNT(*)::int                                                       AS total_offices,
         COUNT(*) FILTER (WHERE status = 'active')::int                     AS active_offices,
-        COUNT(*) FILTER (WHERE subscription_plan = 'enterprise')::int      AS enterprise_offices
-      FROM offices
+        COUNT(*) FILTER (WHERE plan_name = 'enterprise')::int      AS enterprise_offices
+      FROM office_registry
     `));
 
     const isolationCounts = one(await db.execute(sql`
@@ -225,15 +225,15 @@ router.get("/admin/infrastructure/storage-matrix", adminOnly, async (req, res) =
     const matrix = rows(await db.execute(sql`
       SELECT
         o.name   AS office_name,
-        o.id     AS office_id,
+        o.id::text AS office_id,
         COALESCE(osq.used_bytes,  0)::bigint  AS used_bytes,
         COALESCE(osq.max_bytes,   524288000)::bigint AS max_bytes,
         COALESCE(osq.files_count, 0)::int     AS files_count,
         COALESCE(oic.isolation_mode, 'shared') AS isolation_mode,
         oic.dedicated_bucket
-      FROM offices o
-      LEFT JOIN office_storage_quota    osq ON osq.office_id = o.id
-      LEFT JOIN office_isolation_config oic ON oic.office_id = o.id
+      FROM office_page o
+      LEFT JOIN office_storage_quota    osq ON osq.office_id = o.id::text
+      LEFT JOIN office_isolation_config oic ON oic.office_id = o.id::text
       ORDER BY osq.used_bytes DESC NULLS LAST
     `));
     res.json(matrix);

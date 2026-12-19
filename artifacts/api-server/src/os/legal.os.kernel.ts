@@ -115,7 +115,7 @@ export async function getKernelSnapshot(officeId?: string): Promise<OSKernelSnap
       SELECT
         COUNT(*)::int                                     AS total,
         COUNT(*) FILTER (WHERE status = 'pending')::int  AS pending,
-        COALESCE(SUM(amount), 0)::numeric                AS total_amount
+        COALESCE(SUM(total), 0)::numeric                AS total_amount
       FROM client_invoices WHERE 1=1 ${tf}
     `, [{}]),
 

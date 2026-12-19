@@ -185,7 +185,7 @@ router.post("/admin/data-vault/red-team", adminOnly, async (req, res) => {
     const tests: { test: string; status: "PASS" | "FAIL" | "SKIP"; detail: string }[] = [];
 
     /* ── Get two real offices for cross-tenant test ── */
-    const offices = rows(await db.execute(sql`SELECT id, name FROM offices ORDER BY created_at ASC LIMIT 2`));
+    const offices = rows(await db.execute(sql`SELECT id::text AS id, name FROM office_page ORDER BY created_at ASC LIMIT 2`));
     const officeA = offices[0];
     const officeB = offices[1];
 

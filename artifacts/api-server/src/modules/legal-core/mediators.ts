@@ -17,7 +17,7 @@ function exOne(q: any) {
 
 
 async function getOfficeId(userId: string): Promise<string | null> {
-  const row = await exOne(sql`SELECT id FROM offices WHERE clerk_user_id = ${userId} LIMIT 1`);
+  const row = await exOne(sql`SELECT id FROM office_registry WHERE clerk_user_id = ${userId} LIMIT 1`);
   return row?.id ?? null;
 }
 
@@ -27,10 +27,10 @@ router.get("/mediators/tasks", requireAuth, async (req: any, res) => {
     const { status = "open", category, search } = req.query as any;
     const { paginated, page, limit, offset } = resolveDualModePaging(req.query, 50);
     let q = `
-      SELECT mt.*, o.name AS office_name,
+      SELECT mt.*, o.office_name AS office_name,
              (SELECT COUNT(*) FROM mediator_applications WHERE task_id = mt.id) AS application_count
       FROM mediator_tasks mt
-      LEFT JOIN offices o ON o.id = mt.office_id
+      LEFT JOIN office_registry o ON o.id = mt.office_id
       WHERE mt.status = $1
     `;
     const params: any[] = [status];
@@ -163,10 +163,10 @@ router.get("/mediators/my-applications", requireAuth, async (req: any, res) => {
   try {
     const rows = await exAll(sql`
       SELECT ma.*, mt.title AS task_title, mt.commission, mt.currency, mt.status AS task_status,
-             o.name AS office_name
+             o.office_name AS office_name
       FROM mediator_applications ma
       JOIN mediator_tasks mt ON mt.id = ma.task_id
-      LEFT JOIN offices o ON o.id = mt.office_id
+      LEFT JOIN office_registry o ON o.id = mt.office_id
       WHERE ma.applicant_clerk_id = ${req.userId}
       ORDER BY ma.created_at DESC
     `);

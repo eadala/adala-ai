@@ -322,14 +322,14 @@ router.get("/jlwm/twins/clients", requireAuthWithTenant, async (req, res) => {
     const { churn, limit = "50" } = req.query as { churn?: string; limit?: string };
     const { rows } = churn
       ? await db.execute(sql`
-          SELECT ct.*, c.name AS client_name
-          FROM   jlwm_client_twins ct JOIN clients c ON c.id = ct.client_id
+          SELECT ct.*, c.full_name AS client_name
+          FROM   jlwm_client_twins ct JOIN clients c ON c.id::text = ct.client_id AND c.office_id = ${officeId}
           WHERE  ct.office_id=${officeId} AND ct.churn_risk=${churn}
           ORDER  BY ct.loyalty_score ASC LIMIT ${parseInt(limit, 10)}
         `)
       : await db.execute(sql`
-          SELECT ct.*, c.name AS client_name
-          FROM   jlwm_client_twins ct JOIN clients c ON c.id = ct.client_id
+          SELECT ct.*, c.full_name AS client_name
+          FROM   jlwm_client_twins ct JOIN clients c ON c.id::text = ct.client_id AND c.office_id = ${officeId}
           WHERE  ct.office_id=${officeId}
           ORDER  BY ct.loyalty_score DESC LIMIT ${parseInt(limit, 10)}
         `);

@@ -101,13 +101,14 @@ async function runCaseReviewAgent() {
   try {
     /* قضايا لها جلسة خلال 24 ساعة */
     const upcomingSessions = await sqlAll(sql`
-      SELECT c.id, c.title, c.office_id, c.status, c.type,
-             s.session_date, s.court, s.notes
+      SELECT c.id, c.title, c.office_id, c.status, c.case_type AS type,
+             h.hearing_date AS session_date, h.court_room AS court, h.notes
       FROM cases c
-      JOIN case_sessions s ON s.case_id = c.id::text
-      WHERE s.session_date BETWEEN NOW() AND NOW() + INTERVAL '24 hours'
+      JOIN case_hearings h ON h.case_id = c.id AND h.office_id = c.office_id
+      WHERE h.hearing_date BETWEEN NOW() AND NOW() + INTERVAL '24 hours'
+        AND h.status IS DISTINCT FROM 'cancelled'
         AND c.status != 'closed'
-      ORDER BY s.session_date ASC
+      ORDER BY h.hearing_date ASC
       LIMIT 50
     `).catch(() => []);
 
@@ -218,12 +219,12 @@ async function runDailySnapshotAgent() {
       totalOffices, totalUsers, totalCases, totalContracts,
       todayRevenue, newCasesToday, aiUsageToday
     ] = await Promise.all([
-      sqlOne(sql`SELECT COUNT(*)::int AS cnt FROM offices`).catch(() => ({ cnt: 0 })),
+      sqlOne(sql`SELECT COUNT(*)::int AS cnt FROM office_registry`).catch(() => ({ cnt: 0 })),
       sqlOne(sql`SELECT COUNT(*)::int AS cnt FROM office_members WHERE status='active'`).catch(() => ({ cnt: 0 })),
       sqlOne(sql`SELECT COUNT(*)::int AS cnt FROM cases`).catch(() => ({ cnt: 0 })),
       sqlOne(sql`SELECT COUNT(*)::int AS cnt FROM contracts`).catch(() => ({ cnt: 0 })),
       sqlOne(sql`
-        SELECT COALESCE(SUM(amount)::numeric,0) AS total FROM client_invoices
+        SELECT COALESCE(SUM(total)::numeric,0) AS total FROM client_invoices
         WHERE status='paid' AND paid_at::date = CURRENT_DATE
       `).catch(() => ({ total: 0 })),
       sqlOne(sql`SELECT COUNT(*)::int AS cnt FROM cases WHERE created_at::date = CURRENT_DATE`).catch(() => ({ cnt: 0 })),
