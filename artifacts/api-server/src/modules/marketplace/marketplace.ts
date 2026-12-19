@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars -- pre-existing lint debt; Stage 6B schema ownership only */
-import { requireAuth } from "../../middlewares/requireAuth";
+import { requireAuth, requireAuthWithTenant } from "../../middlewares/requireAuth";
 /**
  * Marketplace routes — Legal Services Marketplace
  * Full flow: Browse → Order / Negotiate → Deal Room → Auto Case
@@ -9,9 +9,20 @@ import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { randomUUID } from "crypto";
 import { getAuth } from "@clerk/express";
-import { resolveTenantId } from "../../middlewares/tenantMiddleware";
 
 const router = Router();
+
+/** requireAuth stores the authenticated user on the request for both Clerk and local HTTP tests. */
+function requestUserId(req: Request): string | null {
+  const existing = (req as any).userId;
+  if (typeof existing === "string" && existing.length > 0) return existing;
+  try {
+    const userId = getAuth(req as any)?.userId;
+    return typeof userId === "string" && userId.length > 0 ? userId : null;
+  } catch {
+    return null;
+  }
+}
 
 const ALLOWED_CATEGORIES = new Set([
   "consultation", "contract", "memo", "litigation",
@@ -40,19 +51,27 @@ function resultRows(result: unknown): any[] {
   return Array.isArray(rows) ? rows : [];
 }
 
-/** SELECT-only readiness — schema owned by Migration 038. */
+/** SELECT-only readiness — schema owned by Migration 038 and 070. */
 async function ensureMarketplaceTablesReady() {
   const r = await db.execute(sql`
     SELECT
       to_regclass('public.marketplace_services') IS NOT NULL AS services,
       to_regclass('public.marketplace_orders') IS NOT NULL AS orders,
       to_regclass('public.marketplace_deals') IS NOT NULL AS deals,
-      to_regclass('public.marketplace_deal_offers') IS NOT NULL AS offers
+      to_regclass('public.marketplace_deal_offers') IS NOT NULL AS offers,
+      EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'marketplace_orders' AND column_name = 'buyer_id'
+      ) AS order_buyer,
+      EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'marketplace_deals' AND column_name = 'buyer_id'
+      ) AS deal_buyer
   `).catch(() => ({ rows: [{}] }));
   const row = ((r as { rows?: Record<string, unknown>[] }).rows ?? [])[0] ?? {};
-  if (!row.services || !row.orders || !row.deals || !row.offers) {
+  if (!row.services || !row.orders || !row.deals || !row.offers || !row.order_buyer || !row.deal_buyer) {
     console.error(
-      "[marketplace] Migration 038 schema not ready — marketplace_* tables missing",
+      "[marketplace] Migration 038/070 schema not ready — marketplace tables or buyer_id missing",
     );
   }
 }
@@ -106,7 +125,7 @@ router.get("/marketplace/services", async (req: Request, res: Response) => {
 // ─── GET /marketplace/services/my ─────────────────────────────────────────────
 router.get("/marketplace/services/my", requireAuth, async (req: Request, res: Response) => {
   try {
-    const { userId } = getAuth(req as any);
+    const userId = requestUserId(req);
     if (!userId) return res.status(401).json({ error: "غير مصرح" });
     const rows = await dbRows(sql`
       SELECT * FROM marketplace_services WHERE user_id = ${userId} ORDER BY created_at DESC
@@ -137,7 +156,7 @@ router.get("/marketplace/stats", async (_req, res) => {
 // ─── POST /marketplace/services ───────────────────────────────────────────────
 router.post("/marketplace/services", requireAuth, async (req: Request, res: Response) => {
   try {
-    const { userId } = getAuth(req as any);
+    const userId = requestUserId(req);
     if (!userId) return res.status(401).json({ error: "غير مصرح" });
 
     const { officeName, title, description, category, price, currency = "SAR", durationMinutes, tags } = req.body;
@@ -164,7 +183,7 @@ router.post("/marketplace/services", requireAuth, async (req: Request, res: Resp
 // ─── PUT /marketplace/services/:id ────────────────────────────────────────────
 router.put("/marketplace/services/:id", requireAuth, async (req: Request, res: Response) => {
   try {
-    const { userId } = getAuth(req as any);
+    const userId = requestUserId(req);
     if (!userId) return res.status(401).json({ error: "غير مصرح" });
 
     const { id } = req.params as Record<string, string>;
@@ -197,7 +216,7 @@ router.put("/marketplace/services/:id", requireAuth, async (req: Request, res: R
 // ─── DELETE /marketplace/services/:id ─────────────────────────────────────────
 router.delete("/marketplace/services/:id", requireAuth, async (req: Request, res: Response) => {
   try {
-    const { userId } = getAuth(req as any);
+    const userId = requestUserId(req);
     if (!userId) return res.status(401).json({ error: "غير مصرح" });
 
     const existing = await dbRows(sql`SELECT user_id FROM marketplace_services WHERE id = ${String(req.params.id)}`);
@@ -223,6 +242,8 @@ router.get("/marketplace/categories", (_req, res) => {
 // POST /marketplace/orders — place a direct order
 router.post("/marketplace/orders", requireAuth, async (req: Request, res: Response) => {
   try {
+    const userId = requestUserId(req);
+    if (!userId) return res.status(401).json({ error: "غير مصرح" });
     const { serviceId, buyerName, buyerEmail, buyerPhone, notes } = req.body;
     if (!serviceId || !buyerName) return res.status(400).json({ error: "serviceId وbuyerName مطلوبان" });
 
@@ -232,9 +253,9 @@ router.post("/marketplace/orders", requireAuth, async (req: Request, res: Respon
     const id = randomUUID();
     await db.execute(sql`
       INSERT INTO marketplace_orders
-        (id, service_id, service_title, seller_id, buyer_name, buyer_email, buyer_phone, amount, notes, status, created_at)
+        (id, service_id, service_title, seller_id, buyer_id, buyer_name, buyer_email, buyer_phone, amount, notes, status, created_at)
       VALUES
-        (${id}, ${serviceId}, ${svc.title}, ${svc.user_id},
+        (${id}, ${serviceId}, ${svc.title}, ${svc.user_id}, ${userId},
          ${buyerName}, ${buyerEmail ?? null}, ${buyerPhone ?? null},
          ${svc.price ?? 0}, ${notes ?? null}, 'pending', NOW())
     `);
@@ -250,7 +271,7 @@ router.post("/marketplace/orders", requireAuth, async (req: Request, res: Respon
 // GET /marketplace/orders/my — seller's orders
 router.get("/marketplace/orders/my", requireAuth, async (req: Request, res: Response) => {
   try {
-    const { userId } = getAuth(req as any);
+    const userId = requestUserId(req);
     if (!userId) return res.status(401).json({ error: "غير مصرح" });
     const rows = await dbRows(sql`
       SELECT * FROM marketplace_orders WHERE seller_id = ${userId} ORDER BY created_at DESC LIMIT 100
@@ -262,9 +283,9 @@ router.get("/marketplace/orders/my", requireAuth, async (req: Request, res: Resp
 });
 
 // PATCH /marketplace/orders/:id — update order status
-router.patch("/marketplace/orders/:id", requireAuth, async (req: Request, res: Response) => {
+router.patch("/marketplace/orders/:id", requireAuthWithTenant, async (req: Request, res: Response) => {
   try {
-    const { userId } = getAuth(req as any);
+    const userId = requestUserId(req);
     if (!userId) return res.status(401).json({ error: "غير مصرح" });
     const { status } = req.body;
     const [order] = await dbRows(sql`
@@ -277,7 +298,7 @@ router.patch("/marketplace/orders/:id", requireAuth, async (req: Request, res: R
       if (order.status === "completed" && order.case_id) {
         return res.json({ success: true, caseId: order.case_id });
       }
-      const sellerOfficeId = await resolveTenantId(userId).catch(() => null);
+      const sellerOfficeId = (req as any).tenantId as string | undefined;
       if (!sellerOfficeId) return res.status(401).json({ error: "غير مصرح" });
       const caseId = randomUUID();
       await db.transaction(async (tx: any) => {
@@ -325,6 +346,8 @@ router.patch("/marketplace/orders/:id", requireAuth, async (req: Request, res: R
 // POST /marketplace/deals — open a deal
 router.post("/marketplace/deals", requireAuth, async (req: Request, res: Response) => {
   try {
+    const userId = requestUserId(req);
+    if (!userId) return res.status(401).json({ error: "غير مصرح" });
     const { serviceId, buyerName, buyerEmail, buyerPhone, initialPrice, notes } = req.body;
     if (!serviceId || !buyerName || !initialPrice) return res.status(400).json({ error: "serviceId وbuyerName وinitialPrice مطلوبة" });
 
@@ -336,10 +359,10 @@ router.post("/marketplace/deals", requireAuth, async (req: Request, res: Respons
     await db.transaction(async (tx: any) => {
       await tx.execute(sql`
         INSERT INTO marketplace_deals
-          (id, service_id, service_title, seller_id, buyer_name, buyer_email, buyer_phone,
+          (id, service_id, service_title, seller_id, buyer_id, buyer_name, buyer_email, buyer_phone,
            initial_price, status, notes, created_at)
         VALUES
-          (${dealId}, ${serviceId}, ${svc.title}, ${svc.user_id},
+          (${dealId}, ${serviceId}, ${svc.title}, ${svc.user_id}, ${userId},
            ${buyerName}, ${buyerEmail ?? null}, ${buyerPhone ?? null},
            ${initialPrice}, 'open', ${notes ?? null}, NOW())
       `);
@@ -358,7 +381,7 @@ router.post("/marketplace/deals", requireAuth, async (req: Request, res: Respons
 // GET /marketplace/deals/my — seller's deals
 router.get("/marketplace/deals/my", requireAuth, async (req: Request, res: Response) => {
   try {
-    const { userId } = getAuth(req as any);
+    const userId = requestUserId(req);
     if (!userId) return res.status(401).json({ error: "غير مصرح" });
     const rows = await dbRows(sql`
       SELECT * FROM marketplace_deals WHERE seller_id = ${userId} ORDER BY created_at DESC LIMIT 100
@@ -372,7 +395,13 @@ router.get("/marketplace/deals/my", requireAuth, async (req: Request, res: Respo
 // GET /marketplace/deals/:id — get deal with offers
 router.get("/marketplace/deals/:id", requireAuth, async (req: Request, res: Response) => {
   try {
-    const [deal] = await dbRows(sql`SELECT * FROM marketplace_deals WHERE id = ${String(req.params.id)}`);
+    const userId = requestUserId(req);
+    if (!userId) return res.status(401).json({ error: "غير مصرح" });
+    const [deal] = await dbRows(sql`
+      SELECT * FROM marketplace_deals
+      WHERE id = ${String(req.params.id)}
+        AND (seller_id = ${userId} OR buyer_id = ${userId})
+    `);
     if (!deal) return res.status(404).json({ error: "الصفقة غير موجودة" });
 
     const offers = await dbRows(sql`
@@ -387,7 +416,7 @@ router.get("/marketplace/deals/:id", requireAuth, async (req: Request, res: Resp
 // POST /marketplace/deals/:id/offer — add counter-offer
 router.post("/marketplace/deals/:id/offer", requireAuth, async (req: Request, res: Response) => {
   try {
-    const { userId } = getAuth(req as any);
+    const userId = requestUserId(req);
     if (!userId) return res.status(401).json({ error: "غير مصرح" });
 
     const { price, message } = req.body;
@@ -412,9 +441,9 @@ router.post("/marketplace/deals/:id/offer", requireAuth, async (req: Request, re
 });
 
 // POST /marketplace/deals/:id/accept — accept deal → auto case
-router.post("/marketplace/deals/:id/accept", requireAuth, async (req: Request, res: Response) => {
+router.post("/marketplace/deals/:id/accept", requireAuthWithTenant, async (req: Request, res: Response) => {
   try {
-    const { userId } = getAuth(req as any);
+    const userId = requestUserId(req);
     if (!userId) return res.status(401).json({ error: "غير مصرح" });
 
     const [deal] = await dbRows(sql`SELECT * FROM marketplace_deals WHERE id = ${String(req.params.id)} AND seller_id = ${userId}`);
@@ -428,7 +457,7 @@ router.post("/marketplace/deals/:id/accept", requireAuth, async (req: Request, r
       SELECT * FROM marketplace_deal_offers WHERE deal_id = ${String(req.params.id)} ORDER BY created_at DESC LIMIT 1
     `);
     const finalPrice = lastOffer[0]?.price ?? deal.initial_price;
-    const dealOfficeId = await resolveTenantId(userId).catch(() => null);
+    const dealOfficeId = (req as any).tenantId as string | undefined;
     if (!dealOfficeId) return res.status(401).json({ error: "غير مصرح" });
     const caseId = randomUUID();
 
@@ -468,7 +497,7 @@ router.post("/marketplace/deals/:id/accept", requireAuth, async (req: Request, r
 // POST /marketplace/deals/:id/reject — reject deal
 router.post("/marketplace/deals/:id/reject", requireAuth, async (req: Request, res: Response) => {
   try {
-    const { userId } = getAuth(req as any);
+    const userId = requestUserId(req);
     if (!userId) return res.status(401).json({ error: "غير مصرح" });
     await db.execute(sql`
       UPDATE marketplace_deals SET status = 'rejected' WHERE id = ${String(req.params.id)} AND seller_id = ${userId}

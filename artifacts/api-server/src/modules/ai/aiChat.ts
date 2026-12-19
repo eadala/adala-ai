@@ -576,10 +576,10 @@ router.post("/ai-search", requireAuthWithTenant, async (req, res) => {
 
   const like = `%${query}%`;
   const docsRaw = await db.execute(sql`
-    SELECT id, file_name as title, file_type FROM documents WHERE file_name ILIKE ${like} AND office_id = ${tenantId}::uuid LIMIT 10
+    SELECT id, file_name as title, file_type FROM documents WHERE file_name ILIKE ${like} AND office_id = ${tenantId} LIMIT 10
   `) as any;
   const casesRaw = await db.execute(sql`
-    SELECT id, title, status FROM cases WHERE (title ILIKE ${like} OR description ILIKE ${like}) AND office_id = ${tenantId}::uuid LIMIT 10
+    SELECT id, title, status FROM cases WHERE (title ILIKE ${like} OR description ILIKE ${like}) AND office_id = ${tenantId} AND deleted_at IS NULL LIMIT 10
   `) as any;
   const matchedDocs = Array.isArray(docsRaw) ? docsRaw : (docsRaw?.rows ?? []);
   const matchedCases = Array.isArray(casesRaw) ? casesRaw : (casesRaw?.rows ?? []);

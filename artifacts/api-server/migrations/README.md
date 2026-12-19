@@ -678,6 +678,35 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
   -f artifacts/api-server/migrations/068_clients_deleted_at_store_case_office.sql
 
+# 69) case_messages schema authority
+#    Owns the case team-chat table used by /cases/:id/messages.
+#    case_id and office_id are TEXT. Re-apply is idempotent.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -f artifacts/api-server/migrations/069_case_messages_schema_authority.sql
+
+# 70) marketplace buyer identity
+#    Records the authenticated buyer user id on orders and deals.
+#    Does not backfill buyer_id from buyer_email. Re-apply is idempotent.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -f artifacts/api-server/migrations/070_marketplace_buyer_id.sql
+
+# 71) office membership self-read
+#    Lets tenant resolution read the authenticated user's own office_members rows
+#    before app.current_tenant is known. Other users' memberships stay hidden.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -f artifacts/api-server/migrations/071_office_members_self_read.sql
+
+# 72) case document upload columns
+#    Adds uploaded_by fields used by the case document route and a documents.id default.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -f artifacts/api-server/migrations/072_documents_case_upload_columns.sql
+
+# 73) portal token office backfill
+#    Fills client_portal_tokens.office_id from the owning case when the store
+#    webhook left it empty. Re-apply is idempotent.
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -f artifacts/api-server/migrations/073_portal_token_office_backfill.sql
+
 # 54) تحقق بعد التنفيذ
 bash scripts/db/verify-schema.sh
 ```
@@ -747,6 +776,11 @@ bash scripts/db/verify-schema.sh
 | `060_vault_rls_fail_closed.sql` | Closes 056 `vault_tenant_isolation` empty/NULL OR (undercuts zta when both PERMISSIVE). Leaves `adala_tenant_ok` vaults untouched; zta_* unchanged. Preflight: `scripts/db/preflight-migration-060.sql`. |
 | `067_client_case_links_office_client_id.sql` | Drops `client_case_links_client_id_fkey` so the TEXT link column can store either `clients.id` or `client_accounts.id`. Keeps `UNIQUE (client_id, case_id)` and existing rows. Apply after 038; re-apply after any 038 replay. |
 | `068_clients_deleted_at_store_case_office.sql` | Adds `clients.deleted_at` and backfills `cases.office_id` for store cases whose `created_by` matches a known office id. |
+| `069_case_messages_schema_authority.sql` | Owns `case_messages` for case team chat. `case_id` and `office_id` are TEXT. RLS is fail-closed on `office_id`. |
+| `070_marketplace_buyer_id.sql` | Adds `buyer_id` to marketplace orders and deals. Identity is the authenticated user id. Email is not backfilled into `buyer_id`. |
+| `071_office_members_self_read.sql` | Adds a SELECT policy so a user can read only their own `office_members` rows while the office tenant is still unresolved. |
+| `072_documents_case_upload_columns.sql` | Adds `documents.uploaded_by` and `uploaded_by_name`, and a default for `documents.id`. |
+| `073_portal_token_office_backfill.sql` | Fills `client_portal_tokens.office_id` from the owning case when it was left empty. |
 
 > **Deferred indexes (not in 010):** `idx_tasks_office_due` and
 > `idx_tasks_status` are now owned by **015** with the formal `tasks` table.

@@ -243,7 +243,18 @@ function TimelineFeed({ caseId, open, setOpen }: { caseId: string; open: boolean
 
 /* ══════════════════ MESSAGES CHAT ══════════════════ */
 function MessagesChat({ caseId, open, setOpen }: { caseId: string; open: boolean; setOpen: (v: boolean) => void }) {
-  const { data: msgs = [], refetch } = useApi<any[]>(["case-msgs", caseId], `/api/cases/${caseId}/messages`);
+  const { data: msgs = [], refetch, isError } = useQuery<any[]>({
+    queryKey: ["case-msgs", caseId],
+    queryFn: async () => {
+      const r = await authFetch(`${BASE}/api/cases/${caseId}/messages`);
+      if (!r.ok) throw new Error("تعذر تحميل مراسلات القضية");
+      const body = await r.json();
+      if (!Array.isArray(body)) throw new Error("تعذر تحميل مراسلات القضية");
+      return body;
+    },
+    enabled: !caseId.includes("undefined"),
+    staleTime: 30_000,
+  });
   const [body, setBody]     = useState("");
   const [sending, setSending] = useState(false);
   const endRef              = useRef<HTMLDivElement>(null);
@@ -255,10 +266,11 @@ function MessagesChat({ caseId, open, setOpen }: { caseId: string; open: boolean
     if (!body.trim()) return;
     setSending(true);
     try {
-      await authFetch(`${BASE}/api/cases/${caseId}/messages`, {
+      const r = await authFetch(`${BASE}/api/cases/${caseId}/messages`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ body, sender_name: "المحامي" }),
       });
+      if (!r.ok) throw new Error("فشل الإرسال");
       setBody("");
       refetch();
     } catch { toast({ variant: "destructive", title: "فشل الإرسال" }); }
@@ -276,7 +288,10 @@ function MessagesChat({ caseId, open, setOpen }: { caseId: string; open: boolean
       <CardContent className="space-y-3 pt-0">
         {/* Message thread */}
         <div className="max-h-64 overflow-y-auto space-y-2 ps-1">
-          {msgs.length === 0 && (
+          {isError && (
+            <div className="text-center py-6 text-destructive text-sm">تعذر تحميل مراسلات القضية</div>
+          )}
+          {!isError && msgs.length === 0 && (
             <div className="text-center py-6 text-muted-foreground text-sm">
               <MessageSquare className="h-6 w-6 mx-auto mb-1.5 opacity-20" />لا توجد رسائل بعد
             </div>
@@ -800,6 +815,7 @@ function HubMini({ caseId }: { caseId: string }) {
   const docs     = hub?.documents ?? [];
   const invoices = hub?.invoices  ?? [];
   const events   = hub?.events    ?? [];
+  const hearings = hub?.hearings  ?? [];
   const tasks    = hub?.tasks     ?? [];
   const revenues = hub?.revenues  ?? [];
   const expenses = hub?.expenses  ?? [];
@@ -824,7 +840,7 @@ function HubMini({ caseId }: { caseId: string }) {
           {[
             { label: "فواتير",   val: invoices.length, sub: unpaidInv > 0 ? `${unpaidInv} غير مدفوعة` : "مدفوعة", color: "text-blue-600" },
             { label: "مستندات",  val: docs.length,     sub: "",            color: "text-violet-600" },
-            { label: "جلسات",    val: events.length,   sub: "",            color: "text-amber-600" },
+            { label: "جلسات",    val: Array.isArray(hub?.hearings) ? hearings.length : events.length, sub: "", color: "text-amber-600" },
             { label: "مهام",     val: tasks.length,    sub: openTasks > 0 ? `${openTasks} مفتوحة` : "منجزة", color: "text-rose-600" },
             { label: "إيرادات",  val: revenues.length, sub: "",            color: "text-emerald-600" },
             { label: "مصروفات",  val: expenses.length, sub: "",            color: "text-orange-600" },

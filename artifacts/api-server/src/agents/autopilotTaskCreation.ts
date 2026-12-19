@@ -225,7 +225,7 @@ export async function createAutopilotTasks(
         await tx.execute(sql`
           INSERT INTO tasks (office_id, case_id, title, description, status, priority, case_title, created_by, tags)
           VALUES (
-            ${officeId}::uuid,
+            ${officeId},
             ${caseIdVal},
             ${t.title},
             ${t.description},

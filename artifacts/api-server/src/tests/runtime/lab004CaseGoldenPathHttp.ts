@@ -230,6 +230,7 @@ CREATE TABLE reminders (
   due_time TEXT,
   priority TEXT,
   category TEXT,
+  case_id TEXT,
   done BOOLEAN DEFAULT false,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );

@@ -7,6 +7,7 @@ import { randomBytes, randomUUID } from "crypto";
 import nodemailer from "nodemailer";
 import { auditLog, buildLogLine } from "./lib/auditLogger";
 import { getProductionBaseUrl } from "./lib/productionUrl";
+import { runWithTenant } from "./core/tenantContext";
 
 /* ── Revenue calculation (mirrors the document spec) ──────────────
    Platform fee : 10%
@@ -102,6 +103,15 @@ export class WebhookHandlers {
    * StripeSync is intentionally NOT called here.
    */
   static async dispatchEvent(event: any): Promise<void> {
+    /* Pool checkout rebinds tenant GUCs from AsyncLocalStorage. A one-shot
+       bypass on a single connection is cleared on the next checkout, so the
+       signed webhook and DLQ retry must keep the platform context. */
+    return runWithTenant({ userId: "stripe-webhook", officeId: "platform" }, () =>
+      WebhookHandlers.dispatchEventWithBypass(event),
+    );
+  }
+
+  private static async dispatchEventWithBypass(event: any): Promise<void> {
     const eventId   = event.id   as string;
     const eventType = event.type as string;
     console.log(`[Webhook] Processing event: ${eventType} (${eventId})`);
@@ -346,6 +356,7 @@ export class WebhookHandlers {
           });
         } catch (err) {
           console.error('[Webhook] handleOfficeServicePayment error:', err);
+          throw err;
         }
       }
     }
@@ -539,131 +550,69 @@ async function handleOfficeServicePayment(opts: {
     return;
   }
 
-  const officeId = orderRow.office_page_id as string;
+  const officeId = String(orderRow.office_page_id);
 
-  /* ── Step 3: Mark order as paid (CRITICAL) ── */
-  await db.execute(sql`
-    UPDATE office_orders SET status = 'paid', updated_at = NOW()
-    WHERE stripe_session_id = ${stripeSessionId}
-  `);
-
-  /* ── Step 4: client_accounts schema owned by Migration 038 (no Runtime DDL) ── */
-
-  /* ── Step 5: Get or create client account (CRITICAL) ── */
-  let clientId: string;
-  if (clientEmail) {
-    const existing = sqlOne(await db.execute(sql`
-      SELECT id FROM client_accounts WHERE email = ${clientEmail.toLowerCase()} LIMIT 1
-    `));
-    if (existing) {
-      clientId = existing.id as string;
-      await db.execute(sql`
-        UPDATE client_accounts
-        SET name  = COALESCE(name,  ${clientName  || null}),
-            phone = COALESCE(phone, ${clientPhone || null}),
-            updated_at = NOW()
-        WHERE id = ${clientId}
-      `).catch(() => {});
-    } else {
-      clientId = randomBytes(16).toString("hex");
-      await db.execute(sql`
-        INSERT INTO client_accounts (id, email, name, phone, email_verified)
-        VALUES (${clientId}, ${clientEmail.toLowerCase()}, ${clientName || null}, ${clientPhone || null}, true)
-      `);
-    }
-  } else {
-    clientId = randomBytes(16).toString("hex");
-    const fakeEmail = `${clientId}@noemail.adala.sa`;
-    await db.execute(sql`
-      INSERT INTO client_accounts (id, email, name, phone)
-      VALUES (${clientId}, ${fakeEmail}, ${clientName || null}, ${clientPhone || null})
-    `);
-  }
-
-  /* ── Step 5b: Sync to clients CRM table (non-critical) ── */
-  /* clients.client_account_id owned by Migration 038 — no Runtime ALTER. */
-  if (clientEmail) {
-    try {
-      const existingCrm = await db.execute(sql`
-        SELECT id FROM clients WHERE LOWER(email) = ${clientEmail.toLowerCase()} AND office_id = ${officeId} LIMIT 1
-      `).then((r: unknown) => ((r as { rows?: { id: unknown }[] }).rows ?? [])[0]).catch(() => null);
-      if (existingCrm) {
-        await db.execute(sql`
-          UPDATE clients SET client_account_id = ${clientId}, updated_at = NOW()
-          WHERE id = ${String(existingCrm.id)}::uuid
-        `).catch(() => {});
-      } else {
-        await db.execute(sql`
-          INSERT INTO clients (id, full_name, email, phone, office_id, client_account_id, source, status, created_at, updated_at)
-          VALUES (${randomUUID()}, ${clientName || "عميل متجر"}, ${clientEmail}, ${clientPhone || null},
-                  ${officeId}, ${clientId}, 'store', 'active', NOW(), NOW())
-          ON CONFLICT DO NOTHING
-        `).catch(() => {});
-      }
-    } catch { /* non-critical */ }
-  }
-
-  /* ── Step 6: Auto-create a case with store source (CRITICAL) ── */
+  /* Checkout email is a delivery address. It does not create a client account,
+     mark that account verified, or link the case. Portal access stays on the token.
+     The client may attach the case later by presenting that token while signed in. */
   const svcLabel  = serviceName || (orderRow.service_name as string | undefined) || "خدمة قانونية";
   const caseTitle = `${svcLabel} — ${clientName || clientPhone || "عميل جديد"}`;
   const caseId    = randomUUID();
-
-  await db.execute(sql`
-    INSERT INTO cases (id, title, description, case_type, status, client_name, office_id, created_by, source, store_order_id)
-    VALUES (
-      ${caseId},
-      ${caseTitle},
-      ${'تم إنشاء هذه القضية تلقائياً عند اكتمال الدفع الإلكتروني عبر بوابة المكتب.'},
-      'civil',
-      'open',
-      ${clientName || null},
-      ${officeId},
-      ${officeId},
-      'store',
-      ${orderRow.id as string}
-    )
-  `);
-
-  /* ── Step 7: Create portal token (CRITICAL) — table owned by Migration 038 ── */
   const portalToken = randomBytes(32).toString("hex");
   const portalId    = randomUUID();
   const expiresAt   = new Date(Date.now() + 365 * 86400000);
 
-  await db.execute(sql`
-    INSERT INTO client_portal_tokens
-      (id, case_id, token, client_email, client_name, expires_at,
-       show_invoices, show_timeline, allowed_to_upload, shared_documents, created_at)
-    VALUES
-      (${portalId}, ${caseId}, ${portalToken},
-       ${clientEmail || null}, ${clientName || null},
-       ${expiresAt.toISOString()},
-       true, true, true, '[]', NOW())
-  `);
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`
+      INSERT INTO cases (id, title, description, case_type, status, client_name, office_id, created_by, source, store_order_id)
+      VALUES (
+        ${caseId},
+        ${caseTitle},
+        ${'تم إنشاء هذه القضية تلقائياً عند اكتمال الدفع الإلكتروني عبر بوابة المكتب.'},
+        'civil',
+        'open',
+        ${clientName || null},
+        ${officeId},
+        ${officeId},
+        'store',
+        ${orderRow.id as string}
+      )
+    `);
 
-  /* ── Step 8: Link case → client account (CRITICAL) — table owned by Migration 038 ── */
-  await db.execute(sql`
-    INSERT INTO client_case_links (client_id, case_id, portal_token_id, portal_token, office_id)
-    VALUES (${clientId}, ${caseId}, ${portalId}, ${portalToken}, ${officeId})
-    ON CONFLICT (client_id, case_id) DO NOTHING
-  `);
+    await tx.execute(sql`
+      INSERT INTO client_portal_tokens
+        (id, case_id, token, client_email, client_name, expires_at,
+         show_invoices, show_timeline, allowed_to_upload, shared_documents, office_id, created_at)
+      VALUES
+        (${portalId}, ${caseId}, ${portalToken},
+         ${clientEmail || null}, ${clientName || null},
+         ${expiresAt.toISOString()},
+         true, true, true, '[]', ${officeId}, NOW())
+    `);
 
-  /* ── Step 9: Record portal token on the order (CRITICAL — enables polling) ── */
-  await db.execute(sql`
-    UPDATE office_orders
-    SET auto_case_id = ${caseId}, portal_token = ${portalToken}
-    WHERE stripe_session_id = ${stripeSessionId}
-  `);
+    const orderLinked = await tx.execute(sql`
+      UPDATE office_orders
+      SET status = 'paid',
+          auto_case_id = ${caseId},
+          portal_token = ${portalToken},
+          updated_at = NOW()
+      WHERE stripe_session_id = ${stripeSessionId}
+        AND auto_case_id IS NULL
+      RETURNING auto_case_id
+    `);
+    const orderRows = Array.isArray(orderLinked) ? orderLinked : ((orderLinked as { rows?: unknown[] }).rows ?? []);
+    if (orderRows.length === 0) throw new Error("تعذر تسجيل قضية طلب المتجر");
 
-  /* ── Step 10: Initial timeline entry (non-critical) — table owned by Migration 038 ── */
-  await db.execute(sql`
-    INSERT INTO case_timeline (id, case_id, entry_type, title, description, is_shared, created_by)
-    VALUES (
-      ${randomUUID()}, ${caseId}, 'note',
-      'تم استلام الطلب والدفع بنجاح ✅',
-      ${'تم استلام طلبك وسيتم التواصل معك في أقرب وقت ممكن. يمكنك متابعة تفاصيل قضيتك من خلال بوابتك الإلكترونية.'},
-      true, 'system'
-    )
-  `).catch(() => {});
+    await tx.execute(sql`
+      INSERT INTO case_timeline (id, case_id, entry_type, title, description, is_shared, created_by)
+      VALUES (
+        ${randomUUID()}, ${caseId}, 'note',
+        'تم استلام الطلب والدفع بنجاح ✅',
+        ${'تم استلام طلبك وسيتم التواصل معك في أقرب وقت ممكن. يمكنك متابعة تفاصيل قضيتك من خلال بوابتك الإلكترونية.'},
+        true, 'system'
+      )
+    `);
+  });
 
   /* ── Step 11: Welcome email (non-critical — failure must not roll back) ── */
   if (clientEmail) {

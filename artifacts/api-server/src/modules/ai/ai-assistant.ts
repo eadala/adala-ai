@@ -12,7 +12,7 @@ async function processQuery(question: string, tenantId: string): Promise<{ respo
     if (/متأخر|متأخرة|قضايا.*مفتوحة|مفتوحة/.test(q)) {
       const r = await db.execute(sql`
         SELECT title, case_number, case_type, status, created_at FROM cases
-        WHERE status IN ('open','in_progress') AND office_id = ${tenantId}::uuid
+        WHERE status IN ('open','in_progress') AND office_id = ${tenantId} AND deleted_at IS NULL
         ORDER BY created_at ASC LIMIT 10
       `);
       if (!r.rows.length) return { response: "لا توجد قضايا مفتوحة حالياً.", contextUsed: "cases" };
@@ -25,7 +25,7 @@ async function processQuery(question: string, tenantId: string): Promise<{ respo
     if (/جلسات.*قادمة|مواعيد.*قادمة|قادم|الجلسات/.test(q)) {
       const r = await db.execute(sql`
         SELECT title, event_type, start_at, location FROM events
-        WHERE start_at >= NOW() AND office_id = ${tenantId}::uuid
+        WHERE start_at >= NOW() AND office_id = ${tenantId}
         ORDER BY start_at ASC LIMIT 10
       `);
       if (!r.rows.length) return { response: "لا توجد جلسات أو مواعيد قادمة مسجّلة.", contextUsed: "events" };
@@ -43,7 +43,7 @@ async function processQuery(question: string, tenantId: string): Promise<{ respo
           SELECT i.invoice_number, i.title, i.total, i.status, c.full_name
           FROM client_invoices i
           JOIN clients c ON c.id = i.client_id
-          WHERE c.full_name ILIKE ${name} AND i.office_id = ${tenantId}::uuid
+          WHERE c.full_name ILIKE ${name} AND i.office_id = ${tenantId}
           ORDER BY i.created_at DESC LIMIT 10
         `);
         if (!r.rows.length) return { response: `لم أجد فواتير للعميل المذكور.`, contextUsed: "invoices" };
@@ -56,7 +56,7 @@ async function processQuery(question: string, tenantId: string): Promise<{ respo
       }
       const r = await db.execute(sql`
         SELECT status, COUNT(*) as cnt, SUM(total) as sum FROM client_invoices
-        WHERE office_id = ${tenantId}::uuid GROUP BY status
+        WHERE office_id = ${tenantId} GROUP BY status
       `);
       const lines = (r.rows as any[]).map(row => {
         const label = row.status === "paid" ? "مدفوعة" : row.status === "overdue" ? "متأخرة" : row.status === "sent" ? "مُرسَلة" : "مسودة";
@@ -69,7 +69,7 @@ async function processQuery(question: string, tenantId: string): Promise<{ respo
       const r = await db.execute(sql`
         SELECT title, type, expires_at FROM contracts
         WHERE expires_at BETWEEN NOW() AND NOW() + INTERVAL '90 days'
-        AND status = 'active' AND office_id = ${tenantId}::uuid
+        AND status = 'active' AND office_id = ${tenantId}
         ORDER BY expires_at ASC LIMIT 10
       `);
       if (!r.rows.length) return { response: "لا توجد عقود ستنتهي خلال الـ 90 يوماً القادمة.", contextUsed: "contracts" };
@@ -83,7 +83,7 @@ async function processQuery(question: string, tenantId: string): Promise<{ respo
       const r = await db.execute(sql`
         SELECT COUNT(*) as cnt FROM office_message_recipients omr
         JOIN office_messages om ON om.id = omr.message_id
-        WHERE omr.is_read = FALSE AND om.office_id = ${tenantId}::uuid
+        WHERE omr.is_read = FALSE AND om.office_id = ${tenantId}
       `);
       const cnt = Number((r.rows[0] as any)?.cnt ?? 0);
       if (cnt === 0) return { response: "لا توجد رسائل غير مقروءة في صندوق الوارد.", contextUsed: "messages" };
@@ -91,8 +91,8 @@ async function processQuery(question: string, tenantId: string): Promise<{ respo
     }
 
     if (/عملاء|عميل/.test(q)) {
-      const r = await db.execute(sql`SELECT COUNT(*) as cnt, COUNT(*) FILTER (WHERE status='active') as active FROM clients WHERE office_id = ${tenantId}::uuid`);
-      const docs = await db.execute(sql`SELECT COUNT(*) as cnt FROM documents WHERE office_id = ${tenantId}::uuid`);
+      const r = await db.execute(sql`SELECT COUNT(*) as cnt, COUNT(*) FILTER (WHERE status='active') as active FROM clients WHERE office_id = ${tenantId} AND deleted_at IS NULL`);
+      const docs = await db.execute(sql`SELECT COUNT(*) as cnt FROM documents WHERE office_id = ${tenantId}`);
       const row = r.rows[0] as any;
       return {
         response: `إجمالي العملاء: **${row.cnt}** عميل، منهم **${row.active}** نشط.\nإجمالي المستندات: **${(docs.rows[0] as any)?.cnt ?? 0}** مستند.`,
@@ -102,10 +102,10 @@ async function processQuery(question: string, tenantId: string): Promise<{ respo
 
     if (/ملخص|تقرير|نظرة عامة|احصاء/.test(q)) {
       const [cases, clients, invoices, events] = await Promise.all([
-        db.execute(sql`SELECT COUNT(*) as total, COUNT(*) FILTER (WHERE status='open') as open FROM cases WHERE office_id = ${tenantId}::uuid`),
-        db.execute(sql`SELECT COUNT(*) as total FROM clients WHERE office_id = ${tenantId}::uuid`),
-        db.execute(sql`SELECT COUNT(*) FILTER (WHERE status='overdue') as overdue, COALESCE(SUM(total) FILTER (WHERE status IN ('sent','overdue')),0) as outstanding FROM client_invoices WHERE office_id = ${tenantId}::uuid`),
-        db.execute(sql`SELECT COUNT(*) as upcoming FROM events WHERE start_at >= NOW() AND office_id = ${tenantId}::uuid`),
+        db.execute(sql`SELECT COUNT(*) as total, COUNT(*) FILTER (WHERE status='open') as open FROM cases WHERE office_id = ${tenantId} AND deleted_at IS NULL`),
+        db.execute(sql`SELECT COUNT(*) as total FROM clients WHERE office_id = ${tenantId} AND deleted_at IS NULL`),
+        db.execute(sql`SELECT COUNT(*) FILTER (WHERE status='overdue') as overdue, COALESCE(SUM(total) FILTER (WHERE status IN ('sent','overdue')),0) as outstanding FROM client_invoices WHERE office_id = ${tenantId}`),
+        db.execute(sql`SELECT COUNT(*) as upcoming FROM events WHERE start_at >= NOW() AND office_id = ${tenantId}`),
       ]);
       const c = cases.rows[0] as any;
       const cl = clients.rows[0] as any;
@@ -127,8 +127,8 @@ async function processQuery(question: string, tenantId: string): Promise<{ respo
       response: `يمكنني مساعدتك في:\n\n• **القضايا المفتوحة** — "ما القضايا المفتوحة؟"\n• **الجلسات القادمة** — "ما الجلسات القادمة؟"\n• **فواتير عميل** — "فواتير [اسم العميل]"\n• **العقود المنتهية** — "ما العقود التي ستنتهي قريباً؟"\n• **الرسائل** — "المراسلات غير المقروءة"\n• **ملخص المكتب** — "ملخص المكتب اليوم"\n\nكيف يمكنني مساعدتك؟`,
       contextUsed: "none"
     };
-  } catch (e: any) {
-    return { response: `حدث خطأ في معالجة الطلب: ${e.message}`, contextUsed: "error" };
+  } catch {
+    return { response: "تعذر قراءة بيانات المكتب الآن.", contextUsed: "error" };
   }
 }
 

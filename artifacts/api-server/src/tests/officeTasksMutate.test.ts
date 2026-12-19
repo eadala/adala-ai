@@ -53,7 +53,8 @@ console.log("\n═══ resolveTaskOfficeId / canAccessTaskOffice ═══");
 console.log("\n═══ GET/PATCH/DELETE/INSERT share strict predicate ═══");
 
 {
-  assert.match(tasksTs, /function taskOfficePred\(officeId: string\) \{\s*return sql`office_id = \$\{officeId\}::uuid`;/s);
+  assert.match(tasksTs, /function taskOfficePred\(officeId: string\) \{\s*return sql`office_id = \$\{officeId\}`;/s);
+  assert.doesNotMatch(tasksTs, /office_id = \$\{officeId\}::uuid/);
   for (const method of ["router.get(\"/office-tasks\"", "router.get(\"/office-tasks/stats\"", "router.post(\"/office-tasks\"", "router.patch(", "router.delete("]) {
     assert.ok(tasksTs.includes(method) || tasksTs.includes(method.replace("(", "(\"/office-tasks")), `missing ${method}`);
   }
@@ -63,8 +64,9 @@ console.log("\n═══ GET/PATCH/DELETE/INSERT share strict predicate ══�
   assert.doesNotMatch(tasksTs, /office_id IS NULL/);
   assert.doesNotMatch(tasksTs, /WHERE TRUE|sql`TRUE`/);
   assert.doesNotMatch(tasksTs, /officeId \? sql`\$\{officeId\}::uuid` : sql`NULL`/);
-  assert.match(tasksTs, /VALUES \(\s*\$\{officeId\}::uuid,/s);
-  console.log("  ✅ final ownership: office_id = :officeId::uuid; no NULL insert; 403 without UUID");
+  assert.match(tasksTs, /VALUES \(\s*\$\{officeId\},/s);
+  assert.doesNotMatch(tasksTs, /\$\{officeId\}::uuid/);
+  console.log("  ✅ final ownership: office_id = :officeId as text; no NULL insert; 403 without UUID");
 }
 
 console.log("\n═══ INSERT paths never create NULL office_id ═══");
@@ -72,11 +74,13 @@ console.log("\n═══ INSERT paths never create NULL office_id ═══");
 {
   /* Autopilot task-creation hardening is out of scope for PR-2 (separate PR). */
   assert.match(caseTasksTs, /resolveTaskOfficeId/);
-  assert.match(caseTasksTs, /\$\{officeId\}::uuid/);
+  assert.match(caseTasksTs, /office_id = \$\{officeId\}/);
+  assert.doesNotMatch(caseTasksTs, /office_id = \$\{officeId\}::uuid/);
   assert.doesNotMatch(caseTasksTs, /office_id IS NULL/);
 
   assert.match(caseAiTs, /resolveTaskOfficeId\(officeId\)/);
-  assert.match(caseAiTs, /\$\{resolvedOffice\}::uuid/);
+  assert.match(caseAiTs, /\$\{resolvedOffice\}/);
+  assert.doesNotMatch(caseAiTs, /\$\{resolvedOffice\}::uuid/);
 
   assert.doesNotMatch(casesTs, /FROM tasks[^\n]*office_id IS NULL|office_id IS NULL\) ORDER BY/);
   assert.doesNotMatch(casesTs, /OR office_id IS NULL/);

@@ -217,7 +217,7 @@ router.get("/cases/:id", requireAuthWithTenant, async (req, res) => {
       FROM cases c
       LEFT JOIN office_orders   oo   ON oo.id::text = c.store_order_id
       LEFT JOIN office_services osvc ON osvc.id = oo.service_id
-      WHERE c.id = ${id} AND c.office_id = ${tenantId}
+      WHERE c.id = ${id} AND c.office_id = ${tenantId} AND c.deleted_at IS NULL
       LIMIT 1
     `);
     const raw: any[] = (rows as any).rows ?? (rows as any) ?? [];
@@ -295,22 +295,23 @@ router.patch("/cases/:id", requireAuthWithTenant, async (req, res) => {
     if (body.status === "closed" && !force) {
       const caseId   = id;
       const tenantId = getTenant(req);
+      await svc.getCase(caseId);
 
       const [unpaidRows, openTaskRows, upcomingHearingRows] = await Promise.all([
         db.execute(sql`
           SELECT COUNT(*) AS cnt FROM client_invoices
           WHERE case_id = ${caseId} AND office_id = ${tenantId} AND status != 'paid'
-        `).catch(() => ({ rows: [{ cnt: 0 }] })),
+        `),
         db.execute(sql`
           SELECT COUNT(*) AS cnt FROM tasks
-          WHERE case_id = ${caseId} AND office_id::text = ${tenantId}
+          WHERE case_id = ${caseId} AND office_id = ${tenantId}
             AND status NOT IN ('done','completed','cancelled')
-        `).catch(() => ({ rows: [{ cnt: 0 }] })),
+        `),
         db.execute(sql`
           SELECT COUNT(*) AS cnt FROM case_hearings
           WHERE case_id = ${caseId} AND office_id = ${tenantId}
             AND hearing_date > NOW() AND status != 'cancelled'
-        `).catch(() => ({ rows: [{ cnt: 0 }] })),
+        `),
       ]);
 
       const unpaidCount   = Number(((unpaidRows   as any).rows ?? [])[0]?.cnt ?? 0);
@@ -390,15 +391,36 @@ router.get("/cases/:id/hub", requireAuthWithTenant, async (req, res) => {
   try {
     const tenantId = getTenant(req);
     const caseId   = String(req.params.id);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "غير موجود" });
+    }
 
-    const [caseRow, invoices, events, documents, tasks, revenues, expenses] = await Promise.all([
-      db.execute(sql`SELECT * FROM cases WHERE id = ${caseId} AND office_id = ${tenantId} LIMIT 1`),
+    const [caseRow, invoices, events, documents, tasks, revenues, expenses, hearings, clients] = await Promise.all([
+      db.execute(sql`SELECT id, title, description, case_type, status, client_name, assigned_to, case_number, court_name, next_hearing_date, created_at, updated_at FROM cases WHERE id = ${caseId} AND office_id = ${tenantId} AND deleted_at IS NULL LIMIT 1`),
       db.execute(sql`SELECT id,invoice_number,title,total,status,due_date,created_at FROM client_invoices WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY created_at DESC`),
       db.execute(sql`SELECT id,title,event_type,start_at,location,status FROM events WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY start_at DESC LIMIT 20`),
       db.execute(sql`SELECT id,file_name,file_type,file_size,created_at FROM documents WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY created_at DESC LIMIT 20`),
-      db.execute(sql`SELECT id,title,status,priority,assignee_name,due_date,created_at FROM tasks WHERE case_id = ${caseId} AND office_id::text = ${tenantId} ORDER BY created_at DESC LIMIT 30`),
+      db.execute(sql`SELECT id,title,status,priority,assignee_name,due_date,created_at FROM tasks WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY created_at DESC LIMIT 30`),
       db.execute(sql`SELECT id,title,category,amount,date,created_at FROM revenues WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY date DESC LIMIT 20`),
       db.execute(sql`SELECT id,title,category,amount,date,created_at FROM expenses WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY date DESC LIMIT 20`),
+      db.execute(sql`SELECT id, hearing_date, court_room, status, notes, outcome FROM case_hearings WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY hearing_date DESC LIMIT 20`),
+      db.execute(sql`
+        SELECT DISTINCT cl.id::text AS client_id, cl.full_name
+        FROM client_case_links ccl
+        INNER JOIN clients cl
+          ON cl.office_id = ${tenantId}
+         AND (
+           cl.id::text = ccl.client_id
+           OR (
+             cl.client_account_id IS NOT NULL
+             AND cl.client_account_id <> ''
+             AND cl.client_account_id = ccl.client_id
+           )
+         )
+        WHERE ccl.case_id = ${caseId}
+          AND ccl.office_id = ${tenantId}
+          AND cl.deleted_at IS NULL
+      `),
     ]);
 
     const cr = await db.execute(sql`SELECT id,title,type,status,expires_at,created_at FROM contracts WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY created_at DESC`);
@@ -417,6 +439,8 @@ router.get("/cases/:id/hub", requireAuthWithTenant, async (req, res) => {
       invoices:         { total: invRows.length,  unpaid: invRows.filter((i: any) => i.status !== "paid").length },
       tasks:            { total: taskRows.length, open: taskRows.filter((t: any) => !["done","completed","cancelled"].includes(t.status)).length },
       documents:        { total: ((documents as any).rows ?? []).length },
+      hearings:         { total: ((hearings as any).rows ?? []).length },
+      clients:          { total: ((clients as any).rows ?? []).length },
       contracts:        { total: contractRows.length, active: contractRows.filter((c: any) => c.status === "active").length },
       financials:       {
         totalRevenue: revRows.reduce((s: number, r: any) => s + Number(r.amount ?? 0), 0),
@@ -434,6 +458,8 @@ router.get("/cases/:id/hub", requireAuthWithTenant, async (req, res) => {
       tasks:     taskRows,
       revenues:  revRows,
       expenses:  expRows,
+      hearings:  (hearings as any).rows ?? [],
+      clients:   (clients as any).rows ?? [],
     });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
@@ -450,6 +476,9 @@ router.get("/cases/:id/linked-comms", requireAuthWithTenant, async (req, res) =>
   try {
     const tenantId = getTenant(req);
     const caseId   = String(req.params.id);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
 
     const [msgs, convs] = await Promise.all([
       db.execute(sql`
@@ -513,7 +542,7 @@ router.get("/cases/:id/messages", requireAuthWithTenant, async (req, res) => {
     const msgs = await new CaseCommunications(getTenant(req)).getMessages(String(req.params.id));
     res.json(msgs);
   } catch (e: any) {
-    res.status(500).json({ error: e.message });
+    res.status(e.statusCode ?? 500).json({ error: e.message });
   }
 });
 
@@ -529,7 +558,7 @@ router.post("/cases/:id/messages", requireAuthWithTenant, async (req, res) => {
     });
     res.status(201).json(msg);
   } catch (e: any) {
-    res.status(400).json({ error: e.message });
+    res.status(e.statusCode ?? 400).json({ error: e.message });
   }
 });
 
@@ -541,7 +570,7 @@ router.get("/cases/:id/tasks", requireAuthWithTenant, async (req, res) => {
     const tasks = await new CaseTasks(getTenant(req)).getTasks(String(req.params.id));
     res.json(tasks);
   } catch (e: any) {
-    res.status(500).json({ error: e.message });
+    res.status(e.statusCode ?? 500).json({ error: e.message });
   }
 });
 
@@ -565,11 +594,14 @@ router.get("/cases/:id/health", requireAuthWithTenant, async (req, res) => {
     const tenantId = getTenant(req);
     const caseId   = String(req.params.id);
     const force    = req.query.force === "1";
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
 
     if (!force) {
       const cached = await db.execute(sql`
         SELECT * FROM case_autopilot_reports WHERE case_id = ${caseId} AND office_id = ${tenantId} LIMIT 1
-      `).catch(() => null);
+      `);
       const row = (cached as any)?.rows?.[0];
       if (row) return res.json(row);
     }
@@ -670,7 +702,7 @@ router.post("/cases/:id/ai-insights/approve-task", requireAuthWithTenant, async 
 router.post("/cases/:id/ai-insights/reject-task", requireAuthWithTenant, async (req, res) => {
   try {
     const { insightId, taskId } = req.body as { insightId: string; taskId: string };
-    const result = await rejectAITask(insightId, taskId, getTenant(req));
+    const result = await rejectAITask(insightId, taskId, getTenant(req), String(req.params.id));
     res.json(result);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
@@ -685,7 +717,10 @@ router.patch("/cases/:id/court", requireAuthWithTenant, async (req, res) => {
     const id       = String(req.params.id);
     const tenantId = getTenant(req);
     const { caseNumber, courtName, courtCode, courtCity, districtNumber, districtType } = req.body;
-    await db.execute(sql`
+    if (!(await assertCaseOwned(id, tenantId))) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
+    const updated = await db.execute(sql`
       UPDATE cases SET
         case_number            = ${caseNumber ?? null},
         court_name             = ${courtName ?? null},
@@ -694,8 +729,12 @@ router.patch("/cases/:id/court", requireAuthWithTenant, async (req, res) => {
         court_district_number  = ${districtNumber ? Number(districtNumber) : null},
         court_district_type    = ${districtType ?? null},
         updated_at             = NOW()
-      WHERE id = ${id} AND office_id = ${tenantId}
+      WHERE id = ${id} AND office_id = ${tenantId} AND deleted_at IS NULL
+      RETURNING id
     `);
+    if ((((updated as any).rows ?? []) as unknown[]).length === 0) {
+      return res.status(404).json({ error: "القضية غير موجودة" });
+    }
     auditLog({ ...auditMeta(req), action: "update", resource: "case_court", resourceId: id }).catch(() => {});
     res.json({ success: true });
   } catch (e: any) {
@@ -716,7 +755,7 @@ router.get("/cases/hearings/calendar", requireAuthWithTenant, async (req, res) =
         c.title AS case_title, c.case_number, c.court_name, c.case_type, c.status AS case_status,
         c.client_name, c.assigned_to
       FROM case_hearings h
-      JOIN cases c ON c.id = h.case_id AND c.office_id = h.office_id
+      JOIN cases c ON c.id = h.case_id AND c.office_id = h.office_id AND c.deleted_at IS NULL
       WHERE h.office_id = ${tenantId}
         AND h.hearing_date >= NOW() - INTERVAL '7 days'
       ORDER BY h.hearing_date ASC
@@ -732,95 +771,149 @@ router.get("/cases/hearings/calendar", requireAuthWithTenant, async (req, res) =
    HEARINGS CRUD — /cases/:id/hearings
 ══════════════════════════════════════════════════════ */
 
-async function assertCaseOwned(caseId: string, tenantId: string): Promise<boolean> {
-  try {
-    const r = await db.execute(sql`
-      SELECT 1 FROM cases
-      WHERE id = ${caseId} AND office_id = ${tenantId} AND deleted_at IS NULL
-      LIMIT 1
-    `);
-    return (((r as any).rows ?? []) as unknown[]).length > 0;
-  } catch {
-    return false;
-  }
+type CaseSql = { execute: (query: ReturnType<typeof sql>) => Promise<any> };
+
+function hearingAsDate(value: unknown): Date {
+  return value instanceof Date ? value : new Date(String(value));
 }
 
-async function getCaseTitle(caseId: string, tenantId: string): Promise<string> {
-  try {
-    const r = await db.execute(sql`SELECT title FROM cases WHERE id = ${caseId} AND office_id = ${tenantId} LIMIT 1`);
-    return ((r as any).rows ?? [])[0]?.title ?? "قضية";
-  } catch { return "قضية"; }
+function hearingReminderBody(value: unknown): string {
+  return "جلسة محكمة مقررة بتاريخ " + hearingAsDate(value).toLocaleDateString("ar-SA");
+}
+
+function hearingReminderDueDate(value: unknown): string {
+  const d = hearingAsDate(value);
+  d.setDate(d.getDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+async function assertCaseOwned(caseId: string, tenantId: string): Promise<boolean> {
+  const r = await db.execute(sql`
+    SELECT 1 FROM cases
+    WHERE id = ${caseId} AND office_id = ${tenantId} AND deleted_at IS NULL
+    LIMIT 1
+  `);
+  return (((r as any).rows ?? []) as unknown[]).length > 0;
+}
+
+async function getCaseTitle(caseId: string, tenantId: string, executor: CaseSql = db): Promise<string> {
+  const r = await executor.execute(sql`
+    SELECT title FROM cases
+    WHERE id = ${caseId} AND office_id = ${tenantId} AND deleted_at IS NULL
+    LIMIT 1
+  `);
+  const title = ((r as any).rows ?? [])[0]?.title;
+  if (!title) throw Object.assign(new Error("القضية غير موجودة"), { statusCode: 404 });
+  return String(title);
 }
 
 async function syncHearingToCalendar(
   hearingId: string, caseId: string, tenantId: string,
   hearingDate: string, courtRoom: string | null, hearingStatus: string, caseTitle: string,
+  executor: CaseSql = db,
 ) {
-  try {
-    const eventId  = `hearing-${hearingId}`;
-    const endAt    = new Date(new Date(hearingDate).getTime() + 2 * 60 * 60 * 1000).toISOString();
-    const evtStatus = hearingStatus === "cancelled" ? "cancelled" : "upcoming";
-    const title    = `جلسة: ${caseTitle}`;
-    await db.execute(sql`
-      INSERT INTO events
-        (id, user_id, title, event_type, start_at, end_at, all_day,
-         case_id, office_id, location, status, created_at, updated_at)
-      VALUES
-        (${eventId}, 'system', ${title}, 'court_session',
-         ${hearingDate}::timestamptz, ${endAt}::timestamptz, false,
-         ${caseId}, ${tenantId}, ${courtRoom ?? null}, ${evtStatus}, NOW(), NOW())
-      ON CONFLICT (id) DO UPDATE SET
-        title      = EXCLUDED.title,
-        start_at   = EXCLUDED.start_at,
-        end_at     = EXCLUDED.end_at,
-        location   = EXCLUDED.location,
-        status     = EXCLUDED.status,
-        updated_at = NOW()
-    `);
-  } catch { /* non-blocking */ }
+  const eventId  = `hearing-${hearingId}`;
+  const endAt    = new Date(hearingAsDate(hearingDate).getTime() + 2 * 60 * 60 * 1000).toISOString();
+  const evtStatus = hearingStatus === "cancelled" ? "cancelled" : "upcoming";
+  const title    = `جلسة: ${caseTitle}`;
+  const written = await executor.execute(sql`
+    INSERT INTO events
+      (id, user_id, title, event_type, start_at, end_at, all_day,
+       case_id, office_id, location, status, created_at, updated_at)
+    VALUES
+      (${eventId}, 'system', ${title}, 'court_session',
+       ${hearingAsDate(hearingDate).toISOString()}::timestamptz, ${endAt}::timestamptz, false,
+       ${caseId}, ${tenantId}, ${courtRoom ?? null}, ${evtStatus}, NOW(), NOW())
+    ON CONFLICT (id) DO UPDATE SET
+      title      = EXCLUDED.title,
+      start_at   = EXCLUDED.start_at,
+      end_at     = EXCLUDED.end_at,
+      location   = EXCLUDED.location,
+      status     = EXCLUDED.status,
+      updated_at = NOW()
+    WHERE events.office_id = ${tenantId}
+    RETURNING id
+  `);
+  if ((((written as any).rows ?? []) as unknown[]).length === 0) {
+    throw new Error("تعذر مزامنة الجلسة مع التقويم");
+  }
 }
 
-async function deleteHearingFromCalendar(hearingId: string, tenantId: string) {
-  try {
-    await db.execute(sql`
-      DELETE FROM events
-      WHERE id = ${"hearing-" + hearingId}
-        AND office_id = ${tenantId}
-    `);
-  } catch { /* non-blocking */ }
+async function deleteHearingFromCalendar(hearingId: string, tenantId: string, executor: CaseSql = db) {
+  await executor.execute(sql`
+    DELETE FROM events
+    WHERE id = ${"hearing-" + hearingId}
+      AND office_id = ${tenantId}
+  `);
 }
 
 async function createHearingReminder(
   tenantId: string, hearingDate: string, caseTitle: string, caseId: string,
+  executor: CaseSql = db,
 ) {
-  try {
-    const owned = await db.execute(sql`
-      SELECT id FROM cases
-      WHERE id = ${caseId}
-        AND office_id = ${tenantId}
-        AND deleted_at IS NULL
-      LIMIT 1
-    `);
-    const authorizedCaseId = ((owned as any).rows ?? [])[0]?.id;
-    if (!authorizedCaseId) return;
-    const d = new Date(hearingDate);
-    d.setDate(d.getDate() - 1);
-    const dueDateStr = d.toISOString().slice(0, 10);
-    await db.execute(sql`
-      INSERT INTO reminders (office_id, title, body, due_date, due_time, priority, category, case_id, done, created_at)
-      VALUES (
-        ${tenantId},
-        ${"تذكير جلسة: " + caseTitle},
-        ${"جلسة محكمة مقررة بتاريخ " + new Date(hearingDate).toLocaleDateString("ar-SA")},
-        ${dueDateStr}::date,
-        '08:00', 'high', 'hearing', ${String(authorizedCaseId)}, false, NOW()
-      )
-    `);
-  } catch { /* non-blocking */ }
+  const owned = await executor.execute(sql`
+    SELECT id FROM cases
+    WHERE id = ${caseId}
+      AND office_id = ${tenantId}
+      AND deleted_at IS NULL
+    LIMIT 1
+  `);
+  const authorizedCaseId = ((owned as any).rows ?? [])[0]?.id;
+  if (!authorizedCaseId) {
+    throw Object.assign(new Error("القضية غير موجودة"), { statusCode: 404 });
+  }
+  await executor.execute(sql`
+    INSERT INTO reminders (office_id, title, body, due_date, due_time, priority, category, case_id, done, created_at)
+    VALUES (
+      ${tenantId},
+      ${"تذكير جلسة: " + caseTitle},
+      ${hearingReminderBody(hearingDate)},
+      ${hearingReminderDueDate(hearingDate)}::date,
+      '08:00', 'high', 'hearing', ${String(authorizedCaseId)}, false, NOW()
+    )
+  `);
 }
 
-async function syncNextHearing(caseId: string, tenantId: string) {
-  const next = await db.execute(sql`
+async function syncHearingReminder(
+  tenantId: string,
+  caseId: string,
+  caseTitle: string,
+  previousDate: unknown,
+  nextDate: unknown,
+  nextStatus: string,
+  executor: CaseSql = db,
+) {
+  const previousBody = hearingReminderBody(previousDate);
+  if (nextStatus === "cancelled") {
+    await executor.execute(sql`
+      UPDATE reminders SET done = true
+      WHERE office_id = ${tenantId}
+        AND case_id = ${caseId}
+        AND category = 'hearing'
+        AND done = false
+        AND body = ${previousBody}
+    `);
+    return;
+  }
+  const updated = await executor.execute(sql`
+    UPDATE reminders SET
+      title = ${"تذكير جلسة: " + caseTitle},
+      body = ${hearingReminderBody(nextDate)},
+      due_date = ${hearingReminderDueDate(nextDate)}::date
+    WHERE office_id = ${tenantId}
+      AND case_id = ${caseId}
+      AND category = 'hearing'
+      AND done = false
+      AND body = ${previousBody}
+    RETURNING id
+  `);
+  if ((((updated as any).rows ?? []) as unknown[]).length === 0) {
+    await createHearingReminder(tenantId, hearingAsDate(nextDate).toISOString(), caseTitle, caseId, executor);
+  }
+}
+
+async function syncNextHearing(caseId: string, tenantId: string, executor: CaseSql = db) {
+  const next = await executor.execute(sql`
     SELECT hearing_date FROM case_hearings
     WHERE case_id = ${caseId} AND office_id = ${tenantId}
       AND hearing_date > NOW()
@@ -828,9 +921,9 @@ async function syncNextHearing(caseId: string, tenantId: string) {
     ORDER BY hearing_date ASC LIMIT 1
   `);
   const row = ((next as any).rows ?? [])[0];
-  await db.execute(sql`
+  await executor.execute(sql`
     UPDATE cases SET next_hearing_date = ${row?.hearing_date ?? null}
-    WHERE id = ${caseId} AND office_id = ${tenantId}
+    WHERE id = ${caseId} AND office_id = ${tenantId} AND deleted_at IS NULL
   `);
 }
 
@@ -865,23 +958,25 @@ router.post("/cases/:id/hearings", requireAuthWithTenant, async (req, res) => {
     const { hearingDate, courtRoom, status = "scheduled", notes } = req.body;
     if (!hearingDate) return res.status(400).json({ error: "تاريخ الجلسة مطلوب" });
 
-    const ins = await db.execute(sql`
-      INSERT INTO case_hearings (case_id, office_id, hearing_date, court_room, status, notes)
-      VALUES (${caseId}, ${tenantId}, ${hearingDate}, ${courtRoom ?? null}, ${status}, ${notes ?? null})
-      RETURNING *
-    `);
-    const newHearing = ((ins as any).rows ?? [])[0];
-    await syncNextHearing(caseId, tenantId);
-
-    /* ── مزامنة التقويم والتذكيرات ── */
-    if (newHearing) {
-      const caseTitle = await getCaseTitle(caseId, tenantId);
+    const caseTitle = await getCaseTitle(caseId, tenantId);
+    const newHearing = await db.transaction(async (tx) => {
+      const ins = await tx.execute(sql`
+        INSERT INTO case_hearings (case_id, office_id, hearing_date, court_room, status, notes)
+        VALUES (${caseId}, ${tenantId}, ${hearingDate}, ${courtRoom ?? null}, ${status}, ${notes ?? null})
+        RETURNING *
+      `);
+      const created = ((ins as any).rows ?? [])[0];
+      if (!created) throw new Error("تعذر حفظ الجلسة");
+      await syncNextHearing(caseId, tenantId, tx);
       await syncHearingToCalendar(
-        String(newHearing.id), caseId, tenantId,
-        hearingDate, courtRoom ?? null, status, caseTitle,
+        String(created.id), caseId, tenantId,
+        hearingDate, courtRoom ?? null, status, caseTitle, tx,
       );
-      await createHearingReminder(tenantId, hearingDate, caseTitle, caseId);
-    }
+      if (status !== "cancelled") {
+        await createHearingReminder(tenantId, hearingDate, caseTitle, caseId, tx);
+      }
+      return created;
+    });
 
     auditLog({ ...auditMeta(req), action: "create", resource: "hearing", resourceId: caseId,
       details: `جلسة: ${hearingDate}` }).catch(() => {});
@@ -901,31 +996,39 @@ router.patch("/cases/:id/hearings/:hid", requireAuthWithTenant, async (req, res)
       return res.status(404).json({ error: "القضية غير موجودة" });
     }
     const { hearingDate, courtRoom, status, notes, outcome } = req.body;
-    await db.execute(sql`
-      UPDATE case_hearings SET
-        hearing_date = COALESCE(${hearingDate ?? null}::timestamptz, hearing_date),
-        court_room   = COALESCE(${courtRoom ?? null}, court_room),
-        status       = COALESCE(${status ?? null}, status),
-        notes        = COALESCE(${notes ?? null}, notes),
-        outcome      = COALESCE(${outcome ?? null}, outcome),
-        updated_at   = NOW()
-      WHERE id = ${hid}::uuid AND case_id = ${caseId} AND office_id = ${tenantId}
-    `);
-    await syncNextHearing(caseId, tenantId);
-
-    /* ── مزامنة التقويم بعد التعديل ── */
-    const updated = await db.execute(sql`
-      SELECT hearing_date, court_room, status FROM case_hearings
-      WHERE id = ${hid}::uuid AND office_id = ${tenantId} LIMIT 1
-    `);
-    const upd = ((updated as any).rows ?? [])[0];
-    if (upd) {
-      const caseTitle = await getCaseTitle(caseId, tenantId);
+    const caseTitle = await getCaseTitle(caseId, tenantId);
+    const updated = await db.transaction(async (tx) => {
+      const current = await tx.execute(sql`
+        SELECT hearing_date, court_room, status FROM case_hearings
+        WHERE id = ${hid}::uuid AND case_id = ${caseId} AND office_id = ${tenantId}
+        LIMIT 1
+      `);
+      const before = ((current as any).rows ?? [])[0];
+      if (!before) return null;
+      const saved = await tx.execute(sql`
+        UPDATE case_hearings SET
+          hearing_date = COALESCE(${hearingDate ?? null}::timestamptz, hearing_date),
+          court_room   = COALESCE(${courtRoom ?? null}, court_room),
+          status       = COALESCE(${status ?? null}, status),
+          notes        = COALESCE(${notes ?? null}, notes),
+          outcome      = COALESCE(${outcome ?? null}, outcome),
+          updated_at   = NOW()
+        WHERE id = ${hid}::uuid AND case_id = ${caseId} AND office_id = ${tenantId}
+        RETURNING hearing_date, court_room, status
+      `);
+      const row = ((saved as any).rows ?? [])[0];
+      if (!row) return null;
+      await syncNextHearing(caseId, tenantId, tx);
       await syncHearingToCalendar(
         hid, caseId, tenantId,
-        upd.hearing_date, upd.court_room ?? null, upd.status ?? "scheduled", caseTitle,
+        row.hearing_date, row.court_room ?? null, row.status ?? "scheduled", caseTitle, tx,
       );
-    }
+      await syncHearingReminder(
+        tenantId, caseId, caseTitle, before.hearing_date, row.hearing_date, row.status ?? "scheduled", tx,
+      );
+      return row;
+    });
+    if (!updated) return res.status(404).json({ error: "الجلسة غير موجودة" });
 
     res.json({ success: true });
   } catch (e: any) {
@@ -942,15 +1045,36 @@ router.delete("/cases/:id/hearings/:hid", requireAuthWithTenant, async (req, res
     if (!(await assertCaseOwned(caseId, tenantId))) {
       return res.status(404).json({ error: "القضية غير موجودة" });
     }
-    await db.execute(sql`
-      DELETE FROM case_hearings
-      WHERE id = ${hid}::uuid AND case_id = ${caseId} AND office_id = ${tenantId}
-    `);
-    await syncNextHearing(caseId, tenantId);
-    await deleteHearingFromCalendar(hid, tenantId);
+    const deleted = await db.transaction(async (tx) => {
+      const current = await tx.execute(sql`
+        SELECT hearing_date FROM case_hearings
+        WHERE id = ${hid}::uuid AND case_id = ${caseId} AND office_id = ${tenantId}
+        LIMIT 1
+      `);
+      const before = ((current as any).rows ?? [])[0];
+      if (!before) return false;
+      const removed = await tx.execute(sql`
+        DELETE FROM case_hearings
+        WHERE id = ${hid}::uuid AND case_id = ${caseId} AND office_id = ${tenantId}
+        RETURNING id
+      `);
+      if ((((removed as any).rows ?? []) as unknown[]).length === 0) return false;
+      await syncNextHearing(caseId, tenantId, tx);
+      await deleteHearingFromCalendar(hid, tenantId, tx);
+      await tx.execute(sql`
+        UPDATE reminders SET done = true
+        WHERE office_id = ${tenantId}
+          AND case_id = ${caseId}
+          AND category = 'hearing'
+          AND done = false
+          AND body = ${hearingReminderBody(before.hearing_date)}
+      `);
+      return true;
+    });
+    if (!deleted) return res.status(404).json({ error: "الجلسة غير موجودة" });
     res.status(204).end();
   } catch (e: any) {
-    res.status(500).json({ error: e.message });
+    res.status(e.statusCode ?? 500).json({ error: e.message });
   }
 });
 
@@ -1010,9 +1134,9 @@ router.post("/cases/:id/documents", requireAuthWithTenant, async (req, res) => {
 
     const { rows } = await db.execute(sql`
       INSERT INTO documents
-        (case_id, office_id, file_url, file_type, file_name, file_size, uploaded_by, uploaded_by_name)
+        (id, case_id, office_id, file_url, file_type, file_name, file_size, uploaded_by, uploaded_by_name)
       VALUES
-        (${caseId}, ${tenantId}, ${fileData}, ${fileType ?? "application/octet-stream"},
+        (gen_random_uuid()::text, ${caseId}, ${tenantId}, ${fileData}, ${fileType ?? "application/octet-stream"},
          ${fileName}, ${fileSize}, ${userId}, ${uploadedByName ?? ""})
       RETURNING id, case_id, file_name, file_type, file_size, uploaded_by, uploaded_by_name, created_at
     `);
@@ -1089,6 +1213,9 @@ router.get("/cases/:id/integration-report", requireAuthWithTenant, async (req, r
   try {
     const tenantId = getTenant(req);
     const caseId   = String(req.params.id);
+    if (!(await assertCaseOwned(caseId, tenantId))) {
+      return res.status(404).json({ error: "غير موجود" });
+    }
 
     const [
       caseRow,
@@ -1105,31 +1232,67 @@ router.get("/cases/:id/integration-report", requireAuthWithTenant, async (req, r
       contractCount,
       timelineCount,
       aiTaskCount,
+      insightCount,
+      clientCount,
+      reminderCount,
       autopilotRow,
     ] = await Promise.all([
-      db.execute(sql`SELECT id,title,status,case_type,created_at FROM cases WHERE id = ${caseId} AND office_id = ${tenantId} LIMIT 1`),
-      db.execute(sql`SELECT COUNT(*)::int AS n FROM client_invoices     WHERE case_id = ${caseId} AND office_id = ${tenantId}`).catch(() => ({ rows: [{ n: 0 }] })),
-      db.execute(sql`SELECT COUNT(*)::int AS n FROM tasks               WHERE case_id = ${caseId} AND office_id::text = ${tenantId}`).catch(() => ({ rows: [{ n: 0 }] })),
-      db.execute(sql`SELECT COUNT(*)::int AS n FROM documents           WHERE case_id = ${caseId} AND office_id = ${tenantId}`).catch(() => ({ rows: [{ n: 0 }] })),
-      db.execute(sql`SELECT COUNT(*)::int AS n FROM events              WHERE case_id = ${caseId}`).catch(() => ({ rows: [{ n: 0 }] })),
-      db.execute(sql`SELECT COUNT(*)::int AS n FROM case_hearings       WHERE case_id = ${caseId} AND office_id = ${tenantId}`).catch(() => ({ rows: [{ n: 0 }] })),
-      db.execute(sql`SELECT COUNT(*)::int AS n FROM office_messages     WHERE case_id = ${caseId} AND office_id = ${tenantId}`).catch(() => ({ rows: [{ n: 0 }] })),
-      db.execute(sql`SELECT COUNT(*)::int AS n FROM message_conversations WHERE case_id = ${caseId} AND office_id = ${tenantId}`).catch(() => ({ rows: [{ n: 0 }] })),
-      db.execute(sql`SELECT COUNT(*)::int AS n FROM revenues            WHERE case_id = ${caseId} AND office_id = ${tenantId}`).catch(() => ({ rows: [{ n: 0 }] })),
-      db.execute(sql`SELECT COUNT(*)::int AS n FROM expenses            WHERE case_id = ${caseId} AND office_id = ${tenantId}`).catch(() => ({ rows: [{ n: 0 }] })),
-      db.execute(sql`SELECT COUNT(*)::int AS n FROM audit_logs          WHERE resource_id = ${caseId}`).catch(() => ({ rows: [{ n: 0 }] })),
-      db.execute(sql`SELECT COUNT(*)::int AS n FROM contracts       WHERE case_id = ${caseId} AND office_id = ${tenantId}`),
-      db.execute(sql`SELECT COUNT(*)::int AS n FROM case_timeline       WHERE case_id = ${caseId}`).catch(() => ({ rows: [{ n: 0 }] })),
-      db.execute(sql`SELECT COUNT(*)::int AS n FROM ai_tasks            WHERE case_id = ${caseId}`).catch(() => ({ rows: [{ n: 0 }] })),
-      db.execute(sql`SELECT health_score FROM case_autopilot_reports    WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY created_at DESC LIMIT 1`).catch(() => ({ rows: [] })),
+      db.execute(sql`SELECT id,title,status,case_type,created_at FROM cases WHERE id = ${caseId} AND office_id = ${tenantId} AND deleted_at IS NULL LIMIT 1`),
+      db.execute(sql`SELECT COUNT(*)::int AS n FROM client_invoices     WHERE case_id = ${caseId} AND office_id = ${tenantId}`),
+      db.execute(sql`SELECT COUNT(*)::int AS n FROM tasks               WHERE case_id = ${caseId} AND office_id = ${tenantId}`),
+      db.execute(sql`SELECT COUNT(*)::int AS n FROM documents           WHERE case_id = ${caseId} AND office_id = ${tenantId}`),
+      db.execute(sql`SELECT COUNT(*)::int AS n FROM events              WHERE case_id = ${caseId} AND office_id = ${tenantId}`),
+      db.execute(sql`SELECT COUNT(*)::int AS n FROM case_hearings       WHERE case_id = ${caseId} AND office_id = ${tenantId}`),
+      db.execute(sql`SELECT COUNT(*)::int AS n FROM office_messages     WHERE case_id = ${caseId} AND office_id = ${tenantId}`),
+      db.execute(sql`SELECT COUNT(*)::int AS n FROM message_conversations WHERE case_id = ${caseId} AND office_id = ${tenantId}`),
+      db.execute(sql`SELECT COUNT(*)::int AS n FROM revenues            WHERE case_id = ${caseId} AND office_id = ${tenantId}`),
+      db.execute(sql`SELECT COUNT(*)::int AS n FROM expenses            WHERE case_id = ${caseId} AND office_id = ${tenantId}`),
+      db.execute(sql`SELECT COUNT(*)::int AS n FROM audit_logs          WHERE resource_id = ${caseId} AND office_id = ${tenantId}`),
+      db.execute(sql`SELECT COUNT(*)::int AS n FROM contracts           WHERE case_id = ${caseId} AND office_id = ${tenantId}`),
+      db.execute(sql`
+        SELECT COUNT(*)::int AS n FROM case_timeline t
+        WHERE t.case_id = ${caseId}
+          AND EXISTS (
+            SELECT 1 FROM cases c
+            WHERE c.id = ${caseId} AND c.office_id = ${tenantId} AND c.deleted_at IS NULL
+          )
+      `),
+      db.execute(sql`
+        SELECT COUNT(*)::int AS n FROM ai_tasks t
+        WHERE t.case_id = ${caseId}
+          AND EXISTS (
+            SELECT 1 FROM cases c
+            WHERE c.id = ${caseId} AND c.office_id = ${tenantId} AND c.deleted_at IS NULL
+          )
+      `),
+      db.execute(sql`SELECT COUNT(*)::int AS n FROM case_ai_insights WHERE case_id = ${caseId} AND office_id = ${tenantId}`),
+      db.execute(sql`
+        SELECT COUNT(DISTINCT cl.id)::int AS n
+        FROM client_case_links ccl
+        INNER JOIN clients cl
+          ON cl.office_id = ${tenantId}
+         AND (
+           cl.id::text = ccl.client_id
+           OR (
+             cl.client_account_id IS NOT NULL
+             AND cl.client_account_id <> ''
+             AND cl.client_account_id = ccl.client_id
+           )
+         )
+        WHERE ccl.case_id = ${caseId}
+          AND ccl.office_id = ${tenantId}
+          AND cl.deleted_at IS NULL
+      `),
+      db.execute(sql`SELECT COUNT(*)::int AS n FROM reminders WHERE case_id = ${caseId} AND office_id = ${tenantId}`),
+      db.execute(sql`SELECT health_score FROM case_autopilot_reports WHERE case_id = ${caseId} AND office_id = ${tenantId} ORDER BY created_at DESC LIMIT 1`),
     ]);
 
     const caseData = ((caseRow as any).rows ?? [])[0];
     if (!caseData) return res.status(404).json({ error: "غير موجود" });
 
     const n = (r: any) => Number(((r as any).rows ?? [])[0]?.n ?? 0);
+    const aiCount = n(aiTaskCount) + n(insightCount);
 
-    /* Each module: name, count, integrated (true if count > 0 or N/A) */
     const modules = [
       { id: "invoices",      nameAr: "الفواتير",          count: n(invoiceCount),   integrated: n(invoiceCount)  > 0 },
       { id: "tasks",         nameAr: "المهام",             count: n(taskCount),      integrated: n(taskCount)     > 0 },
@@ -1140,14 +1303,11 @@ router.get("/cases/:id/integration-report", requireAuthWithTenant, async (req, r
       { id: "revenues",      nameAr: "الإيرادات",          count: n(revenueCount),   integrated: n(revenueCount)  > 0 },
       { id: "expenses",      nameAr: "المصروفات",          count: n(expenseCount),   integrated: n(expenseCount)  > 0 },
       { id: "audit",         nameAr: "سجل التدقيق",       count: n(auditCount),     integrated: n(auditCount)    > 0 },
-      { id: "contracts",     nameAr: "العقود",             count: n(contractCount),  integrated: true /* optional */ },
-      { id: "timeline",      nameAr: "السجل الزمني",       count: n(timelineCount),  integrated: true /* always present */ },
-      { id: "ai",            nameAr: "الذكاء الاصطناعي",  count: n(aiTaskCount),    integrated: true /* engine available */ },
-      { id: "clients",       nameAr: "العملاء",            count: 1,                 integrated: !!(caseData.client_name ?? caseData.clientName) },
-      { id: "search",        nameAr: "البحث",              count: 1,                 integrated: true /* GIN index active */ },
-      { id: "archive",       nameAr: "الأرشيف",            count: 1,                 integrated: true /* soft-delete available */ },
-      { id: "permissions",   nameAr: "الصلاحيات",          count: 1,                 integrated: true /* requirePermission active */ },
-      { id: "notifications", nameAr: "الإشعارات",          count: 1,                 integrated: true /* reminders auto-created on hearings */ },
+      { id: "contracts",     nameAr: "العقود",             count: n(contractCount),  integrated: n(contractCount) > 0 },
+      { id: "timeline",      nameAr: "السجل الزمني",       count: n(timelineCount),  integrated: n(timelineCount) > 0 },
+      { id: "ai",            nameAr: "الذكاء الاصطناعي",  count: aiCount,           integrated: aiCount > 0 },
+      { id: "clients",       nameAr: "العملاء",            count: n(clientCount),    integrated: n(clientCount) > 0 },
+      { id: "notifications", nameAr: "الإشعارات",          count: n(reminderCount),  integrated: n(reminderCount) > 0 },
     ];
 
     const integratedCount  = modules.filter(m => m.integrated).length;

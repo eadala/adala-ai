@@ -115,7 +115,7 @@ async function buildCaseContext(caseId: string, officeId: string) {
       WHERE id         = ${caseId}
         AND office_id  = ${officeId}
         AND deleted_at IS NULL
-    `).catch(() => ({ rows: [] }))
+    `)
   );
   if (!caseRow) return null;
 
@@ -123,22 +123,33 @@ async function buildCaseContext(caseId: string, officeId: string) {
     await db.execute(sql`
       SELECT title, status, priority, due_date
       FROM tasks WHERE case_id = ${caseId} AND office_id = ${officeId} LIMIT 20
-    `).catch(() => ({ rows: [] }))
+    `)
   );
 
   const timeline = sqlAll(
     await db.execute(sql`
-      SELECT entry_type, title, happened_at
-      FROM case_timeline WHERE case_id = ${caseId}
-      ORDER BY happened_at DESC LIMIT 10
-    `).catch(() => ({ rows: [] }))
+      SELECT t.entry_type, t.title, t.happened_at
+      FROM case_timeline t
+      WHERE t.case_id = ${caseId}
+        AND EXISTS (
+          SELECT 1 FROM cases c
+          WHERE c.id = ${caseId}
+            AND c.office_id = ${officeId}
+            AND c.deleted_at IS NULL
+        )
+      ORDER BY t.happened_at DESC LIMIT 10
+    `)
   );
 
   const docs = sqlAll(
     await db.execute(sql`
       SELECT file_name, created_at FROM storage_files
-      WHERE office_id = ${officeId} LIMIT 5
-    `).catch(() => ({ rows: [] }))
+      WHERE office_id = ${officeId}
+        AND case_id = ${caseId}
+        AND COALESCE(is_deleted, false) = false
+      ORDER BY created_at DESC
+      LIMIT 5
+    `)
   );
 
   return {
@@ -311,6 +322,12 @@ export async function runAIAnalysis(caseId: string, officeId: string): Promise<A
 /** Get latest cached insight for a case */
 export async function getLatestInsight(caseId: string, officeId: string): Promise<AIInsight | null> {
   await ensureAIInsightsTable();
+  const owned = sqlOne(await db.execute(sql`
+    SELECT 1 FROM cases
+    WHERE id = ${caseId} AND office_id = ${officeId} AND deleted_at IS NULL
+    LIMIT 1
+  `));
+  if (!owned) return null;
   const row = sqlOne(await db.execute(sql`
     SELECT * FROM case_ai_insights
     WHERE case_id = ${caseId} AND office_id = ${officeId}
@@ -327,7 +344,9 @@ export async function approveAITask(
   officeId: string,
 ): Promise<any> {
   const insight = sqlOne(await db.execute(sql`
-    SELECT * FROM case_ai_insights WHERE id = ${insightId} AND office_id = ${officeId}
+    SELECT i.* FROM case_ai_insights i
+    JOIN cases c ON c.id = i.case_id AND c.office_id = i.office_id AND c.deleted_at IS NULL
+    WHERE i.id = ${insightId} AND i.office_id = ${officeId} AND i.case_id = ${caseId}
   `));
   if (!insight) return null;
 
@@ -347,7 +366,7 @@ export async function approveAITask(
       ${target.description ?? ""},
       ${target.priority ?? "medium"},
       'todo',
-      ${resolvedOffice}::uuid
+      ${resolvedOffice}
     )
     RETURNING *
   `));
@@ -367,9 +386,12 @@ export async function rejectAITask(
   insightId: string,
   taskId: string,
   officeId: string,
+  caseId: string,
 ): Promise<{ ok: boolean }> {
   const insight = sqlOne(await db.execute(sql`
-    SELECT * FROM case_ai_insights WHERE id = ${insightId} AND office_id = ${officeId}
+    SELECT i.* FROM case_ai_insights i
+    JOIN cases c ON c.id = i.case_id AND c.office_id = i.office_id AND c.deleted_at IS NULL
+    WHERE i.id = ${insightId} AND i.office_id = ${officeId} AND i.case_id = ${caseId}
   `));
   if (!insight) return { ok: false };
 

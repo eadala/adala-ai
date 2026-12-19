@@ -143,8 +143,10 @@ assert.doesNotMatch(webhook, /CREATE TABLE IF NOT EXISTS case_timeline/);
 assert.doesNotMatch(webhook, /ALTER TABLE clients ADD COLUMN IF NOT EXISTS client_account_id/);
 assert.doesNotMatch(clients, /ALTER TABLE clients ADD COLUMN IF NOT EXISTS client_account_id/);
 assert.doesNotMatch(clients, /ALTER TABLE clients ADD COLUMN IF NOT EXISTS deleted_at/);
-assert.match(webhook, /INSERT INTO client_case_links/);
+assert.doesNotMatch(webhook, /INSERT INTO client_case_links/);
+assert.doesNotMatch(webhook, /LOWER\(email\)/);
 assert.match(webhook, /INSERT INTO client_portal_tokens/);
+assert.match(webhook, /office_id, created_at/);
 console.log("  ✅ Runtime CREATE/ALTER removed; seed + webhook DML preserved; deleted_at untouched");
 
 console.log("\n═══ Prior authority + wiring ═══");

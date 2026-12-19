@@ -377,6 +377,9 @@ portal_uploads.portal_token
 marketplace_services.user_id
 marketplace_services.title
 marketplace_orders.seller_id
+marketplace_orders.buyer_id
+marketplace_deals.buyer_id
+documents.uploaded_by
 clients.client_account_id
 # Migration 039 — AI Credits + Usage
 office_ai_credits.office_id
