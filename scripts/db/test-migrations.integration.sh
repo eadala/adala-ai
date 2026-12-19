@@ -15547,6 +15547,7 @@ scenario_migration_033_document_v2() {
 require_cmd
 ensure_test_role
 bash "$ROOT/scripts/db/test-migration-coverage.sh"
+bash "$ROOT/scripts/db/test-identifier-contracts.sh"
 if [[ "${MIG_PROOF_ONLY:-}" == "1" ]]; then
   log "DB migration coverage proof (empty install + partial upgrade)"
   scenario_empty_db
