@@ -53,7 +53,7 @@ async function getOfficeStats(officeId: string) {
       (SELECT COUNT(*) FROM cases WHERE office_id=${officeId} AND status IN ('closed','منتهية','won','فاز','خاسرة')) AS closed_cases,
       (SELECT COUNT(*) FROM cases WHERE office_id=${officeId} AND status IN ('won','فاز')) AS won_cases,
       (SELECT COALESCE(AVG(EXTRACT(EPOCH FROM (updated_at - created_at))/86400),0) FROM cases WHERE office_id=${officeId} AND status='closed') AS avg_duration_days,
-      (SELECT COALESCE(SUM(total_amount),0) FROM revenues WHERE office_id=${officeId} AND date >= NOW()-INTERVAL '12 months') AS annual_revenue
+      (SELECT COALESCE(SUM(amount),0) FROM revenues WHERE office_id=${officeId} AND date >= NOW()-INTERVAL '12 months') AS annual_revenue
   `).catch(() => ({ rows: [{}] }));
   return rows[0] as any ?? {};
 }

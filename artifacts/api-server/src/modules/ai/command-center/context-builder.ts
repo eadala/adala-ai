@@ -11,7 +11,7 @@ export async function buildOfficeContext(officeId: string): Promise<OfficeContex
       SELECT
         COUNT(*)::int                                                          AS total,
         COUNT(*) FILTER (WHERE status IN ('open','active'))::int               AS active,
-        COUNT(*) FILTER (WHERE priority = 'high' OR status = 'urgent')::int   AS critical
+        COUNT(*) FILTER (WHERE status = 'urgent')::int   AS critical
       FROM cases WHERE office_id = ${officeId}`),
     db.execute(sql`
       SELECT
@@ -25,10 +25,11 @@ export async function buildOfficeContext(officeId: string): Promise<OfficeContex
       SELECT COUNT(*)::int AS count FROM employees WHERE office_id = ${officeId}`),
     db.execute(sql`
       SELECT COUNT(*)::int AS upcoming
-      FROM case_sessions
+      FROM case_hearings
       WHERE office_id = ${officeId}
-        AND session_date >= CURRENT_DATE
-        AND session_date <= CURRENT_DATE + INTERVAL '7 days'`),
+        AND status IS DISTINCT FROM 'cancelled'
+        AND hearing_date >= CURRENT_DATE
+        AND hearing_date <= CURRENT_DATE + INTERVAL '7 days'`),
     db.execute(sql`
       SELECT COALESCE(SUM(amount),0) AS month
       FROM revenues
@@ -64,21 +65,20 @@ export async function buildOfficeContext(officeId: string): Promise<OfficeContex
 export async function buildLegalContext(officeId: string) {
   const [cases, sessions, contracts] = await Promise.all([
     db.execute(sql`
-      SELECT id, title, case_type, status, priority, next_session_date, client_name
+      SELECT id, title, case_type, status, next_hearing_date AS next_session_date, client_name
       FROM cases
       WHERE office_id = ${officeId} AND status IN ('open','active')
-      ORDER BY
-        CASE WHEN priority='high' THEN 1 WHEN priority='medium' THEN 2 ELSE 3 END,
-        next_session_date ASC NULLS LAST
+      ORDER BY next_hearing_date ASC NULLS LAST
       LIMIT 10`),
     db.execute(sql`
-      SELECT cs.session_date, cs.session_location, c.title AS case_title
-      FROM case_sessions cs
-      JOIN cases c ON c.id::text = cs.case_id::text
-      WHERE cs.office_id = ${officeId}
-        AND cs.session_date >= CURRENT_DATE
-        AND cs.session_date <= CURRENT_DATE + INTERVAL '14 days'
-      ORDER BY cs.session_date ASC
+      SELECT h.hearing_date AS session_date, h.court_room AS session_location, c.title AS case_title
+      FROM case_hearings h
+      JOIN cases c ON c.id = h.case_id AND c.office_id = h.office_id
+      WHERE h.office_id = ${officeId}
+        AND h.status IS DISTINCT FROM 'cancelled'
+        AND h.hearing_date >= CURRENT_DATE
+        AND h.hearing_date <= CURRENT_DATE + INTERVAL '14 days'
+      ORDER BY h.hearing_date ASC
       LIMIT 5`),
     db.execute(sql`
       SELECT COUNT(*) FILTER (WHERE status='active')::int AS active,

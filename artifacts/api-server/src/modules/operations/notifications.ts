@@ -46,7 +46,7 @@ router.get("/notifications", requireAuthWithTenant, async (req, res) => {
       WHERE office_id = ${tenantId}
         AND (
           status = 'overdue'
-          OR (status NOT IN ('paid','cancelled') AND due_date < NOW()::text)
+          OR (status NOT IN ('paid','cancelled') AND due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND due_date::date < CURRENT_DATE)
         )
       ORDER BY created_at DESC
       LIMIT 10

@@ -111,8 +111,8 @@ async function collectOfficeData(officeId: string, since: Date) {
       SELECT
         COUNT(*)::int AS total,
         COUNT(*) FILTER (WHERE status='pending')::int AS pending,
-        COALESCE(SUM(total_amount) FILTER (WHERE status='pending'),0)::float AS pending_amount,
-        COALESCE(SUM(total_amount) FILTER (WHERE status='paid'),0)::float AS collected_period
+        COALESCE(SUM(total) FILTER (WHERE status='pending'),0)::float AS pending_amount,
+        COALESCE(SUM(total) FILTER (WHERE status='paid'),0)::float AS collected_period
       FROM client_invoices
       WHERE office_id = ${officeId}
         AND created_at >= ${sinceISO}::timestamptz

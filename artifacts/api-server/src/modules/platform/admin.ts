@@ -395,7 +395,7 @@ router.get("/admin/enhanced-stats", adminOnly, async (_req, res) => {
       ex(sql`SELECT COUNT(*) AS cnt FROM contracts WHERE status='signed'`),
       ex(sql`SELECT COALESCE(SUM(amount),0) AS total FROM revenues`),
       ex(sql`SELECT COALESCE(SUM(total),0) AS total FROM client_invoices WHERE status='paid' AND created_at >= ${thisMonth.toISOString()}::timestamp`),
-      ex(sql`SELECT COUNT(*) AS cnt FROM client_invoices WHERE status IN ('overdue','sent') AND due_date < NOW()`),
+      ex(sql`SELECT COUNT(*) AS cnt FROM client_invoices WHERE status IN ('overdue','sent') AND due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND due_date::date < CURRENT_DATE`),
       ex(sql`SELECT COALESCE(SUM(amount),0) AS total FROM expenses`),
     ]);
 
@@ -483,8 +483,8 @@ router.get("/admin/finance-stats", adminOnly, async (req, res) => {
       ex(sql`SELECT COALESCE(SUM(total),0) AS total FROM client_invoices WHERE status='paid'`),
       ex(sql`SELECT COALESCE(SUM(amount),0) AS total FROM expenses`),
       ex(sql`SELECT COUNT(*) AS cnt, COALESCE(SUM(total),0) AS amt FROM client_invoices WHERE status='paid'`),
-      ex(sql`SELECT COUNT(*) AS cnt, COALESCE(SUM(total),0) AS amt FROM client_invoices WHERE status='overdue' OR (status='sent' AND due_date < NOW())`),
-      ex(sql`SELECT COUNT(*) AS cnt, COALESCE(SUM(total),0) AS amt FROM client_invoices WHERE status='sent' AND (due_date IS NULL OR due_date >= NOW())`),
+      ex(sql`SELECT COUNT(*) AS cnt, COALESCE(SUM(total),0) AS amt FROM client_invoices WHERE status='overdue' OR (status='sent' AND due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND due_date::date < CURRENT_DATE)`),
+      ex(sql`SELECT COUNT(*) AS cnt, COALESCE(SUM(total),0) AS amt FROM client_invoices WHERE status='sent' AND (due_date IS NULL OR (due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND due_date::date >= CURRENT_DATE))`),
     ]);
 
     // Monthly breakdown last 6 months

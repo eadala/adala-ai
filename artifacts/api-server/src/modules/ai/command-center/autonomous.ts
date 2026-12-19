@@ -161,7 +161,7 @@ export async function detectAndProposeHealing(officeId: string): Promise<void> {
 export async function runAutonomousForAllOffices(): Promise<void> {
   try {
     const officeRows = await db.execute(sql`
-      SELECT id FROM offices WHERE status = 'active' LIMIT 50
+      SELECT id FROM office_registry WHERE status = 'active' LIMIT 50
     `) as any;
     const officeIds = rows(officeRows).map((r: any) => r.id).filter(Boolean);
 

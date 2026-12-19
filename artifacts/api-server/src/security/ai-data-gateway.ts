@@ -26,25 +26,25 @@ export const CaseGateway = {
   async listActive(tenantId: string, limit = 10) {
     const tid = assertTenant(tenantId);
     return rows(await db.execute(sql`
-      SELECT id, title, case_type, status, priority, next_session_date, client_name
+      SELECT id, title, case_type, status, next_hearing_date AS next_session_date, client_name
       FROM cases
       WHERE office_id = ${tid} AND status IN ('open','active')
-      ORDER BY CASE WHEN priority='high' THEN 1 WHEN priority='medium' THEN 2 ELSE 3 END
+      ORDER BY next_hearing_date ASC NULLS LAST
       LIMIT ${Math.min(limit, 50)}
     `));
   },
   async getById(id: string, tenantId: string) {
     const tid = assertTenant(tenantId);
     return one(await db.execute(sql`
-      SELECT id, title, case_type, status, priority, notes
-      FROM cases WHERE id = ${id}::uuid AND office_id = ${tid}
+      SELECT id, title, case_type, status, client_name
+      FROM cases WHERE id = ${id} AND office_id = ${tid}
     `));
   },
   async countByCritical(tenantId: string) {
     const tid = assertTenant(tenantId);
     const r = one(await db.execute(sql`
       SELECT COUNT(*) FILTER (WHERE status IN ('open','active'))::int        AS active,
-             COUNT(*) FILTER (WHERE priority='high')::int                    AS high_priority,
+             COUNT(*) FILTER (WHERE status='urgent')::int                    AS high_priority,
              COUNT(*) FILTER (WHERE status='urgent')::int                    AS urgent
       FROM cases WHERE office_id = ${tid}
     `));
@@ -53,12 +53,13 @@ export const CaseGateway = {
   async upcomingSessions(tenantId: string, days = 14) {
     const tid = assertTenant(tenantId);
     return rows(await db.execute(sql`
-      SELECT cs.session_date, cs.session_location, c.title AS case_title
-      FROM case_sessions cs
-      JOIN cases c ON c.id::text = cs.case_id::text
-      WHERE cs.office_id = ${tid}
-        AND cs.session_date BETWEEN CURRENT_DATE AND CURRENT_DATE + ${days}::int
-      ORDER BY cs.session_date ASC LIMIT 10
+      SELECT h.hearing_date AS session_date, h.court_room AS session_location, c.title AS case_title
+      FROM case_hearings h
+      JOIN cases c ON c.id = h.case_id AND c.office_id = h.office_id
+      WHERE h.office_id = ${tid}
+        AND h.status IS DISTINCT FROM 'cancelled'
+        AND h.hearing_date BETWEEN CURRENT_DATE AND CURRENT_DATE + ${days}::int
+      ORDER BY h.hearing_date ASC LIMIT 10
     `));
   },
 };

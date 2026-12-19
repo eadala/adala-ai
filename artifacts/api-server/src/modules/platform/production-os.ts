@@ -64,7 +64,7 @@ async function collectFullMetrics() {
       .then(r => Number(toRows(r)[0]?.n ?? 0)).catch(() => 0),
     db.execute(sql`SELECT COUNT(*)::int AS n FROM ai_tasks WHERE status='pending'`)
       .then(r => Number(toRows(r)[0]?.n ?? 0)).catch(() => 0),
-    db.execute(sql`SELECT COUNT(*)::int AS n FROM client_invoices WHERE status='pending' AND due_date < NOW()`)
+    db.execute(sql`SELECT COUNT(*)::int AS n FROM client_invoices WHERE status='pending' AND due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND due_date::date < CURRENT_DATE`)
       .then(r => Number(toRows(r)[0]?.n ?? 0)).catch(() => 0),
     db.execute(sql`SELECT COUNT(*)::int AS n FROM system_events WHERE event_type LIKE '%ERROR%' AND created_at > NOW() - INTERVAL '1 hour'`)
       .then(r => Number(toRows(r)[0]?.n ?? 0)).catch(() => 0),

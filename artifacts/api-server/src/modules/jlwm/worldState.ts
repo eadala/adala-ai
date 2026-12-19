@@ -55,7 +55,7 @@ async function computeStateVector(officeId: string) {
   const { rows: invoiceMetrics } = await db.execute(sql`
     SELECT
       COUNT(*)          AS pending_invoices,
-      COALESCE(SUM(total_amount),0) AS pending_amount
+      COALESCE(SUM(total),0) AS pending_amount
     FROM client_invoices
     WHERE office_id = ${officeId} AND status IN ('pending','overdue','متأخرة')
   `).catch(() => ({ rows: [{}] }));

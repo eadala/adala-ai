@@ -391,7 +391,7 @@ router.get("/accounting/reports/by-client", requireAuthWithTenant, async (req: R
     const data = await sqlAll(sql`
       SELECT
         ci.client_id,
-        COALESCE(cl.name, ci.client_name, 'غير محدد') AS client_name,
+        COALESCE(cl.full_name, ci.client_name, 'غير محدد') AS client_name,
         cl.phone,
         cl.email,
         COUNT(ci.id)         AS invoices_count,
@@ -407,7 +407,7 @@ router.get("/accounting/reports/by-client", requireAuthWithTenant, async (req: R
       WHERE ci.office_id = ${tenantId}
         ${from ? sql`AND ci.created_at >= ${from}` : sql``}
         ${to   ? sql`AND ci.created_at <= ${to}`   : sql``}
-      GROUP BY ci.client_id, cl.name, ci.client_name, cl.phone, cl.email
+      GROUP BY ci.client_id, cl.full_name, ci.client_name, cl.phone, cl.email
       ORDER BY grand_total DESC
       LIMIT 100
     `);
@@ -508,13 +508,13 @@ router.get("/accounting/reports/ar-aging", requireAuthWithTenant, async (req: Re
       SELECT
         ci.id,
         ci.invoice_number,
-        COALESCE(cl.name, ci.client_name, 'غير محدد') AS client_name,
+        COALESCE(cl.full_name, ci.client_name, 'غير محدد') AS client_name,
         ci.total,
         ci.amount_paid,
         ci.total - ci.amount_paid AS outstanding,
         ci.due_date,
         ci.status,
-        CURRENT_DATE - ci.due_date::date AS days_overdue,
+        CASE WHEN ci.due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN CURRENT_DATE - ci.due_date::date END AS days_overdue,
         ci.case_id,
         c.title AS case_title
       FROM client_invoices ci
@@ -741,7 +741,7 @@ router.post("/accounting/ai-analysis", requireAuthWithTenant, async (req: Reques
         WHERE office_id = ${tenantId} AND status NOT IN ('paid','cancelled','draft')
       `),
       sqlAll(sql`
-        SELECT COALESCE(cl.name, ci.client_name,'غير محدد') AS client_name,
+        SELECT COALESCE(cl.full_name, ci.client_name,'غير محدد') AS client_name,
                COALESCE(SUM(ci.total),0) AS total
         FROM client_invoices ci LEFT JOIN clients cl ON cl.id = ci.client_id
         WHERE ci.office_id = ${tenantId}

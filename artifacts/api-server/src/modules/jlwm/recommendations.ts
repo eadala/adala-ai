@@ -65,7 +65,7 @@ export async function generateRecommendations(officeId: string): Promise<number>
 
   /* 3 — Unpaid invoices */
   const { rows: overdueInv } = await db.execute(sql`
-    SELECT i.id, i.invoice_number, i.total_amount, c.name AS client_name
+    SELECT i.id, i.invoice_number, i.total, c.full_name AS client_name
     FROM   client_invoices i LEFT JOIN clients c ON c.id = i.client_id
     WHERE  i.office_id = ${officeId} AND i.status IN ('overdue','متأخرة') LIMIT 5
   `).catch(() => ({ rows: [] as any[] }));
@@ -77,7 +77,7 @@ export async function generateRecommendations(officeId: string): Promise<number>
       VALUES
         (${officeId}, 'firm', 'resource', 'high',
          ${"فاتورة متأخرة: " + (inv.invoice_number ?? "") + " - " + (inv.client_name ?? "")},
-         ${"فاتورة بقيمة " + Number(inv.total_amount).toLocaleString() + " ريال لم تُسدَّد للعميل " + (inv.client_name ?? "")},
+         ${"فاتورة بقيمة " + Number(inv.total).toLocaleString() + " ريال لم تُسدَّد للعميل " + (inv.client_name ?? "")},
          ${JSON.stringify([{ step: "تواصل مع العميل وذكّره بالفاتورة", done: false }, { step: "أرسل إشعاراً رسمياً", done: false }])}::jsonb,
          NOW() + INTERVAL '5 days')
       ON CONFLICT DO NOTHING

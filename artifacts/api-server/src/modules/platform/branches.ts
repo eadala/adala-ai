@@ -83,12 +83,12 @@ router.get("/branches/:id/stats", requireAuthWithTenant, async (req, res) => {
       sqlOne(sql`SELECT COUNT(*)::int AS total,
         COUNT(*) FILTER (WHERE status='active')::int AS active,
         COUNT(*) FILTER (WHERE status='closed')::int AS closed
-        FROM cases WHERE branch_id = ${id}::uuid`),
-      sqlOne(sql`SELECT COUNT(*)::int AS total FROM clients WHERE branch_id = ${id}::uuid`),
+        FROM cases WHERE branch_id = ${id}::uuid AND office_id = ${officeId}`),
+      sqlOne(sql`SELECT COUNT(*)::int AS total FROM clients WHERE branch_id = ${id}::uuid AND office_id = ${officeId}`),
       sqlOne(sql`SELECT COUNT(*)::int AS total,
-        COALESCE(SUM(CASE WHEN status='paid' THEN total_amount ELSE 0 END),0)::numeric AS revenue
-        FROM client_invoices WHERE branch_id = ${id}::uuid`),
-      sqlOne(sql`SELECT COUNT(*)::int AS total FROM tasks WHERE branch_id = ${id}::uuid AND status != 'done'`),
+        COALESCE(SUM(CASE WHEN status='paid' THEN total ELSE 0 END),0)::numeric AS revenue
+        FROM client_invoices WHERE branch_id = ${id}::uuid AND office_id = ${officeId}`),
+      sqlOne(sql`SELECT COUNT(*)::int AS total FROM tasks WHERE branch_id = ${id}::uuid AND office_id = ${officeId} AND status != 'done'`),
       sqlOne(sql`SELECT COUNT(*)::int AS requests,
         COALESCE(SUM(cost_points),0)::int AS cost_points
         FROM ai_usage_logs WHERE office_id = ${officeId} AND created_at > NOW() - INTERVAL '30 days'`),
@@ -275,11 +275,11 @@ router.get("/branches/dashboard", requireAuthWithTenant, async (req, res) => {
         SELECT b.id, b.name, b.location, b.status,
           COUNT(DISTINCT c.id)::int                                                        AS cases_count,
           COUNT(DISTINCT cl.id)::int                                                       AS clients_count,
-          COALESCE(SUM(CASE WHEN inv.status='paid' THEN inv.total_amount ELSE 0 END),0)::numeric AS revenue
+          COALESCE(SUM(CASE WHEN inv.status='paid' THEN inv.total ELSE 0 END),0)::numeric AS revenue
         FROM office_branches b
-        LEFT JOIN cases c           ON c.branch_id  = b.id AND c.status != 'deleted'
-        LEFT JOIN clients cl        ON cl.branch_id = b.id
-        LEFT JOIN client_invoices inv ON inv.branch_id = b.id
+        LEFT JOIN cases c           ON c.branch_id  = b.id AND c.office_id = ${officeId} AND c.status != 'deleted'
+        LEFT JOIN clients cl        ON cl.branch_id = b.id AND cl.office_id = ${officeId}
+        LEFT JOIN client_invoices inv ON inv.branch_id = b.id AND inv.office_id = ${officeId}
         WHERE b.office_id = ${officeId} AND b.status = 'active'
         GROUP BY b.id, b.name, b.location, b.status
         ORDER BY revenue DESC

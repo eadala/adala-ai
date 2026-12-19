@@ -63,7 +63,7 @@ router.get("/pcc/system-health", pccOnly, async (_req, res) => {
     const dbLatencyMs = Date.now() - start;
     const tableCount  = Number(dbRows[0]?.cnt ?? 0);
 
-    const [officeCount] = await q(sql`SELECT COUNT(*) AS cnt FROM offices`);
+    const [officeCount] = await q(sql`SELECT COUNT(*) AS cnt FROM office_registry`);
     const [userCount]   = await q(sql`SELECT COUNT(*) AS cnt FROM users`);
     const [caseCount]   = await q(sql`SELECT COUNT(*) AS cnt FROM cases WHERE status NOT IN ('closed','archived')`);
     const [invCount]    = await q(sql`SELECT COUNT(*) AS cnt FROM client_invoices WHERE status = 'unpaid'`);
@@ -113,18 +113,24 @@ router.get("/pcc/tenant-matrix", pccOnly, async (_req, res) => {
   try {
     const offices = await q(sql`
       SELECT
-        o.id, o.name, o.slug, o.subscription_plan, o.status, o.created_at,
+        o.id,
+        COALESCE(p.name, o.office_name) AS name,
+        p.slug,
+        COALESCE(p.plan, o.plan_name) AS subscription_plan,
+        o.status,
+        COALESCE(p.created_at, o.joined_at) AS created_at,
         COUNT(DISTINCT c.id)                                         AS cases_count,
         COUNT(DISTINCT cl.id)                                        AS clients_count,
-        COALESCE(SUM(i.total_amount) FILTER (WHERE i.status = 'paid'), 0)    AS revenue,
-        COALESCE(SUM(i.total_amount) FILTER (WHERE i.status = 'unpaid'), 0)  AS outstanding,
+        COALESCE(SUM(i.total) FILTER (WHERE i.status = 'paid'), 0)    AS revenue,
+        COALESCE(SUM(i.total) FILTER (WHERE i.status = 'unpaid'), 0)  AS outstanding,
         COUNT(DISTINCT i.id) FILTER (WHERE i.status = 'overdue')             AS overdue_invoices,
         MAX(c.updated_at)                                            AS last_activity
-      FROM offices o
+      FROM office_registry o
+      LEFT JOIN office_page p ON p.id::text = o.id
       LEFT JOIN cases            c  ON c.office_id = o.id
       LEFT JOIN clients          cl ON cl.office_id = o.id
       LEFT JOIN client_invoices  i  ON i.office_id = o.id
-      GROUP BY o.id, o.name, o.slug, o.subscription_plan, o.status, o.created_at
+      GROUP BY o.id, p.name, o.office_name, p.slug, p.plan, o.plan_name, o.status, p.created_at, o.joined_at
       ORDER BY revenue DESC
       LIMIT 200
     `);
@@ -239,13 +245,13 @@ router.get("/pcc/ai-ops", pccOnly, async (_req, res) => {
     /* Migration 039: ai_credit_transactions — amount/type/model usage accounting */
     const byOffice = await q(sql`
       SELECT
-        l.office_id, o.name AS office_name, l.model,
+        l.office_id, o.office_name AS office_name, l.model,
         COUNT(*)::int AS calls, COALESCE(SUM(ABS(l.amount)), 0)::int AS credits
       FROM ai_credit_transactions l
-      LEFT JOIN offices o ON o.id = l.office_id
+      LEFT JOIN office_registry o ON o.id = l.office_id
       WHERE l.type = 'usage'
         AND l.created_at > NOW() - INTERVAL '30 days'
-      GROUP BY l.office_id, o.name, l.model
+      GROUP BY l.office_id, o.office_name, l.model
       ORDER BY credits DESC
       LIMIT 100
     `);
