@@ -266,7 +266,8 @@ router.get("/dashboard/recent-activity", requireAuthWithTenant, async (req, res)
 
 router.get("/dashboard/case-breakdown", requireAuthWithTenant, async (req, res) => {
   try {
-    const cases = await db.select().from(casesTable);
+    const tenantId = (req as any).tenantId as string;
+    const cases = await db.select().from(casesTable).where(eq(casesTable.officeId, tenantId));
     const byType: Record<string, number> = {};
     for (const c of cases) byType[c.caseType] = (byType[c.caseType] ?? 0) + 1;
     res.json({ byType: Object.entries(byType).map(([label, count]) => ({ label, count })) });
@@ -364,11 +365,35 @@ router.get("/dashboard/intelligence", requireAuthWithTenant, async (req, res) =>
     const in72h   = new Date(now); in72h.setDate(now.getDate() + 3);
 
     const tenantId2 = (req as any).tenantId as string;
-    const [cases, invoices, clients] = await Promise.all([
-      db.select().from(casesTable).then(r => r as any[]),
-      db.select().from(invoicesTable).then(r => r as any[]),
-      db.select().from(clientsTable).then(r => r as any[]),
+    const [cases, invoices, clients, caseLinks] = await Promise.all([
+      db.select().from(casesTable).where(eq(casesTable.officeId, tenantId2)).then(r => r as any[]),
+      db.select().from(invoicesTable).where(eq(invoicesTable.officeId, tenantId2)).then(r => r as any[]),
+      db.select().from(clientsTable).where(eq(clientsTable.officeId, tenantId2)).then(r => r as any[]),
+      safeRows(sql`
+        SELECT ccl.case_id, cl.id::text AS client_id
+        FROM client_case_links ccl
+        INNER JOIN clients cl
+          ON cl.office_id = ${tenantId2}
+         AND (
+           cl.id::text = ccl.client_id
+           OR (cl.client_account_id IS NOT NULL AND cl.client_account_id = ccl.client_id)
+         )
+        INNER JOIN cases c
+          ON c.id = ccl.case_id
+         AND c.office_id = ${tenantId2}
+         AND c.deleted_at IS NULL
+        WHERE ccl.office_id = ${tenantId2}
+      `),
     ]);
+    const casesByClient = new Map<string, Set<string>>();
+    for (const link of caseLinks) {
+      const clientId = String(link.client_id ?? "");
+      const caseId = String(link.case_id ?? "");
+      if (!clientId || !caseId) continue;
+      const bucket = casesByClient.get(clientId) ?? new Set<string>();
+      bucket.add(caseId);
+      casesByClient.set(clientId, bucket);
+    }
 
     /* AI usage */
     let aiMonth = 0;
@@ -383,7 +408,7 @@ router.get("/dashboard/intelligence", requireAuthWithTenant, async (req, res) =>
     let loginCount7 = 0;
     try {
       const r = await db.execute(sql`
-        SELECT COUNT(*) AS cnt FROM login_logs WHERE created_at >= ${start7.toISOString()}
+        SELECT COUNT(*) AS cnt FROM login_logs WHERE office_id = ${tenantId2} AND created_at >= ${start7.toISOString()}
       `);
       loginCount7 = Number((r.rows?.[0] as any)?.cnt ?? 0);
     } catch {}
@@ -392,7 +417,7 @@ router.get("/dashboard/intelligence", requireAuthWithTenant, async (req, res) =>
     let docsMonth = 0;
     try {
       const r = await db.execute(sql`
-        SELECT COUNT(*) AS cnt FROM documents WHERE created_at >= ${start30.toISOString()}
+        SELECT COUNT(*) AS cnt FROM documents WHERE office_id = ${tenantId2} AND created_at >= ${start30.toISOString()}
       `);
       docsMonth = Number((r.rows?.[0] as any)?.cnt ?? 0);
     } catch {}
@@ -518,8 +543,9 @@ router.get("/dashboard/intelligence", requireAuthWithTenant, async (req, res) =>
 
     /* ── Client Risk Matrix ── */
     const clientRisks = clients.slice(0, 12).map((cl: any) => {
-      const clInv = invoices.filter((i: any) => i.client_id === cl.id);
-      const clCases = cases.filter((c: any) => c.client_id === cl.id && ["open","in_progress"].includes(c.status));
+      const clInv = invoices.filter((i: any) => String(i.clientId ?? i.client_id ?? "") === String(cl.id));
+      const linkedCaseIds = casesByClient.get(String(cl.id)) ?? new Set<string>();
+      const clCases = cases.filter((c: any) => linkedCaseIds.has(String(c.id)) && ["open","in_progress"].includes(c.status));
       const unpaid = clInv.filter((i: any) => !["paid","cancelled"].includes(i.status))
         .reduce((s: number, i: any) => s + ((i.total ?? i.amount ?? 0) / 100), 0);
       const overdue = clInv.filter((i: any) => i.status === "overdue").length;

@@ -46,7 +46,7 @@ async function collectOfficeData(officeId: string, since: Date) {
         COUNT(*) FILTER (WHERE status IN ('closed','منتهية'))::int AS closed,
         COUNT(*) FILTER (WHERE status IN ('won','فاز'))::int AS won,
         COUNT(*) FILTER (WHERE created_at >= ${sinceISO}::timestamptz)::int AS new_period,
-        COUNT(*) FILTER (WHERE hearing_date BETWEEN NOW() AND NOW()+INTERVAL '30 days')::int AS upcoming_hearings
+        COUNT(*) FILTER (WHERE next_hearing_date BETWEEN NOW() AND NOW()+INTERVAL '30 days')::int AS upcoming_hearings
       FROM cases WHERE office_id = ${officeId}
     `).catch(() => ({ rows: [{}] })),
 
@@ -76,16 +76,25 @@ async function collectOfficeData(officeId: string, since: Date) {
 
     db.execute(sql`
       SELECT
-        cl.id, cl.name,
+        cl.id, cl.full_name AS name,
         COUNT(DISTINCT c.id)::int AS case_count,
-        COALESCE(SUM(ci.total_amount),0)::float AS invoiced_total,
-        COALESCE(SUM(ci.total_amount) FILTER (WHERE ci.status='pending'),0)::float AS unpaid_total,
+        COALESCE(SUM(ci.total),0)::float AS invoiced_total,
+        COALESCE(SUM(ci.total) FILTER (WHERE ci.status='pending'),0)::float AS unpaid_total,
         MAX(c.updated_at) AS last_activity
       FROM clients cl
-      LEFT JOIN cases c ON c.client_id::text = cl.id::text AND c.office_id = ${officeId}
+      LEFT JOIN client_case_links ccl
+        ON ccl.office_id = ${officeId}
+       AND (
+         ccl.client_id = cl.id::text
+         OR (cl.client_account_id IS NOT NULL AND ccl.client_id = cl.client_account_id)
+       )
+      LEFT JOIN cases c
+        ON c.id = ccl.case_id
+       AND c.office_id = ${officeId}
+       AND c.deleted_at IS NULL
       LEFT JOIN client_invoices ci ON ci.client_id::text = cl.id::text AND ci.office_id = ${officeId}
       WHERE cl.office_id = ${officeId}
-      GROUP BY cl.id, cl.name
+      GROUP BY cl.id, cl.full_name
       ORDER BY unpaid_total DESC
       LIMIT 10
     `).catch(() => ({ rows: [] })),

@@ -39,7 +39,7 @@ async function sqlAll(q: any): Promise<any[]> {
 
 router.post("/onboarding/setup", requireAuth, async (req, res) => {
   try {
-    const { userId } = getAuth(req as any);
+    const userId = String((req as any).userId ?? getAuth(req as any)?.userId ?? "");
     if (!userId) return res.status(401).json({ error: "غير مصرح" });
 
     const { officeName, specialty, officeSize, firstCase, inviteEmail } = req.body as {
@@ -139,13 +139,14 @@ router.post("/onboarding/setup", requireAuth, async (req, res) => {
 
     invalidateTenantCache(userId);
 
-    let createdCaseId: number | null = null;
+    let createdCaseId: string | null = null;
     if (firstCase?.title) {
       try {
         /* Business seed only under canonical Office UUID */
-        const caseRow = await sqlOne(sql`
-          INSERT INTO cases (title, case_type, status, created_by, office_id)
+        const caseInsert = await db.execute(sql`
+          INSERT INTO cases (id, title, case_type, status, created_by, office_id)
           VALUES (
+            gen_random_uuid()::text,
             ${firstCase.title},
             ${firstCase.type ?? "مدني"},
             'open',
@@ -154,27 +155,32 @@ router.post("/onboarding/setup", requireAuth, async (req, res) => {
           )
           RETURNING id
         `);
-        createdCaseId = caseRow?.id ?? null;
+        const caseRows = Array.isArray(caseInsert) ? caseInsert : ((caseInsert as any)?.rows ?? []);
+        createdCaseId = caseRows[0]?.id != null ? String(caseRows[0].id) : null;
+        if (!createdCaseId) throw new Error("first case insert returned no id");
 
-        if (firstCase.clientName && createdCaseId) {
-          const client = await sqlOne(sql`
-            INSERT INTO clients (full_name, office_id, created_by)
-            VALUES (${firstCase.clientName}, ${officeId}, ${userId})
-            ON CONFLICT DO NOTHING
+        if (firstCase.clientName) {
+          const clientInsert = await db.execute(sql`
+            INSERT INTO clients (full_name, office_id)
+            VALUES (${firstCase.clientName}, ${officeId})
             RETURNING id
           `);
-          if (client?.id) {
-            try {
-              await db.execute(sql`
-                UPDATE cases SET client_id = ${client.id} WHERE id = ${createdCaseId}
-              `);
-            } catch (linkErr: unknown) {
-              console.error(
-                "[trialOnboarding] case-client link failed:",
-                linkErr instanceof Error ? linkErr.message : linkErr,
-              );
-            }
-          }
+          const clientRows = Array.isArray(clientInsert) ? clientInsert : ((clientInsert as any)?.rows ?? []);
+          const clientId = clientRows[0]?.id != null ? String(clientRows[0].id) : "";
+          if (!clientId) throw new Error("first client insert returned no id");
+          await db.execute(sql`
+            INSERT INTO client_case_links (client_id, case_id, office_id)
+            SELECT ${clientId}, ${createdCaseId}, ${officeId}
+            WHERE EXISTS (
+              SELECT 1 FROM clients
+              WHERE id::text = ${clientId} AND office_id = ${officeId}
+            )
+            AND EXISTS (
+              SELECT 1 FROM cases
+              WHERE id = ${createdCaseId} AND office_id = ${officeId}
+            )
+            ON CONFLICT (client_id, case_id) DO NOTHING
+          `);
         }
       } catch (seedErr: unknown) {
         console.error(

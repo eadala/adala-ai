@@ -53,8 +53,8 @@ async function syncCaseTwin(officeId: string, caseId: string) {
 
   /* Financial exposure from invoices linked to case */
   const { rows: invRows } = await db.execute(sql`
-    SELECT COALESCE(SUM(total_amount),0) AS total
-    FROM   client_invoices WHERE case_id = ${caseId} AND status IN ('pending','overdue')
+    SELECT COALESCE(SUM(total),0) AS total
+    FROM   client_invoices WHERE case_id = ${caseId} AND office_id = ${officeId} AND status IN ('pending','overdue')
   `).catch(() => ({ rows: [{}] as any[] }));
   const financialExposure = Number((invRows[0] as any)?.total ?? 0);
 
@@ -89,7 +89,7 @@ async function syncCaseTwin(officeId: string, caseId: string) {
 /* ── Client Twin Score ───────────────────────────────────────── */
 async function syncClientTwin(officeId: string, clientId: string) {
   const { rows: clientRows } = await db.execute(sql`
-    SELECT id, name, created_at FROM clients WHERE id = ${clientId} AND office_id = ${officeId} LIMIT 1
+    SELECT id, full_name AS name, created_at FROM clients WHERE id = ${clientId} AND office_id = ${officeId} LIMIT 1
   `).catch(() => ({ rows: [] as any[] }));
   if (!clientRows.length) return null;
 
@@ -99,13 +99,24 @@ async function syncClientTwin(officeId: string, clientId: string) {
       COUNT(*) FILTER (WHERE status IN ('active','جارية'))        AS active,
       COUNT(*) FILTER (WHERE status IN ('won','ربحنا','كسبنا'))   AS won,
       COUNT(*) FILTER (WHERE status IN ('lost','خسرنا'))          AS lost
-    FROM cases WHERE client_id = ${clientId} AND office_id = ${officeId}
+    FROM cases c
+    WHERE c.office_id = ${officeId}
+      AND c.deleted_at IS NULL
+      AND EXISTS (
+        SELECT 1 FROM client_case_links ccl
+        INNER JOIN clients cl
+          ON cl.office_id = ${officeId}
+         AND (cl.id::text = ccl.client_id OR (cl.client_account_id IS NOT NULL AND cl.client_account_id = ccl.client_id))
+        WHERE ccl.case_id = c.id
+          AND ccl.office_id = ${officeId}
+          AND cl.id::text = ${clientId}
+      )
   `).catch(() => ({ rows: [{}] as any[] }));
 
   const { rows: invStats } = await db.execute(sql`
     SELECT
-      COALESCE(SUM(total_amount),0)                       AS total_invoiced,
-      COALESCE(SUM(total_amount) FILTER (WHERE status='paid'),0) AS total_paid
+      COALESCE(SUM(total),0)                       AS total_invoiced,
+      COALESCE(SUM(total) FILTER (WHERE status='paid'),0) AS total_paid
     FROM client_invoices WHERE client_id = ${clientId}::uuid AND office_id = ${officeId}
   `).catch(() => ({ rows: [{}] as any[] }));
 

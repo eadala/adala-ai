@@ -281,7 +281,20 @@ async function caseDeadlineReminders(settings: any, tr: any, officeId: string) {
     SELECT c.id, c.title, c.case_type, c.next_hearing_date AS next_hearing,
            cl.email AS client_email, cl.full_name AS client_name
     FROM cases c
-    LEFT JOIN clients cl ON cl.id::text = c.client_id::text AND cl.office_id = c.office_id
+    LEFT JOIN LATERAL (
+      SELECT cl.email, cl.full_name
+      FROM client_case_links ccl
+      INNER JOIN clients cl
+        ON cl.office_id = c.office_id
+       AND (
+         cl.id::text = ccl.client_id
+         OR (cl.client_account_id IS NOT NULL AND cl.client_account_id = ccl.client_id)
+       )
+      WHERE ccl.case_id = c.id
+        AND ccl.office_id = c.office_id
+      ORDER BY cl.full_name, cl.id
+      LIMIT 1
+    ) cl ON TRUE
     WHERE c.office_id = ${officeId}
       AND c.next_hearing_date IS NOT NULL
       AND c.next_hearing_date::date BETWEEN CURRENT_DATE + INTERVAL '1 day'

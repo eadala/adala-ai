@@ -146,7 +146,8 @@ async function main() {
     /* Audit companions: tasks/documents near case twin already scoped */
     assert.match(enterpriseTs, /FROM tasks WHERE case_id=\$\{c\.id\} AND office_id=\$\{officeId\}/);
     assert.match(enterpriseTs, /FROM documents WHERE case_id=\$\{c\.id\} AND office_id=\$\{officeId\}/);
-    assert.match(enterpriseTs, /FROM cases WHERE client_id=\$\{cl\.id\} AND office_id=\$\{officeId\}/);
+    assert.match(enterpriseTs, /FROM client_case_links ccl/);
+    assert.doesNotMatch(enterpriseTs, /FROM cases WHERE client_id=/);
     assert.match(
       enterpriseTs,
       /FROM client_invoices WHERE client_id=\$\{cl\.id\} AND office_id=\$\{officeId\}/,

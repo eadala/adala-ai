@@ -543,16 +543,45 @@ router.get("/analytics/performance", requireAuthWithTenant, async (req, res) => 
     const speedScore  = avgDays === 0 ? 70 : Math.min(100, Math.max(0, 100 - (avgDays - 30) * 0.5));
     const casesScore  = Math.round(successRate * 0.6 + speedScore * 0.4);
 
-    /* 3. Client retention */
+    /* 3. Client retention — cases.client_id does not exist; the office link is client_case_links. */
+    const linkedClients = (casePredicate: ReturnType<typeof sql>) => sql`
+      SELECT COUNT(DISTINCT cl.id) AS c
+      FROM client_case_links ccl
+      INNER JOIN clients cl
+        ON cl.office_id = ${tenantId}
+       AND (
+         cl.id::text = ccl.client_id
+         OR (cl.client_account_id IS NOT NULL AND cl.client_account_id = ccl.client_id)
+       )
+      INNER JOIN cases c
+        ON c.id = ccl.case_id
+       AND c.office_id = ${tenantId}
+       AND c.deleted_at IS NULL
+      WHERE ccl.office_id = ${tenantId}
+        AND ${casePredicate}
+    `;
     const [clientsNow, clientsPrev] = await Promise.all([
-      sqlOne(sql`SELECT COUNT(DISTINCT client_id) AS c FROM cases WHERE office_id = ${tenantId} AND created_at >= ${startDate}::timestamptz`),
-      sqlOne(sql`SELECT COUNT(DISTINCT client_id) AS c FROM cases WHERE office_id = ${tenantId} AND created_at < ${startDate}::timestamptz AND created_at >= NOW() - INTERVAL '2 years'`),
+      sqlOne(linkedClients(sql`c.created_at >= ${startDate}::timestamptz`)),
+      sqlOne(linkedClients(sql`c.created_at < ${startDate}::timestamptz AND c.created_at >= NOW() - INTERVAL '2 years'`)),
     ]);
     const repeatClients = await sqlOne(sql`
       SELECT COUNT(*) AS c FROM (
-        SELECT client_id FROM cases
-        WHERE office_id = ${tenantId} AND created_at >= ${startDate}::timestamptz
-        GROUP BY client_id HAVING COUNT(*) > 1
+        SELECT cl.id
+        FROM client_case_links ccl
+        INNER JOIN clients cl
+          ON cl.office_id = ${tenantId}
+         AND (
+           cl.id::text = ccl.client_id
+           OR (cl.client_account_id IS NOT NULL AND cl.client_account_id = ccl.client_id)
+         )
+        INNER JOIN cases c
+          ON c.id = ccl.case_id
+         AND c.office_id = ${tenantId}
+         AND c.deleted_at IS NULL
+        WHERE ccl.office_id = ${tenantId}
+          AND c.created_at >= ${startDate}::timestamptz
+        GROUP BY cl.id
+        HAVING COUNT(DISTINCT c.id) > 1
       ) t
     `);
     const retention = num(clientsNow.c) > 0 ? Math.min(100, (num(repeatClients.c) / num(clientsNow.c)) * 100 + 30) : 40;
