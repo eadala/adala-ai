@@ -30,10 +30,20 @@ grep -q 'caseBelongsToOffice' "$ROOT/artifacts/api-server/src/modules/legal-core
   && ok "contract writes check case office ownership" || bad "contract writes do not check case ownership"
 grep -q 'الموكل غير موجود' "$ROOT/artifacts/api-server/src/modules/financial/invoices.ts" \
   && ok "invoice create rejects a client outside the office" || bad "invoice create does not reject a foreign client"
+grep -q 'pg_input_is_valid' "$MIG/064_client_invoices_client_id_uuid.sql" \
+  && ok "064 checks PostgreSQL uuid input semantics" || bad "064 does not use PostgreSQL uuid input semantics"
+grep -q 'FROM contracts WHERE case_id = ${caseId}' "$ROOT/artifacts/api-server/src/modules/legal-core/cases.ts" \
+  && ok "case hub reads contracts by text case id" || bad "case hub still skips non-UUID case contract reads"
+grep -q 'cl.id = ci.client_id' "$ROOT/artifacts/api-server/src/modules/financial/financial-completions.ts" \
+  && ok "financial completions join invoices on uuid client id" || bad "financial completions still join invoice client id as text"
+grep -q 'c.id = i.client_id' "$ROOT/artifacts/api-server/src/cron/emailCron.ts" \
+  && ok "invoice reminder cron joins clients on uuid client id" || bad "invoice reminder cron still joins invoice client id as text"
 
 DB="adala_contract_guard_$$"
 cleanup() {
   sudo -u postgres psql -c "DROP DATABASE IF EXISTS \"$DB\";" >/dev/null 2>&1 || true
+  sudo -u postgres psql -d "$DB" -c "DROP OWNED BY \"adala_contract_login_$$\";" >/dev/null 2>&1 || true
+  sudo -u postgres psql -c "DROP ROLE IF EXISTS \"adala_contract_login_$$\";" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -244,7 +254,77 @@ else
     bad "064 block did not preserve incompatible row ($preserved, $still_text)"
   fi
 fi
+before_preflight=$(sudo -u postgres psql -d "$BADB" -At -c "SELECT COUNT(*)||':'||COALESCE(MAX(client_id),'') FROM client_invoices")
+if sudo -u postgres psql -v ON_ERROR_STOP=1 -d "$BADB" -f "$ROOT/scripts/db/preflight-064-client-id.sql" >/tmp/contract-guard-preflight.log 2>&1; then
+  after_preflight=$(sudo -u postgres psql -d "$BADB" -At -c "SELECT COUNT(*)||':'||COALESCE(MAX(client_id),'') FROM client_invoices")
+  if [[ "$before_preflight" == "$after_preflight" ]] && grep -q 'incompatible_pg_uuid' /tmp/contract-guard-preflight.log; then
+    ok "064 preflight is read-only and reports the incompatible client_id"
+  else
+    bad "064 preflight changed data or omitted the incompatible count"
+  fi
+else
+  bad "064 preflight failed on a synthetic incompatible row"
+  tail -12 /tmp/contract-guard-preflight.log
+fi
 sudo -u postgres psql -c "DROP DATABASE IF EXISTS \"$BADB\";" >/dev/null
+
+# PostgreSQL accepts brace-form uuid input that a hyphen regex rejects.
+BRACEB="adala_contract_brace_$$"
+sudo -u postgres psql -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"$BRACEB\";" >/dev/null
+sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$BRACEB\";" >/dev/null
+while IFS= read -r base; do
+  [[ "$base" == "064_client_invoices_client_id_uuid.sql" ]] && break
+  sudo -u postgres psql -v ON_ERROR_STOP=1 -d "$BRACEB" -f "$MIG/$base" >/tmp/contract-guard-brace.log 2>&1 || {
+    bad "pre-064 brace migration failed: $base"
+    tail -8 /tmp/contract-guard-brace.log
+    break
+  }
+done < <(list_required_migrations "$MIG")
+sudo -u postgres psql -d "$BRACEB" -v ON_ERROR_STOP=1 -c "INSERT INTO client_invoices (id, invoice_number, client_id, office_id, title) VALUES ('inv-brace', 'INV-BRACE', '{33333333-3333-4333-8333-333333333333}', '$OFFICE_A', 'فاتورة أقواس');" >/dev/null
+if sudo -u postgres psql -v ON_ERROR_STOP=1 -d "$BRACEB" -f "$MIG/064_client_invoices_client_id_uuid.sql" >/tmp/contract-guard-brace.log 2>&1; then
+  brace_type=$(sudo -u postgres psql -d "$BRACEB" -At -c "SELECT data_type FROM information_schema.columns WHERE table_name='client_invoices' AND column_name='client_id'")
+  brace_val=$(sudo -u postgres psql -d "$BRACEB" -At -c "SELECT client_id::text FROM client_invoices WHERE id='inv-brace'")
+  if [[ "$brace_type" == "uuid" && "$brace_val" == "33333333-3333-4333-8333-333333333333" ]]; then
+    ok "064 converts a PostgreSQL brace-form client_id and keeps the row"
+  else
+    bad "064 brace conversion type=$brace_type value=$brace_val"
+  fi
+else
+  bad "064 rejected a client_id that PostgreSQL accepts as uuid"
+  tail -8 /tmp/contract-guard-brace.log
+fi
+sudo -u postgres psql -c "DROP DATABASE IF EXISTS \"$BRACEB\";" >/dev/null
+
+# Converted invoice client_id must join clients.id without a text cast.
+if sudo -u postgres psql -d "$DB" -v ON_ERROR_STOP=1 -At -c "SELECT COUNT(*) FROM client_invoices ci JOIN clients cl ON cl.id = ci.client_id WHERE ci.id = 'inv-a'" | grep -qx '1'; then
+  ok "uuid invoice client_id joins clients.id"
+else
+  bad "uuid invoice client_id join failed"
+fi
+if sudo -u postgres psql -d "$DB" -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM client_invoices ci JOIN clients cl ON cl.id::text = ci.client_id" >/tmp/contract-guard-textjoin.log 2>&1; then
+  bad "text-to-uuid invoice join unexpectedly succeeded"
+else
+  grep -q 'operator does not exist' /tmp/contract-guard-textjoin.log && ok "text cast join against uuid client_id is a database error" || bad "text cast join failed without an operator error"
+fi
+
+# Restricted login role, not superuser SET ROLE.
+LOGIN_ROLE="adala_contract_login_$$"
+LOGIN_PASS="local-only-$$"
+sudo -u postgres psql -v ON_ERROR_STOP=1 -c "DROP ROLE IF EXISTS \"$LOGIN_ROLE\";" >/dev/null
+sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE \"$LOGIN_ROLE\" LOGIN PASSWORD '$LOGIN_PASS' NOSUPERUSER NOINHERIT;" >/dev/null
+sudo -u postgres psql -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE \"$DB\" TO \"$LOGIN_ROLE\";" >/dev/null
+sudo -u postgres psql -d "$DB" -v ON_ERROR_STOP=1 -c "GRANT USAGE ON SCHEMA public TO \"$LOGIN_ROLE\"; GRANT SELECT, INSERT, UPDATE, DELETE ON cases, contracts, clients, client_invoices, case_hearings TO \"$LOGIN_ROLE\";" >/dev/null
+login_q() {
+  PGPASSWORD="$LOGIN_PASS" psql -h 127.0.0.1 -U "$LOGIN_ROLE" -d "$DB" -v ON_ERROR_STOP=1 -At -c "$1"
+}
+own_cases=$(login_q "SELECT set_config('app.current_tenant', '$OFFICE_A', false); SELECT set_config('app.bypass_rls', 'off', false); SELECT COUNT(*) FROM cases WHERE id = '$CASE_A';" | tail -n 1)
+foreign_cases=$(login_q "SELECT set_config('app.current_tenant', '$OFFICE_A', false); SELECT set_config('app.bypass_rls', 'off', false); SELECT COUNT(*) FROM cases WHERE id = '$CASE_B';" | tail -n 1)
+missing_tenant=$(login_q "SELECT set_config('app.bypass_rls', 'off', false); SELECT COUNT(*) FROM cases;" | tail -n 1)
+[[ "$own_cases" == "1" ]] && ok "restricted login reads its own office case" || bad "restricted login own case count=$own_cases"
+[[ "$foreign_cases" == "0" ]] && ok "restricted login cannot read the other office case" || bad "restricted login cross-office case count=$foreign_cases"
+[[ "$missing_tenant" == "0" ]] && ok "restricted login without tenant context sees no cases" || bad "missing tenant case count=$missing_tenant"
+sudo -u postgres psql -d "$DB" -v ON_ERROR_STOP=1 -c "DROP OWNED BY \"$LOGIN_ROLE\";" >/dev/null
+sudo -u postgres psql -v ON_ERROR_STOP=1 -c "DROP ROLE IF EXISTS \"$LOGIN_ROLE\";" >/dev/null
 
 echo "  RESULTS: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

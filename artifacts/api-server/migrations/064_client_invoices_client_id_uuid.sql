@@ -1,7 +1,8 @@
 -- Migration 064: client_invoices.client_id follows clients.id (UUID)
 --
 -- Inspect every stored client_id before conversion.
--- NULL stays NULL. A non-null value that is not a UUID blocks the migration.
+-- NULL stays NULL. A non-null value that PostgreSQL cannot cast to uuid
+-- blocks the migration. Compatibility uses pg_input_is_valid, not a regex.
 -- Never delete, remap, or invent client identifiers.
 -- Idempotent. Do not rewrite earlier migrations.
 
@@ -44,11 +45,11 @@ BEGIN
     FROM client_invoices
     WHERE client_id IS NOT NULL
       AND btrim(client_id) <> ''
-      AND client_id !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+      AND NOT pg_input_is_valid(client_id, 'uuid');
 
     IF invalid_count > 0 THEN
       RAISE EXCEPTION
-        '064_client_invoices_client_id: BLOCK — % non-null client_id values are not UUID; rows preserved, conversion refused',
+        '064_client_invoices_client_id: BLOCK — % non-null client_id values are not valid PostgreSQL uuid input; rows preserved, conversion refused',
         invalid_count;
     END IF;
 
