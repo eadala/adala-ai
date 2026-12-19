@@ -36,8 +36,8 @@ export const CaseGateway = {
   async getById(id: string, tenantId: string) {
     const tid = assertTenant(tenantId);
     return one(await db.execute(sql`
-      SELECT id, title, case_type, status, priority, notes
-      FROM cases WHERE id = ${id}::uuid AND office_id = ${tid}
+      SELECT id, title, case_type, status
+      FROM cases WHERE id = ${id} AND office_id = ${tid}
     `));
   },
   async countByCritical(tenantId: string) {
