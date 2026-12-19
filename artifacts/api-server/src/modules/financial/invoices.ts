@@ -617,7 +617,10 @@ router.post("/invoices/:id/payment-link", requireAuthWithTenant, async (req: Req
 
     let clientEmail: string | undefined;
     if (invoice.clientId) {
-      const [client] = await db.select().from(clientsTable).where(eq(clientsTable.id, invoice.clientId));
+      const [client] = await db.select().from(clientsTable).where(and(
+        eq(clientsTable.id, invoice.clientId),
+        eq((clientsTable as any).officeId, tenantId),
+      ));
       clientEmail = client?.email ?? undefined;
     }
 

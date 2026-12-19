@@ -197,9 +197,15 @@ router.delete("/org-units/:id", requireAuthWithTenant, async (req, res) => {
 });
 
 /* GET users list (for manager selection) */
-router.get("/org-units-users", requireAuthWithTenant, async (_req, res) => {
+router.get("/org-units-users", requireAuthWithTenant, async (req, res) => {
   try {
-    const users = await sqlAll(sql`SELECT id, full_name, email, role FROM users ORDER BY full_name LIMIT 100`);
+    const tid = (req as any).tenantId as string;
+    if (!tid) return res.status(403).json({ error: "مكتب غير محدد" });
+    const users = await sqlAll(sql`
+      SELECT id, full_name, email, role FROM users
+      WHERE office_id = ${tid}
+      ORDER BY full_name LIMIT 100
+    `);
     res.json(users);
   } catch { res.json([]); }
 });

@@ -480,12 +480,13 @@ router.get("/clients/:id/portal-activity", requireAuthWithTenant, async (req, re
         `).then(r => (r as any).rows ?? []).catch(() => [])
       : [];
 
-    /* store orders (office_orders) by client email */
+    /* store orders (office_orders) by client email — must bind this office */
     const storeOrders = email
       ? await db.execute(sql`
           SELECT id, service_name, total_amount, status, created_at, portal_token, auto_case_id
           FROM   office_orders
           WHERE  LOWER(client_email) = ${email.toLowerCase()}
+            AND  office_id::text = ${tenantId}
           ORDER BY created_at DESC LIMIT 10
         `).then(r => (r as any).rows ?? []).catch(() => [])
       : [];
